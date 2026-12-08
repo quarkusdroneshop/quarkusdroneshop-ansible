@@ -42,6 +42,13 @@ CICD_NAMESPACE="ai-agent-cicd"
 
 PLATFORM_REPO="https://github.com/nmushino/datamesh-ai-agent-platform.git"
 PLATFORM_DIR="${SCRIPT_DIR}/tmp-datamesh-ai-agent-platform"
+# ローカルに datamesh-ai-agent-platform があればそれを使う (GitHub の古い版に戻らないよう
+# USE_GITHUB_REPO=1 のときだけクローンを使う)
+USING_LOCAL=0
+_local_platform="$(cd "${LOCAL_PLATFORM_DIR:-${SCRIPT_DIR}/../../datamesh-ai-agent-platform}" 2>/dev/null && pwd || true)"
+if [ "${USE_GITHUB_REPO:-0}" != 1 ] && [ -n "${_local_platform}" ] && [ -f "${_local_platform}/agent/orchestrator/Dockerfile" ]; then
+    PLATFORM_DIR="${_local_platform}"; USING_LOCAL=1
+fi
 
 # vLLM モデル設定 (環境変数で上書き可能)
 MODEL_NAME="${VLLM_MODEL_NAME:-Qwen/Qwen3-8B}"
@@ -59,6 +66,8 @@ usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 setup         OpenShift AI / Streams for Apache Kafka / Tekton Operator をインストール"
     echo "  $0 vllm          vLLM モデルサービングをデプロイ (${MODEL_NAME})"
+    echo "  $0 build-agent   ローカルの datamesh-ai-agent-platform から orchestrator イメージを OpenShift 上でビルドして反映"
+    echo "                    (LLM_API_BASE_URL/LLM_MODEL/LLM_API_KEY を指定すると外部 LLM API (DeepSeek 等) を使う)"
     echo "  $0 keycloak      Keycloak レルム/クライアント(business-api, chat-ui)/初期ユーザーの作成 (べき等)"
     echo "  $0 mm2-tokens    A/B/CサイトのKafka書き込み用トークンを対話入力し、ai-agent-platformに反映"
     echo "  $0 deploy        AI Agent Platform を dev 環境にデプロイ"
@@ -74,7 +83,7 @@ usage() {
 # =============================================================================
 
 case "${1:-}" in
-    setup|vllm|keycloak|mm2-tokens|deploy|deploy-prod|deploy-latest|status|logs|cleanup) ;;
+    setup|vllm|build-agent|keycloak|mm2-tokens|deploy|deploy-prod|deploy-latest|status|logs|cleanup) ;;
     *)
         echo -e "${RED}無効なコマンドです: ${1:-（引数なし）}${RESET}"
         usage; exit 1
@@ -159,6 +168,10 @@ _wait_operator() {
 
 # リポジトリをクローン (既存なら pull)
 _sync_repo() {
+    if [ "${USING_LOCAL}" = 1 ]; then
+        echo -e "${BLUE}  ローカルのソースを使用: ${PLATFORM_DIR}${RESET}"
+        return 0
+    fi
     if [ -d "${PLATFORM_DIR}/.git" ]; then
         echo -e "${BLUE}  リポジトリを更新中: ${PLATFORM_DIR}${RESET}"
         git -C "${PLATFORM_DIR}" pull --ff-only 2>/dev/null \
@@ -506,7 +519,20 @@ KUBELETCFG
     if grep -q "openshift-pipelines-operator-rh.*Succeeded" <<<"${ALL_CSV}"; then
         echo -e "${YELLOW}  → OpenShift Pipelines (Tekton) Operator は既に共通導入済みです。スキップします${RESET}"
     else
-        echo -e "${YELLOW}  ⚠ OpenShift Pipelines (Tekton) Operator が見つかりません。手動でインストールしてください${RESET}"
+        echo -e "${BLUE}  OpenShift Pipelines (Tekton) Operator をインストールします${RESET}"
+        oc apply -f - <<EOF
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: openshift-pipelines-operator-rh
+  namespace: openshift-operators
+spec:
+  channel: latest
+  name: openshift-pipelines-operator-rh
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  installPlanApproval: Automatic
+EOF
     fi
     if grep -qi "rhbk-operator.*Succeeded" <<<"${ALL_CSV}"; then
         echo -e "${YELLOW}  → Keycloak (RHBK) Operator は既に共通導入済みです。スキップします${RESET}"
@@ -534,6 +560,15 @@ spec:
   source: redhat-operators
   sourceNamespace: openshift-marketplace
   installPlanApproval: Automatic
+EOF
+        # Subscription 直後は Kafka 系 CRD が未登録のため、登録されるまで待つ
+        echo -e "${BLUE}  Strimzi CRD の登録を待機中...${RESET}"
+        local _crd_i=0
+        until oc get crd kafkas.kafka.strimzi.io kafkanodepools.kafka.strimzi.io kafkatopics.kafka.strimzi.io &>/dev/null; do
+            _crd_i=$((_crd_i + 1)); [ "${_crd_i}" -gt 90 ] && { echo -e "${RED}Strimzi CRD が登録されません${RESET}" >&2; return 1; }
+            sleep 10
+        done
+        oc apply -f - <<EOF
 ---
 apiVersion: kafka.strimzi.io/v1beta2
 kind: Kafka
@@ -746,122 +781,113 @@ EOF
     echo -e "  2. ${CYAN}./script/aiagent.sh deploy${RESET}  — AI Agent Platform をデプロイ"
 }
 
-# ─── vllm: モデルサービングのデプロイ ──────────────────────────────────────────
+# ─── vllm: オープンモデル (Qwen3-32B-FP8) を GPU ノード上の素の vLLM で提供 ────────
+# KServe/RHOAI は使わない (Service Mesh/Serverless Operator が不要)。
+# 1) gpu-setup.sh で GPU Operator + GPU ノードを確保 (容量不足なら タイプ x AZ を順に試す)
+# 2) GPU ノードの AZ に EBS PVC を固定して モデルをダウンロード → vLLM 起動
 vllm() {
-    _require git oc
+    _require oc
+    echo -e "${BLUE}=== vLLM (Qwen3-32B-FP8) のデプロイ ===${RESET}"
+    local manifest="${SCRIPT_DIR}/../openshift/vllm-qwen3-32b.yaml"
+    [ -f "${manifest}" ] || { echo -e "${RED}マニフェストが見つかりません: ${manifest}${RESET}" >&2; return 1; }
 
-    echo -e "${BLUE}=== vLLM モデルサービングのデプロイ ===${RESET}"
-    echo -e "${YELLOW}モデル: ${MODEL_NAME}${RESET}"
-
-    _sync_repo
-
-    # モデルサービング専用 Namespace の作成
-    # NOTE: redhat-ods-applications は RHOAI が自動生成する保護対象 namespace のため、
-    # ユーザーが直接 InferenceService を作成することはできない。
-    # 専用の Data Science Project (opendatahub.io/dashboard=true) を別途用意する。
-    oc new-project "${MODEL_NAMESPACE}" 2>/dev/null \
-        || echo -e "${YELLOW}  Namespace ${MODEL_NAMESPACE} は既に存在します${RESET}"
-    oc label namespace "${MODEL_NAMESPACE}" opendatahub.io/dashboard=true --overwrite 2>/dev/null || true
-
-    # vLLM ServingRuntime + InferenceService を適用
-    # (vllm-serving.yaml 内の MODEL_DISPLAY_NAME_PLACEHOLDER を実際のモデル名に置換してから適用)
-    echo -e "${BLUE}[1/3] vLLM ServingRuntime を適用中...${RESET}"
-    sed "s|MODEL_DISPLAY_NAME_PLACEHOLDER|${MODEL_DISPLAY_NAME}|g" \
-        "${PLATFORM_DIR}/deployment/openshift/vllm-serving.yaml" \
-        | oc apply -n "${MODEL_NAMESPACE}" -f -
-    echo -e "${GREEN}  → ServingRuntime / InferenceService を適用しました${RESET}"
-
-    # モデルダウンロード用 Job (Hugging Face → PVC)
-    echo -e "${BLUE}[2/3] モデルダウンロード Job を作成中...${RESET}"
-    oc apply -n "${MODEL_NAMESPACE}" -f - <<EOF
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: download-${MODEL_DISPLAY_NAME}
-  namespace: ${MODEL_NAMESPACE}
-spec:
-  template:
-    spec:
-      restartPolicy: OnFailure
-      initContainers:
-        - name: wait-for-pvc
-          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
-          command: ["sh", "-c", "until ls /mnt/models; do sleep 2; done"]
-          volumeMounts:
-            - name: model-storage
-              mountPath: /mnt/models
-      containers:
-        - name: downloader
-          image: python:3.11-slim
-          command:
-            - sh
-            - -c
-            - |
-              pip install -q huggingface_hub
-              python3 -c "
-              from huggingface_hub import snapshot_download
-              snapshot_download(
-                  repo_id='${MODEL_NAME}',
-                  local_dir='/mnt/models/${MODEL_DISPLAY_NAME}',
-                  ignore_patterns=['*.pt', '*.bin']
-              )
-              print('Download complete')
-              "
-          resources:
-            requests:
-              cpu: "2"
-              memory: "4Gi"
-            limits:
-              cpu: "4"
-              memory: "8Gi"
-          volumeMounts:
-            - name: model-storage
-              mountPath: /mnt/models
-          env:
-            - name: HF_HUB_DISABLE_PROGRESS_BARS
-              value: "1"
-            # OpenShift は任意 UID でコンテナを実行するため、デフォルトの HOME (/) は
-            # 書き込み不可。pip / huggingface_hub のキャッシュ先を書き込み可能な
-            # /tmp 配下に変更する。
-            - name: HOME
-              value: /tmp
-      volumes:
-        - name: model-storage
-          persistentVolumeClaim:
-            claimName: model-storage
-EOF
-    echo -e "${GREEN}  → モデルダウンロード Job を作成しました${RESET}"
-
-    echo -e "${BLUE}[3/3] InferenceService の起動を待機中 (最大 10 分)...${RESET}"
-    local elapsed=0
-    while [ $elapsed -lt 600 ]; do
-        local ready
-        ready=$(oc get inferenceservice "${MODEL_DISPLAY_NAME}" \
-            -n "${MODEL_NAMESPACE}" \
-            -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo "")
-        if [ "${ready}" = "True" ]; then
-            break
-        fi
-        sleep 15
-        elapsed=$((elapsed + 15))
-        echo -e "${YELLOW}  → 待機中... (${elapsed}s / 600s)${RESET}"
-    done
-
-    # vLLM エンドポイントを取得して表示
-    local vllm_url
-    vllm_url=$(oc get inferenceservice "${MODEL_DISPLAY_NAME}" \
-        -n "${MODEL_NAMESPACE}" \
-        -o jsonpath='{.status.url}' 2>/dev/null || echo "")
-    echo ""
-    echo -e "${GREEN}========================================${RESET}"
-    echo -e "${GREEN}vLLM デプロイ完了${RESET}"
-    if [ -n "${vllm_url}" ]; then
-        echo -e "${GREEN}エンドポイント: ${vllm_url}/v1${RESET}"
-        echo -e "${YELLOW}この URL を VLLM_BASE_URL として deploy コマンドに使用します${RESET}"
-    else
-        echo -e "${YELLOW}⚠ エンドポイント取得に失敗。oc get inferenceservice -n ${MODEL_NAMESPACE} で確認してください${RESET}"
+    if [ "${SKIP_GPU_NODE:-0}" != 1 ]; then
+        echo -e "${BLUE}[1/3] GPU Operator / GPU ノードの確保${RESET}"
+        "${SCRIPT_DIR}/gpu-setup.sh" all || { echo -e "${RED}GPU を確保できませんでした${RESET}" >&2; return 1; }
     fi
-    echo -e "${GREEN}========================================${RESET}"
+
+    local zone
+    zone="$(oc get nodes -l node-role.kubernetes.io/gpu -o jsonpath='{.items[0].metadata.labels.topology\.kubernetes\.io/zone}' 2>/dev/null || true)"
+    [ -n "${zone}" ] || zone="$(oc get nodes -o json | python3 -c 'import json,sys
+for n in json.load(sys.stdin)["items"]:
+    if int(n["status"].get("allocatable",{}).get("nvidia.com/gpu","0"))>0:
+        print(n["metadata"]["labels"].get("topology.kubernetes.io/zone","")); break')"
+    [ -n "${zone}" ] || { echo -e "${RED}GPU ノードの AZ を特定できません${RESET}" >&2; return 1; }
+    echo -e "${BLUE}[2/3] マニフェスト適用 (AZ: ${zone})${RESET}"
+    sed "s|ZONE_PLACEHOLDER|${zone}|g" "${manifest}" | oc apply -f -
+
+    echo -e "${BLUE}[3/3] モデルのダウンロードと vLLM の起動を待機 (最大 60 分)${RESET}"
+    local i=0 r=""
+    while [ "$i" -lt 360 ]; do
+        r="$(oc get deploy vllm-qwen3-32b -n "${MODEL_NAMESPACE}" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true)"
+        [ "${r}" = "1" ] && break
+        if [ $((i % 6)) -eq 0 ]; then echo -e "${YELLOW}  → 待機中... ($((i*10))s)${RESET}"; fi
+        sleep 10; i=$((i+1))
+    done
+    if [ "${r}" = "1" ]; then
+        echo -e "${GREEN}vLLM Ready: http://vllm-qwen3-32b.${MODEL_NAMESPACE}.svc.cluster.local:8000/v1 (model: qwen3-32b)${RESET}"
+    else
+        echo -e "${YELLOW}⚠ 時間内に Ready になりませんでした。oc get pods -n ${MODEL_NAMESPACE} を確認してください${RESET}"; return 1
+    fi
+}
+
+# ─── build-agent: ローカルソースから各イメージを OpenShift 上でビルド (:dev タグ) ───
+# Pipelines Operator が無い環境向け。dev overlay が参照する
+# image-registry.../ai-agent-platform/<name>:dev を BuildConfig(binary) で作る。
+# 対象は BUILD_COMPONENTS (既定: "orchestrator mcp-server chat-ui business-api")
+_bin_build() {
+    local name="$1" dockerfile="$2" ctx="$3"
+    oc get project "${AI_AGENT_NAMESPACE}" &>/dev/null || oc new-project "${AI_AGENT_NAMESPACE}" >/dev/null
+    if ! oc get bc "${name}" -n "${AI_AGENT_NAMESPACE}" &>/dev/null; then
+        oc new-build --name "${name}" --binary --strategy=docker --to="${name}:dev" -n "${AI_AGENT_NAMESPACE}" >/dev/null
+    fi
+    oc patch bc "${name}" -n "${AI_AGENT_NAMESPACE}" --type merge \
+        -p "{\"spec\":{\"strategy\":{\"dockerStrategy\":{\"dockerfilePath\":\"${dockerfile}\"}}}}" >/dev/null
+    echo -e "${BLUE}--- ${name} をビルド ---${RESET}"
+    oc start-build "${name}" --from-dir="${ctx}" --follow -n "${AI_AGENT_NAMESPACE}"
+}
+
+build_agent() {
+    _require oc rsync
+    local src="${LOCAL_PLATFORM_DIR:-$(cd "$(dirname "$0")" && pwd)/../../datamesh-ai-agent-platform}"
+    [ -f "${src}/agent/orchestrator/Dockerfile" ] || { echo -e "${RED}ソースが見つかりません: ${src}${RESET}" >&2; return 1; }
+    local comps="${BUILD_COMPONENTS:-orchestrator mcp-server chat-ui business-api}" c ctx
+    ctx="$(mktemp -d)"
+    rsync -a --exclude .git --exclude node_modules --exclude frontend --exclude backend --exclude book --exclude docs --exclude tests "${src}/" "${ctx}/"
+    for c in ${comps}; do
+        case "$c" in
+            orchestrator) _bin_build ai-agent-orchestrator agent/orchestrator/Dockerfile "${ctx}" ;;
+            mcp-server)   _bin_build mcp-server mcp-server/Dockerfile "${ctx}" ;;
+            chat-ui)      _bin_build chat-ui Dockerfile "${src}/frontend/chat-ui" ;;
+            business-api)
+                (cd "${src}/backend/business-api" && ./mvnw -q package -DskipTests 2>/dev/null || mvn -q package -DskipTests) || { echo -e "${RED}business-api の Maven ビルドに失敗${RESET}" >&2; return 1; }
+                _bin_build business-api src/main/docker/Dockerfile.jvm "${src}/backend/business-api" ;;
+            *) echo -e "${YELLOW}不明なコンポーネント: $c${RESET}" ;;
+        esac || { rm -rf "${ctx}"; return 1; }
+    done
+    rm -rf "${ctx}"
+    local reg="image-registry.openshift-image-registry.svc:5000/${AI_AGENT_NAMESPACE}"
+    for c in ai-agent-orchestrator mcp-server chat-ui business-api; do
+        oc get deployment "${c}" -n "${AI_AGENT_NAMESPACE}" &>/dev/null || continue
+        oc set image "deployment/${c}" "*=${reg}/${c}:dev" -n "${AI_AGENT_NAMESPACE}" >/dev/null 2>&1 || true
+        oc rollout restart "deployment/${c}" -n "${AI_AGENT_NAMESPACE}" >/dev/null 2>&1 || true
+    done
+    oc scale deployment/mcp-server -n "${AI_AGENT_NAMESPACE}" --replicas=1 >/dev/null 2>&1 || true
+    echo -e "${GREEN}  → ビルド完了。Deployment を再起動しました${RESET}"
+}
+
+# ─── OpenMetadata の ingestion-bot JWT を取得 (標準の admin 資格情報でログイン) ───
+# OM_ADMIN_EMAIL / OM_ADMIN_PASSWORD で上書き可。取得できなければ非 0 を返す。
+_fetch_om_jwt() {
+    local host base pw
+    host="$(oc get route openmetadata -n openmetadata -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+    [ -n "${host}" ] || host="$(oc get route om-proxy -n openmetadata -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+    [ -n "${host}" ] || return 1
+    base="https://${host}"
+    pw="$(printf '%s' "${OM_ADMIN_PASSWORD:-admin}" | base64)"
+    python3 - "${base}" "${OM_ADMIN_EMAIL:-admin@open-metadata.org}" "${pw}" <<'PY' 2>/dev/null
+import json,ssl,sys,urllib.request
+base,email,pw=sys.argv[1:4]
+ctx=ssl.create_default_context(); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
+def call(path,data=None,tok=None):
+    h={"Content-Type":"application/json"}
+    if tok: h["Authorization"]="Bearer "+tok
+    r=urllib.request.Request(base+path,data=json.dumps(data).encode() if data else None,headers=h)
+    return json.load(urllib.request.urlopen(r,timeout=30,context=ctx))
+tok=call("/api/v1/users/login",{"email":email,"password":pw})["accessToken"]
+bot=call("/api/v1/bots/name/ingestion-bot",tok=tok)
+print(call("/api/v1/users/auth-mechanism/"+bot["botUser"]["id"],tok=tok)["config"]["JWTToken"])
+PY
 }
 
 # ─── deploy: AI Agent Platform のデプロイ ──────────────────────────────────────
@@ -879,16 +905,33 @@ deploy() {
     # ポート省略時のデフォルト80番では Connection refused になる。
     # ポート込みの .status.address.url (例: http://host:8080) を使うこと。
     local VLLM_URL
+    if [ -n "${LLM_API_BASE_URL:-}" ]; then
+        # 外部 LLM API (例: DeepSeek https://api.deepseek.com / model deepseek-flash)
+        # → vLLM の探索はせず、API キーを Secret(llm-api-key) に保存する
+        [ -n "${LLM_API_KEY:-}" ] || { echo -e "${RED}LLM_API_KEY が未設定です (export LLM_API_KEY=...)${RESET}" >&2; return 1; }
+        VLLM_URL="${LLM_API_BASE_URL}"
+        MODEL_DISPLAY_NAME="${LLM_MODEL:-deepseek-flash}"
+        echo -e "${GREEN}  外部 LLM API: ${VLLM_URL} / model=${MODEL_DISPLAY_NAME}${RESET}"
+    elif oc get svc vllm-qwen3-32b -n "${MODEL_NAMESPACE}" &>/dev/null; then
+        # openshift/vllm-qwen3-32b.yaml (aiagent.sh vllm) の素の vLLM
+        VLLM_URL="http://vllm-qwen3-32b.${MODEL_NAMESPACE}.svc.cluster.local:8000/v1"
+        MODEL_DISPLAY_NAME="qwen3-32b"
+        echo -e "${GREEN}  vLLM (Qwen3-32B): ${VLLM_URL}${RESET}"
+    else
     VLLM_URL=$(oc get inferenceservice "${MODEL_DISPLAY_NAME}" \
         -n "${MODEL_NAMESPACE}" \
         -o jsonpath='{.status.address.url}' 2>/dev/null || echo "")
 
     if [ -z "${VLLM_URL}" ]; then
         echo -e "${YELLOW}⚠ vLLM InferenceService が見つかりません。${RESET}"
+        if [ "${ASSUME_YES:-}" = "1" ]; then
+            echo -e "${RED}vLLM が見つかりません。先に ./script/aiagent.sh vllm を実行するか LLM_API_BASE_URL を指定してください${RESET}" >&2; return 1
+        fi
         read -rp "VLLM_BASE_URL を手動入力してください (例: https://qwen3-8b.apps.xxx.com): " VLLM_URL
     else
         VLLM_URL="${VLLM_URL}/v1"
         echo -e "${GREEN}  vLLM URL: ${VLLM_URL}${RESET}"
+    fi
     fi
 
     # ── Secret の作成 ──
@@ -898,6 +941,12 @@ deploy() {
     local PG_PASSWORD
     if [ -n "${POSTGRESQL_PASSWORD:-}" ]; then
         PG_PASSWORD="${POSTGRESQL_PASSWORD}"
+    elif oc get secret postgresql-secret -n "${AI_AGENT_NAMESPACE}" &>/dev/null; then
+        # 既存 DB のパスワードと食い違わないよう既存 Secret を再利用
+        PG_PASSWORD="$(oc get secret postgresql-secret -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.data.password}' | base64 -d)"
+    elif [ "${ASSUME_YES:-}" = "1" ]; then
+        PG_PASSWORD="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+        echo -e "${GREEN}  PostgreSQL パスワードを自動生成しました (Secret postgresql-secret に保存)${RESET}"
     else
         read -rsp "PostgreSQL パスワードを入力してください: " PG_PASSWORD
         echo ""
@@ -907,6 +956,11 @@ deploy() {
     local OM_TOKEN
     if [ -n "${OPENMETADATA_JWT_TOKEN:-}" ]; then
         OM_TOKEN="${OPENMETADATA_JWT_TOKEN}"
+    elif OM_TOKEN="$(_fetch_om_jwt)" && [ -n "${OM_TOKEN}" ]; then
+        echo -e "${GREEN}  OpenMetadata の ingestion-bot JWT を自動取得しました${RESET}"
+    elif [ "${ASSUME_YES:-}" = "1" ]; then
+        echo -e "${YELLOW}  ⚠ OpenMetadata JWT を取得できず dummy-token を使用 (後で openmetadata-secret を更新してください)${RESET}"
+        OM_TOKEN="dummy-token"
     else
         read -rsp "OpenMetadata JWT トークンを入力してください (未取得の場合は Enter): " OM_TOKEN
         echo ""
@@ -940,6 +994,8 @@ deploy() {
         -n "${AI_AGENT_NAMESPACE}" \
         --dry-run=client -o yaml | oc apply -f -
 
+    oc create secret generic llm-api-key --from-literal=api-key="${LLM_API_KEY:-not-needed}" \
+        -n "${AI_AGENT_NAMESPACE}" --dry-run=client -o yaml | oc apply -f - >/dev/null
     echo -e "${GREEN}  → Secret を作成しました${RESET}"
 
     # ── ConfigMap の vLLM URL 上書き ──
@@ -971,6 +1027,22 @@ deploy() {
             | oc apply -f -
     fi
     echo -e "${GREEN}  → Kustomize (${OVERLAY}) を適用しました${RESET}"
+
+    # kustomize は mcp-server 等を quay.io の :latest に戻すことがある。内部レジストリに
+    # :dev イメージ (build-agent / Tekton が作る) があるものは、そちらを参照させる
+    local _c
+    for _c in ai-agent-orchestrator mcp-server chat-ui business-api; do
+        if oc get istag "${_c}:dev" -n "${AI_AGENT_NAMESPACE}" &>/dev/null; then
+            oc set image "deployment/${_c}" "*=image-registry.openshift-image-registry.svc:5000/${AI_AGENT_NAMESPACE}/${_c}:dev" -n "${AI_AGENT_NAMESPACE}" >/dev/null 2>&1 || true
+        fi
+    done
+
+    # API キー (素の vLLM では "not-needed") を VLLM_API_KEY として注入 (冪等)
+    if ! oc get deployment ai-agent-orchestrator -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.spec.template.spec.containers[0].env[*].name}' | grep -qw VLLM_API_KEY; then
+        oc patch deployment ai-agent-orchestrator -n "${AI_AGENT_NAMESPACE}" --type json \
+            -p '[{"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"VLLM_API_KEY","valueFrom":{"secretKeyRef":{"name":"llm-api-key","key":"api-key"}}}}]' >/dev/null
+        echo -e "${GREEN}  → VLLM_API_KEY を llm-api-key Secret から注入しました${RESET}"
+    fi
 
     # ── Route ホスト名を使って外部 URL 系の env/ConfigMap を上書き ──
     # (chat-ui/deployment.yaml, business-api-config はビルド時点で自身の Route
@@ -1104,9 +1176,16 @@ EOF
         echo -e "${GREEN}  → maven-cache-pvc は既に存在します${RESET}"
     fi
 
-    oc apply -f "${PLATFORM_DIR}/deployment/tekton/tasks/" -n "${CICD_NAMESPACE}"
-    oc apply -f "${PLATFORM_DIR}/deployment/tekton/pipelines/" -n "${CICD_NAMESPACE}"
-    oc apply -f "${PLATFORM_DIR}/deployment/tekton/triggers/" -n "${CICD_NAMESPACE}"
+    echo -e "${BLUE}  Tekton (Pipelines Operator) の起動を待機中...${RESET}"
+    local _t=0
+    until oc get crd triggertemplates.triggers.tekton.dev &>/dev/null \
+        && [ -n "$(oc get endpoints tekton-pipelines-webhook -n openshift-pipelines -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null)" ]; do
+        _t=$((_t+1)); [ "${_t}" -gt 60 ] && { echo -e "${YELLOW}  ⚠ Tekton が起動しません。CI リソースの適用をスキップします${RESET}"; break; }
+        sleep 10
+    done
+    oc apply -f "${PLATFORM_DIR}/deployment/tekton/tasks/" -n "${CICD_NAMESPACE}" || echo -e "${YELLOW}  ⚠ Tekton tasks の適用に失敗 (後で再実行してください)${RESET}"
+    oc apply -f "${PLATFORM_DIR}/deployment/tekton/pipelines/" -n "${CICD_NAMESPACE}" || echo -e "${YELLOW}  ⚠ Tekton pipelines の適用に失敗 (後で再実行してください)${RESET}"
+    oc apply -f "${PLATFORM_DIR}/deployment/tekton/triggers/" -n "${CICD_NAMESPACE}" || echo -e "${YELLOW}  ⚠ Tekton triggers の適用に失敗 (後で再実行してください)${RESET}"
     echo -e "${GREEN}  → Tekton リソースを適用しました${RESET}"
 
     # ── Prometheus 監視ルール ──
@@ -1137,6 +1216,10 @@ EOF
 
     echo ""
     echo -e "${GREEN}========================================${RESET}"
+    if [ "${USING_LOCAL}" = 1 ] && [ "${BUILD_IMAGES:-1}" = 1 ]; then
+        echo -e "${BLUE}  ローカルソースから各イメージをビルドします (BUILD_IMAGES=0 でスキップ)${RESET}"
+        build_agent || echo -e "${YELLOW}  ⚠ イメージのビルドに失敗しました。./script/aiagent.sh build-agent を再実行してください${RESET}"
+    fi
     echo -e "${GREEN}デプロイ完了 (overlay: ${OVERLAY})${RESET}"
     echo -e "${GREEN}========================================${RESET}"
     [ -n "${AGENT_URL}" ] && echo -e "${GREEN}AI Agent API : https://${AGENT_URL}${RESET}"
@@ -1302,7 +1385,7 @@ cleanup() {
     fi
 
     # クローンしたリポジトリを削除
-    if [ -d "${PLATFORM_DIR}" ]; then
+    if [ -d "${PLATFORM_DIR}" ] && [ "${USING_LOCAL}" != 1 ]; then
         _ask_yes DELETE_REPO "クローンしたリポジトリ (${PLATFORM_DIR}) も削除しますか？(yes/no): "
         if [ "${DELETE_REPO}" = "yes" ]; then
             rm -rf "${PLATFORM_DIR}"
@@ -1320,6 +1403,7 @@ cleanup() {
 case "$1" in
     setup)         setup               ;;
     vllm)          vllm                ;;
+    build-agent)   build_agent         ;;
     keycloak)      provision_keycloak  ;;
     mm2-tokens)    mm2_tokens          ;;
     deploy)        deploy "dev"        ;;

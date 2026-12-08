@@ -1,0 +1,121 @@
+# Qwen3-32B を vLLM で素の Deployment として提供する (KServe/RHOAI 不要)
+# 想定: g6e.2xlarge (L40S 48GB x1) + Qwen3-32B-FP8 / tensor-parallel 1
+# 適用: oc apply -f openshift/vllm-qwen3-32b.yaml   (namespace: ai-model-serving)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-model-serving
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-storage
+  namespace: ai-model-serving
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 80Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-qwen3-32b
+  namespace: ai-model-serving
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      nodeSelector:
+        topology.kubernetes.io/zone: ZONE_PLACEHOLDER   # GPU ノードの AZ (EBS PVC は AZ 固定)。aiagent.sh vllm が置換する
+      restartPolicy: OnFailure
+      containers:
+        - name: downloader
+          image: docker.io/library/python:3.11-slim
+          command: ["sh", "-c"]
+          args:
+            - |
+              pip install -q huggingface_hub &&
+              python3 -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Qwen/Qwen3-32B-FP8', local_dir='/mnt/models/qwen3-32b', ignore_patterns=['*.pt','*.bin']); print('done')" && touch /mnt/models/.complete
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: HF_HUB_DISABLE_PROGRESS_BARS, value: "1"}
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "4", memory: 8Gi}
+          volumeMounts:
+            - {name: model-storage, mountPath: /mnt/models}
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim: {claimName: model-storage}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen3-32b
+  namespace: ai-model-serving
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: vllm-qwen3-32b}
+  template:
+    metadata:
+      labels: {app: vllm-qwen3-32b}
+    spec:
+      nodeSelector:
+        topology.kubernetes.io/zone: ZONE_PLACEHOLDER   # GPU ノードの AZ (EBS PVC は AZ 固定)。aiagent.sh vllm が置換する
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      initContainers:
+        - name: wait-for-model
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          command: ["sh", "-c", "until [ -f /mnt/models/.complete ]; do sleep 15; done"]
+          volumeMounts:
+            - {name: model-storage, mountPath: /mnt/models}
+      containers:
+        - name: vllm
+          image: docker.io/vllm/vllm-openai:v0.9.2
+          command: [python3, -m, vllm.entrypoints.openai.api_server]
+          args:
+            - --model=/mnt/models/qwen3-32b
+            - --served-model-name=qwen3-32b
+            - --dtype=auto
+            - --max-model-len=24576
+            - --tensor-parallel-size=1
+            - --gpu-memory-utilization=0.90
+            - --max-num-seqs=32
+            - --port=8000
+            - --enable-auto-tool-choice
+            - --tool-call-parser=hermes
+          env:
+            - {name: HF_HOME, value: /tmp/hf_home}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {containerPort: 8000}
+          resources:
+            requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: "1"}
+            limits: {cpu: "8", memory: 48Gi, nvidia.com/gpu: "1"}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 120
+            periodSeconds: 15
+            failureThreshold: 40
+          volumeMounts:
+            - {name: model-storage, mountPath: /mnt/models}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim: {claimName: model-storage}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-qwen3-32b
+  namespace: ai-model-serving
+spec:
+  selector: {app: vllm-qwen3-32b}
+  ports:
+    - {name: http, port: 8000, targetPort: 8000}

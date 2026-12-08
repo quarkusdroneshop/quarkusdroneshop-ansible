@@ -197,6 +197,22 @@ restore_data() {
          grep -v Warning /tmp/om_restore.err | head -10
          rm -f /tmp/om_restore.sql /tmp/om_restore.err; exit 0'
 
+    # Trino の ingestion パイプライン (metadata / profiler / autoClassification) に、システムスキーマの
+    # 除外フィルタを入れる。ダンプにはフィルタが無く、information_schema.* まで対象になって
+    # プロファイラーが "No profile data computed for ...information_schema.applicable_roles" で失敗するため。
+    # (スキーマ名に対するフィルタ。データベース欄ではなく schemaFilterPattern に入れる)
+    # OpenMetadata を止めている間に DB (ingestion_pipeline_entity) を直接更新するので認証は不要。
+    echo -e "${BLUE}Trino パイプラインにシステムスキーマの除外フィルタを設定中...${RESET}"
+    oc exec -n "$OPENMETADATASPACE" "$mysql_pod" -c mysql -- bash -c \
+        'mysql -uroot -p"$(cat "$MYSQL_ROOT_PASSWORD_FILE")" openmetadata_db 2>&1 -e "
+UPDATE ingestion_pipeline_entity
+   SET json = JSON_SET(json, \"$.sourceConfig.config.schemaFilterPattern\",
+         JSON_OBJECT(\"includes\", JSON_ARRAY(\".*\"),
+                     \"excludes\", JSON_ARRAY(\"^information_schema$\", \"^system$\", \"^runtime$\", \"^metadata$\")))
+ WHERE name LIKE \"%trino%\"
+   AND JSON_UNQUOTE(JSON_EXTRACT(json, \"$.pipelineType\")) IN (\"metadata\", \"profiler\", \"autoClassification\");
+SELECT ROW_COUNT() AS updated_pipelines;" | grep -v Warning' || true
+
     oc scale deployment/openmetadata -n "$OPENMETADATASPACE" --replicas=1
     oc rollout status deployment/openmetadata -n "$OPENMETADATASPACE" --timeout=600s
 

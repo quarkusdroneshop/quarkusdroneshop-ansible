@@ -211,6 +211,31 @@ deploy() {
         "$REPO_ROOT/openshift/secrets-rhdh.yaml"
     rm -f "$REPO_ROOT/openshift/secrets-rhdh.yaml.bak"
 
+    # 各クラスタのアプリドメイン (droneshop.sh が clusters.env から CLUSTER_DOMAIN_A/B/C を渡す)。
+    # クラスタは新規ビルドのたびに変わるため、secrets-rhdh.yaml を毎回その値で更新する。
+    local _cd_key _cd_val
+    for _cd_key in CLUSTER_DOMAIN_A CLUSTER_DOMAIN_B CLUSTER_DOMAIN_C; do
+        _cd_val="${!_cd_key:-}"
+        [ -n "$_cd_val" ] || continue
+        sed -i.bak -E "s|^(  ${_cd_key}:).*|\\1 \"${_cd_val}\"|" "$REPO_ROOT/openshift/secrets-rhdh.yaml"
+        rm -f "$REPO_ROOT/openshift/secrets-rhdh.yaml.bak"
+    done
+
+    # A/B/C の Kubernetes API URL (K8S_CLUSTER_URL_* / TARGET_K8S_CLUSTER_URL_*) を clusters.env の最新クラスタで上書きする。
+    # (droneshop.sh が SITE_DOMAIN_A/B/C=ocp.<id>.<sandbox>.opentlc.com を渡す)
+    # トークンはクラスタごとに作り直しが必要なので system-token ステージで更新される。
+    local _site _sd _sv
+    for _site in A B C; do
+        _sv="SITE_DOMAIN_${_site}"; _sd="${!_sv:-}"
+        [ -n "$_sd" ] || continue
+        sed -i.bak -E \
+            -e "s|^(  K8S_CLUSTER_URL_${_site}:).*|\\1 \"https://api.${_sd}:6443\"|" \
+            -e "s|^(  TARGET_K8S_CLUSTER_URL_${_site}:).*|\\1 \"https://api.${_sd}:6443\"|" \
+            "$REPO_ROOT/openshift/secrets-rhdh.yaml"
+        rm -f "$REPO_ROOT/openshift/secrets-rhdh.yaml.bak"
+        echo -e "${BLUE}  ${_site}-cluster の API URL を https://api.${_sd}:6443 に更新しました${RESET}"
+    done
+
     # 置換後、主要項目が実際に現在のクラスタードメインを指しているか検証する
     # (クォート有無以外の予期しない不一致でも、ここで気づけるようにする)
     local _mismatch=0

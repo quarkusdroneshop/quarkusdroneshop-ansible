@@ -282,6 +282,13 @@ data:
     aiAgent:
       baseUrl: ${AI_AGENT_BASE_URL}
 
+    # Test Report / Skupper Console プラグインが参照する各クラスタのアプリドメイン
+    # (デプロイ時に clusters.env から CLUSTER_DOMAIN_A/B/C として注入される)
+    clusterDomains:
+      a-cluster: ${CLUSTER_DOMAIN_A}
+      b-cluster: ${CLUSTER_DOMAIN_B}
+      c-cluster: ${CLUSTER_DOMAIN_C}
+
     argocd:
       appLocatorMethods:
         - type: config

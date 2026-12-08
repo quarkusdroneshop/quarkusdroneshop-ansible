@@ -80,7 +80,7 @@ data:
       # Test Report プラグイン（内部HTTPサーバーからtgz配信）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-test-report-dynamic-0.1.0.tgz'
         disabled: false
-        integrity: 'sha512-NaNoi7CUaXQ7n4DE9j7MDHCsvlUYM/INNu1BhnqnLt/A9b5oVHeo6xoicE7o/Y+kXIb1wSbwsSLNggYdlfYaDQ=='
+        integrity: 'sha512-UQSd3LIw/bgW4yd5KnmqfsV6RZzFglMbx2/IuSGoaaIp19DzRXfXqF23O2N+/TaGXDam4v2TU+SBu4oI2ZNB7Q=='
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -102,7 +102,7 @@ data:
       # データカタログ プラグイン（OpenMetadata Explore へのリンク）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-data-catalog-dynamic-0.1.0.tgz'
         disabled: false
-        integrity: 'sha512-h48owByJohbMS2Jr5dUgFQfZ/Og7vROyD9Ar9aR0y9wquUgLU9ODByp+OFHzdJcJYU23dJSlp83jnfUadl57Ww=='
+        integrity: 'sha512-ObE7F4Y17hBdOWTk8+paRtF8/aDJueJSWt0bw5UHa/k+0C6iar4iHBL7SBV979ZxZyGaG5E1/judgsVfl3veBQ=='
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -129,7 +129,7 @@ data:
       # (存在しないtgzを参照したままRHDHを起動させない)。
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-kafka-topic-request-scaffolder-actions-dynamic-0.1.0.tgz'
         disabled: false
-        integrity: 'sha512-oq+nizdqtkFzpujT40sX/NrrxJkQNVlSwTLosz3e098BVcedtlaz1aK0iETcGvZCowzsIUvMRm27i17Npm2u4A=='
+        integrity: 'sha512-gIyxFf073Z92mPI4fIQ5xFJkI1V6eoLzx5mMr3Q7sIzdJ2PmXTYeVQwrFrD1eI7XqRXI1w5IQGWefNw6sl3WgA=='
 
       # Skupper ネットワークコンソール プラグイン（Skupper Network Observer を iframe 埋め込み）
       # NOTE: integrity は script/developer-hub.sh update-plugin で実ビルド後に自動更新される。

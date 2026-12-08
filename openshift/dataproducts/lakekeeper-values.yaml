@@ -21,6 +21,10 @@ internalOpenFGA: false
 #  こちらは永続化される)。
 postgresql:
   enabled: true
+  # チャート 0.16 で組み込み Postgres が 19 に上がり、PG18 で初期化済みの PVC と
+  # 非互換 (FATAL: database files are incompatible with server) になるため固定する。
+  image:
+    tag: "18"
 
 catalog:
   replicas: 1

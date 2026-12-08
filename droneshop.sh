@@ -94,7 +94,8 @@ fi
 : "${APPS_C:=homeofficebackend homeoffice-ui}"
 : "${APPS_DH:=}"
 : "${KEYCLOAK_SITES:=A B C DH}"
-: "${ENABLE_AIAGENT:=0}"
+: "${ENABLE_AIAGENT:=1}"
+: "${ENABLE_VLLM:=1}"
 
 # ----------------------------------------------------------------------------
 # サイト関連ヘルパー
@@ -361,6 +362,13 @@ do_stage() {
             export_cross_site_env
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts deploy --site "$lower" ;;
         rhdh-deploy)
+            CLUSTER_DOMAIN_A="$(site_apps_domain A)"; CLUSTER_DOMAIN_B="$(site_apps_domain B)"; CLUSTER_DOMAIN_C="$(site_apps_domain C)"
+            export CLUSTER_DOMAIN_A CLUSTER_DOMAIN_B CLUSTER_DOMAIN_C
+            # clusters.env の A/B/C の API ドメインを渡し、secrets-rhdh.yaml の K8S_CLUSTER_URL_* を最新クラスタで上書きさせる
+            for _s in A B C; do
+                _d="$(site_domain "$_s")"
+                [ -n "$_d" ] && export "SITE_DOMAIN_$_s=$_d"
+            done
             if [ -z "${GITHUB_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
                 GITHUB_TOKEN="$(gh auth token 2>/dev/null || true)"; export GITHUB_TOKEN
             fi
@@ -372,9 +380,16 @@ do_stage() {
             in_site "$site" "$SCRIPTS/developer-hub.sh" deploy || return 1
             rhdh_system_token "$site" ;;
         openmetadata)  in_site "$site" "$SCRIPTS/openmetadata.sh" deploy ;;
+        console)       in_site "$site" "$SCRIPTS/datamesh-console.sh" deploy ;;
         aiagent)
             if [ "$ENABLE_AIAGENT" != 1 ]; then warn "  ENABLE_AIAGENT!=1 のためスキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
+            # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。無ければ GPU ノード上の
+            # オープンモデル (Qwen3-32B-FP8) を vLLM で起動する (ENABLE_VLLM=0 で無効化)
+            if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-1}" = 1 ]; then
+                say "  GPU ノード + vLLM (Qwen3-32B-FP8) をデプロイします (GPU 課金: g6e.2xlarge 約\$2.2/時間)"
+                in_site "$site" "$SCRIPTS/aiagent.sh" vllm || return 1
+            fi
             in_site "$site" "$SCRIPTS/aiagent.sh" deploy ;;
         # ---------------- redeploy ----------------
         skupper-retoken)
@@ -385,6 +400,7 @@ do_stage() {
             fi ;;
         rhdh-update)   in_site "$site" "$SCRIPTS/developer-hub.sh" update-plugin ;;
         # ---------------- down ----------------
+        console-down)       in_site "$site" "$SCRIPTS/datamesh-console.sh" cleanup ;;
         aiagent-down)       in_site "$site" "$SCRIPTS/aiagent.sh" cleanup ;;
         openmetadata-down)  in_site "$site" "$SCRIPTS/openmetadata.sh" cleanup ;;
         rhdh-down)          in_site "$site" "$SCRIPTS/developer-hub.sh" cleanup ;;
@@ -455,8 +471,8 @@ scale_apps() {
 # ----------------------------------------------------------------------------
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH aiagent:DH"
-PLAN_DOWN="aiagent-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
+PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH"
+PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
 
