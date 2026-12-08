@@ -245,12 +245,20 @@ sync_site_config() {
     dom_a="$(ingress_domain_of A)"; dom_b="$(ingress_domain_of B)"
     patch="\"APICURIO_REGISTRY_URL\":\"$local_reg\""
     case "$site" in
+        A)
+            # web が customer-360 (B 産) のデシリアライズに使う B の Registry URL
+            local b_reg; b_reg="$(apicurio_url_of B || true)"
+            [ -n "$b_reg" ] || { warn "  A: B サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            patch="$patch,\"BSITE_APICURIO_REGISTRY_URL\":\"$b_reg\"" ;;
         B)
             [ -n "$a_reg" ] || { warn "  B: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
             patch="$patch,\"ORDER_EVENTS_REGISTRY_URL\":\"$a_reg\",\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
             patch="$patch,\"ORDERS_IN_TOPIC\":\"shop-asite.dataproduct-order-events\"" ;;
         C)
             [ -n "$a_reg" ] || { warn "  C: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            # ドメインが空だと 'https://inventory-<ns>.' のような壊れた URL が書き込まれ、
+            # 在庫ページ等が空になる。A/B にログインできていない場合は書き込まずに失敗させる。
+            [ -n "$dom_a" ] && [ -n "$dom_b" ] || { warn "  C: A/B の Ingress ドメインを取得できません (A/B に login 済みか確認)"; return 1; }
             patch="$patch,\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
             patch="$patch,\"INVENTORY_API_URL\":\"https://inventory-$DEMO_NS.$dom_b\""
             patch="$patch,\"HEALTH_URL_WEB\":\"https://web-$DEMO_NS.$dom_a/q/health\""
@@ -263,6 +271,26 @@ sync_site_config() {
         || { warn "  $site: droneshop-config がありません (platform 済みか確認)"; return 1; }
     oc_site "$site" patch cm droneshop-config -n "$DEMO_NS" --type=merge -p "{\"data\":{$patch}}" >/dev/null \
         && ok "  $site: droneshop-config を同期"
+}
+
+# homeoffice-backend の Deployment env が空/古い場合に droneshop-config の値で補正する。
+# パイプラインは実行時点の ConfigMap 値を Deployment に焼き込むため、config より前に
+# cicd が走った場合などに INVENTORY_API_URL / HEALTH_URL_* が空のまま残ることがある。
+heal_homeoffice_env() {
+    local site="$1" key cur want args=()
+    [ "$DRY_RUN" = 1 ] && return 0
+    oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" >/dev/null 2>&1 || return 0
+    for key in INVENTORY_API_URL ASITE_APICURIO_REGISTRY_URL HEALTH_URL_WEB HEALTH_URL_COUNTER \
+               HEALTH_URL_QDCA10 HEALTH_URL_QDCA10PRO HEALTH_URL_INVENTORY; do
+        want="$(oc_site "$site" get cm droneshop-config -n "$DEMO_NS" -o jsonpath="{.data.${key}}" 2>/dev/null)"
+        cur="$(oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" \
+               -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name=='${key}')].value}" 2>/dev/null)"
+        [ -n "$want" ] && [ "$want" != "$cur" ] && args+=("${key}=${want}")
+    done
+    if [ ${#args[@]} -gt 0 ]; then
+        say "  $site: homeoffice-backend の env を droneshop-config に合わせて補正 (${#args[@]} 件)"
+        oc_site "$site" set env deployment/homeoffice-backend -n "$DEMO_NS" "${args[@]}" >/dev/null
+    fi
 }
 
 # ----------------------------------------------------------------------------
@@ -299,12 +327,14 @@ do_stage() {
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
-        config) sync_site_config "$site" ;;
+        config) sync_site_config "$site" && { [ "$site" = C ] && heal_homeoffice_env "$site"; true; } ;;
         cicd)
             apps="$(site_apps "$site")"
             if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline config || return 1
-            in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy ;;
+            in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1
+            [ "$site" = C ] && heal_homeoffice_env "$site"
+            return 0 ;;
         dataproducts)
             export_cross_site_env
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts deploy --site "$lower" ;;
