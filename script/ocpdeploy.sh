@@ -1767,6 +1767,26 @@ inventory_restock_all_items() {
         return 0
     fi
 
+    # inventory は起動のたびに droneshop.outboxevent を drop-and-create するため、テーブルが
+    # Debezium の publication から外れ、以降の Outbox イベントが Kafka に流れなくなる。
+    # publication はコネクタ起動時にしか作り直されないので、restock の前にコネクタを
+    # 再起動して新しいテーブルを publication に入れ直す。
+    local connector=inventory-outbox-connector-v5
+    if oc get kafkaconnector "$connector" -n "$NAMESPACE" &>/dev/null; then
+        echo -e "${BLUE}Debezium コネクタ (${connector}) を再起動して publication を更新中...${RESET}"
+        oc annotate kafkaconnector "$connector" strimzi.io/restart-task=0 --overwrite -n "$NAMESPACE"   # publication を作り直すのはタスク起動時 (restart=true はコネクタ本体のみで不足)
+        local i
+        for i in $(seq 1 60); do   # Strimzi は再起動を受け付けるとアノテーションを外す
+            oc get kafkaconnector "$connector" -n "$NAMESPACE" -o jsonpath='{.metadata.annotations}' 2>/dev/null | grep -q 'strimzi.io/restart-task' || break
+            sleep 2
+        done
+        for i in $(seq 1 60); do
+            [ "$(oc get kafkaconnector "$connector" -n "$NAMESPACE" -o jsonpath='{.status.connectorStatus.tasks[0].state}' 2>/dev/null)" = "RUNNING" ] && break
+            sleep 2
+        done
+        sleep 10   # スロットとテーブルの購読が確立するまで待つ
+    fi
+
     echo -e "${BLUE}全品目を在庫100に補充中 (https://${inv_host})...${RESET}"
     local item
     for item in QDC_A101 QDC_A102 QDC_A103 QDC_A104_AC QDC_A104_AT \

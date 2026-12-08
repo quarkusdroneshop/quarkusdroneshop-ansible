@@ -562,7 +562,14 @@ _ensure_keycloak_operator() {
     fi
 
     echo -e "${BLUE}[Operator] rhbk-operator Subscription 確認中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/keycloak-operator.yaml"
+    # OperatorGroup が既にある namespace へ 2 つ目を作ると CSV が TooManyOperatorGroups で
+    # Failed になるため、既存があれば Subscription だけを適用する。
+    if [ -n "$(oc get operatorgroup -n keycloak -o name 2>/dev/null)" ]; then
+        python3 -c "import sys; print(open(sys.argv[1]).read().split('---')[1])" \
+            "$REPO_ROOT/openshift/keycloak-operator.yaml" | oc apply -f -
+    else
+        oc apply -f "$REPO_ROOT/openshift/keycloak-operator.yaml"
+    fi
     echo -e "${BLUE}[Operator] Keycloak CRD の準備を待っています...${RESET}"
     until oc get crd keycloaks.k8s.keycloak.org &>/dev/null; do sleep 5; done
     echo -e "${BLUE}[Operator] CSV の Succeeded を待っています...${RESET}"
@@ -655,7 +662,14 @@ _ensure_keycloak_operator() {
 
 keycloak() {
 
-    _ensure_keycloak_operator
+    # 稼働中の Keycloak (Ready) があるときは Operator/DB/CR の構築をしない。
+    # 別経路で構築済みの Keycloak の DB 設定を書き換えてしまうのを避け、
+    # 以降の realm/client/user の REST セットアップだけを行う。
+    if [ "$(oc get keycloak keycloak -n keycloak -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = "True" ]; then
+        echo -e "${GREEN}Keycloak は稼働中のため、Operator/DB/CR の構築をスキップします${RESET}"
+    else
+        _ensure_keycloak_operator
+    fi
 
     # ===== Keycloak 設定値 =====
     # SSO URL は DOMAIN_NAME から自動導出 (apps.<DOMAIN_NAME>)

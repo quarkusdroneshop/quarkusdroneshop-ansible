@@ -290,11 +290,9 @@ do_stage() {
         login)         site_login "$site" ;;
         rhdh-setup)    in_site "$site" "$SCRIPTS/developer-hub.sh" setup ;;
         keycloak)
-            if [ "$DRY_RUN" != 1 ] && oc_site "$site" get secret keycloak-initial-admin -n keycloak &>/dev/null; then
-                ok "  $site: Keycloak は構築済み。スキップ"
-            else
-                in_site "$site" "$SCRIPTS/developer-hub.sh" keycloak
-            fi ;;
+            # Keycloak 本体があっても rhdh レルム/クライアント/ユーザーが無いことがあるため、
+            # スキップせず毎回実行する (developer-hub.sh keycloak は冪等)。
+            in_site "$site" "$SCRIPTS/developer-hub.sh" keycloak ;;
         platform)
             ensure_source_env
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" setup ;;
