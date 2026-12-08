@@ -43,6 +43,20 @@ tekton-pipelines/  datamesh-dataproducts/  developerhub-skeleton/  datamesh-ai-a
 
 ### 2.3 設定ファイル
 
+**推奨: `init` で対話的に作成します。** 4 クラスタの API URL を順に入力すると、その場で `oc login` して
+`clusters.env` を生成します (使わないサイトは空 Enter でスキップ)。
+
+```bash
+./droneshop.sh init
+```
+
+- 認証方法は「ユーザー/パスワード」「トークン」「現在ログイン中の `~/.kube/config`」から選べます。
+- **パスワードはどこにも保存しません** (`oc login` の標準プロンプトで入力)。`clusters.env` には API URL と
+  kubeconfig のパスだけが入ります。セッションが切れたら `./droneshop.sh login` で再入力します。
+- 再実行すると既存の `clusters.env` を `clusters.env.bak` に退避し、`SITE_*` 以外の設定 (`APPS_*` など) は引き継ぎます。
+
+手で作る場合:
+
 ```bash
 cp clusters.env.example clusters.env
 chmod 600 clusters.env
@@ -89,6 +103,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | `stop` / `start` | アプリを replicas=0 にする / 元の数に戻す (クラスタ・オペレーターは残す) |
 | `redeploy [apps\|dataproducts\|skupper\|rhdh\|all]` | 部分的な再デプロイ (既定: `apps`) |
 | `status` | 各クラスタの状態確認 |
+| `init` | 対話で 4 クラスタを登録し `clusters.env` を作成 |
 | `login` | 各クラスタへ `oc login` (サイト別 kubeconfig に保存) |
 | `doctor` | 前提ツール・設定・ログイン状態の点検 |
 | `stages` | ステージ一覧 |

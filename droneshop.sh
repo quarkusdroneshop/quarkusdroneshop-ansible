@@ -2,6 +2,7 @@
 # =============================================================================
 # droneshop.sh — quarkusdroneshop 4 クラスタ (A / B / C / DH) 一括運用ラッパー
 #
+#   ./droneshop.sh init                   対話で4クラスタを登録し clusters.env を作成 (パスワードは保存しない)
 #   ./droneshop.sh up         [opts]      構築 (ミドルウェア → Skupper → CI/CD → データプロダクト → RHDH …)
 #   ./droneshop.sh down       [opts]      撤去 (up の逆順。破壊的: --yes か確認入力が必要)
 #   ./droneshop.sh redeploy   [target]    再デプロイ (apps | dataproducts | skupper | rhdh | all)
@@ -56,7 +57,7 @@ DRY_RUN=0; YES=0
 OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""
 POSITIONAL=""
 
-usage() { sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -98,7 +99,9 @@ fi
 # ----------------------------------------------------------------------------
 valid_site() { case "$1" in A|B|C|DH) return 0 ;; *) return 1 ;; esac; }
 site_cfg()   { local v="SITE_${1}_${2}"; echo "${!v:-}"; }
-site_kc()    { echo "$STATE_DIR/kubeconfig-$1"; }
+# SITE_<X>_KUBECONFIG を指定すると、既存の kubeconfig (例: ~/.kube/config) をそのまま使う
+# (パスワード/トークンを clusters.env に書かずに済む)。未指定なら .droneshop/ 配下に専用ファイルを作る
+site_kc()    { local v="SITE_${1}_KUBECONFIG"; echo "${!v:-$STATE_DIR/kubeconfig-$1}"; }
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; esac; }
 site_apps()  {
     local v="APPS_$1" base a out=""
@@ -182,8 +185,12 @@ site_login() {
         KUBECONFIG="$kc" oc login --server="$api" --token="$token" --insecure-skip-tls-verify=true >/dev/null
     elif [ -n "$user" ] && [ -n "$pass" ]; then
         KUBECONFIG="$kc" oc login "$api" -u "$user" -p "$pass" --insecure-skip-tls-verify=true >/dev/null
+    elif [ -t 0 ]; then
+        # 認証情報が未設定: oc 標準のプロンプトでパスワードを入力 (どこにも保存されない)
+        echo "  $site: 認証情報が未設定のため対話ログインします (${api})"
+        KUBECONFIG="$kc" oc login "$api" -u "${user:-admin}" --insecure-skip-tls-verify=true >/dev/null
     else
-        echo "SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定してください" >&2
+        echo "SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定するか、./droneshop.sh init を実行してください" >&2
         return 1
     fi || { echo "$site: oc login に失敗 (トークン期限切れの可能性)" >&2; return 1; }
     ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami))"
@@ -466,6 +473,80 @@ cmd_stages() {
 }
 
 # ----------------------------------------------------------------------------
+# init: 対話で A/B/C/DH を登録して clusters.env を作る。
+#   パスワードは保存しない。サイトごとの kubeconfig (.droneshop/kubeconfig-<SITE>) に
+#   ログイン済みセッションだけを残し、clusters.env には API URL とパスだけを書く。
+# ----------------------------------------------------------------------------
+cmd_init() {
+    local site label api choice kc user cur_server cfg_sites="" lines="" tmp
+    mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+    cur_server="$(oc whoami --show-server 2>/dev/null || true)"
+
+    echo "4 クラスタを登録します。使わないサイトは API URL を空 Enter でスキップ。"
+    [ -f "$CONFIG_FILE" ] && warn "既存の $CONFIG_FILE は clusters.env.bak に退避し、SITE_* 以外の設定は引き継ぎます。"
+    echo
+
+    for site in $ALL_SITES; do
+        case "$site" in
+            A) label="A  (web / counter)" ;; B) label="B  (qdca10 / qdca10pro / inventory)" ;;
+            C) label="C  (homeoffice)" ;;   DH) label="DH (RHDH / OpenMetadata / AI Agent)" ;;
+        esac
+        local def; def="$(site_cfg "$site" API)"
+        read -rp "[$label] API URL${def:+ [$def]}: " api
+        api="${api:-$def}"
+        if [ -z "$api" ]; then echo "  → $site をスキップ"; continue; fi
+        case "$api" in https://*) ;; *) api="https://$api" ;; esac
+        case "$api" in *:[0-9]*) ;; *) api="${api%/}:6443" ;; esac
+
+        kc="$STATE_DIR/kubeconfig-$site"
+        echo "  認証方法: 1) ユーザー/パスワード  2) トークン  3) 現在ログイン中の ~/.kube/config を使う"
+        read -rp "  選択 [1]: " choice; choice="${choice:-1}"
+        case "$choice" in
+            1)
+                read -rp "  ユーザー名 [admin]: " user; user="${user:-admin}"
+                ( umask 077; : > "$kc" )
+                KUBECONFIG="$kc" oc login "$api" -u "$user" --insecure-skip-tls-verify=true >/dev/null \
+                    || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
+            2)
+                local tok; read -rsp "  トークン (非表示): " tok; echo
+                ( umask 077; : > "$kc" )
+                KUBECONFIG="$kc" oc login --server="$api" --token="$tok" --insecure-skip-tls-verify=true >/dev/null \
+                    || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
+            3)
+                if [ "$cur_server" != "$api" ]; then
+                    warn "  現在のログイン先 (${cur_server:-なし}) が入力した URL と一致しません。スキップします"; continue
+                fi
+                kc="${KUBECONFIG:-$HOME/.kube/config}" ;;
+            *) warn "  不正な選択。スキップします"; continue ;;
+        esac
+        chmod 600 "$kc" 2>/dev/null || true
+        ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami)@${api})"
+        cfg_sites="$cfg_sites $site"
+        lines="${lines}SITE_${site}_API=${api}
+SITE_${site}_KUBECONFIG=${kc}
+"
+    done
+
+    [ -n "$cfg_sites" ] || die "登録されたサイトがありません"
+
+    tmp="$(mktemp)"
+    {
+        echo "# droneshop.sh init で生成 ($(date '+%Y-%m-%d %H:%M'))。認証情報は含みません (kubeconfig のパスのみ)"
+        echo "SITES=\"${cfg_sites# }\""
+        printf '%s' "$lines"
+        if [ -f "$CONFIG_FILE" ]; then
+            echo
+            grep -vE '^(SITES|SITE_[A-Z]+_(API|TOKEN|USER|PASSWORD|KUBECONFIG))=' "$CONFIG_FILE" | grep -vE '^# droneshop.sh init' || true
+        fi
+    } > "$tmp"
+    if [ -f "$CONFIG_FILE" ]; then cp -p "$CONFIG_FILE" "$CONFIG_FILE.bak"; fi
+    ( umask 077; cat "$tmp" > "$CONFIG_FILE" ); rm -f "$tmp"
+    chmod 600 "$CONFIG_FILE"
+    echo; ok "$CONFIG_FILE を作成しました (サイト:${cfg_sites})"
+    echo "次: ./droneshop.sh doctor  →  ./droneshop.sh up --dry-run"
+}
+
+# ----------------------------------------------------------------------------
 # ディスパッチ
 # ----------------------------------------------------------------------------
 if [ -n "$OPT_SITES" ]; then
@@ -514,6 +595,7 @@ case "$CMD" in
     status)  ensure_logins; cmd_status ;;
     login)
         for s in $(selected_sites); do site_login "$s" || exit 1; done ;;
+    init)    cmd_init ;;
     doctor)  cmd_doctor ;;
     stages)  cmd_stages ;;
     ""|-h|--help|help) usage ;;
