@@ -229,6 +229,43 @@ export_cross_site_env() {
 }
 
 # ----------------------------------------------------------------------------
+# 各サイトの droneshop-config に「他サイトを指す値」を事前設定する。
+# Tekton の push-oc-apps は ConfigMap から値を読んで Deployment env に焼き込むため、
+# アプリのデプロイ (cicd) より前に入れておかないと空値で起動に失敗する
+# (例: Registry API URL 'http:///apis/registry/v2' is not well-formed)。
+# ----------------------------------------------------------------------------
+ingress_domain_of() {
+    oc_site "$1" get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}' 2>/dev/null
+}
+sync_site_config() {
+    local site="$1" local_reg a_reg dom_a dom_b patch
+    [ "$DRY_RUN" = 1 ] && { say "  [dry-run] $site: droneshop-config を同期"; return 0; }
+    local_reg="http://droneshop-apicurioregistry-kafkasql-service:8080"
+    a_reg="$(apicurio_url_of A || true)"
+    dom_a="$(ingress_domain_of A)"; dom_b="$(ingress_domain_of B)"
+    patch="\"APICURIO_REGISTRY_URL\":\"$local_reg\""
+    case "$site" in
+        B)
+            [ -n "$a_reg" ] || { warn "  B: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            patch="$patch,\"ORDER_EVENTS_REGISTRY_URL\":\"$a_reg\",\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
+            patch="$patch,\"ORDERS_IN_TOPIC\":\"shop-asite.dataproduct-order-events\"" ;;
+        C)
+            [ -n "$a_reg" ] || { warn "  C: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            patch="$patch,\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
+            patch="$patch,\"INVENTORY_API_URL\":\"https://inventory-$DEMO_NS.$dom_b\""
+            patch="$patch,\"HEALTH_URL_WEB\":\"https://web-$DEMO_NS.$dom_a/q/health\""
+            patch="$patch,\"HEALTH_URL_COUNTER\":\"https://counter-$DEMO_NS.$dom_a/q/health\""
+            patch="$patch,\"HEALTH_URL_INVENTORY\":\"https://inventory-$DEMO_NS.$dom_b/q/health\""
+            patch="$patch,\"HEALTH_URL_QDCA10\":\"https://qdca10-$DEMO_NS.$dom_b/q/health\""
+            patch="$patch,\"HEALTH_URL_QDCA10PRO\":\"https://qdca10pro-$DEMO_NS.$dom_b/q/health\"" ;;
+    esac
+    oc_site "$site" get cm droneshop-config -n "$DEMO_NS" >/dev/null 2>&1 \
+        || { warn "  $site: droneshop-config がありません (platform 済みか確認)"; return 1; }
+    oc_site "$site" patch cm droneshop-config -n "$DEMO_NS" --type=merge -p "{\"data\":{$patch}}" >/dev/null \
+        && ok "  $site: droneshop-config を同期"
+}
+
+# ----------------------------------------------------------------------------
 # ステージ実装: do_stage <stage> <site>
 # ----------------------------------------------------------------------------
 ensure_source_env() {
@@ -264,6 +301,7 @@ do_stage() {
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
+        config) sync_site_config "$site" ;;
         cicd)
             apps="$(site_apps "$site")"
             if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
@@ -367,7 +405,7 @@ scale_apps() {
 # ----------------------------------------------------------------------------
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH aiagent:DH"
+PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH aiagent:DH"
 PLAN_DOWN="aiagent-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
@@ -588,11 +626,11 @@ case "$CMD" in
     redeploy)
         ensure_logins
         case "${POSITIONAL:-apps}" in
-            apps)         run_plan "cicd:A,B,C" ;;
+            apps)         run_plan "config:A,B,C cicd:A,B,C" ;;
             dataproducts) run_plan "dataproducts:A,B,C" ;;
             skupper)      run_plan "skupper-retoken:A,B,C,DH" ;;
             rhdh)         run_plan "rhdh-update:DH" ;;
-            all)          run_plan "skupper-retoken:A,B,C,DH cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
+            all)          run_plan "skupper-retoken:A,B,C,DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
             *) die "redeploy の対象は apps|dataproducts|skupper|rhdh|all です" ;;
         esac ;;
     status)  ensure_logins; cmd_status ;;
