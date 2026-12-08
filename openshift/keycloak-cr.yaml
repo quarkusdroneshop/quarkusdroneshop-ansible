@@ -1,0 +1,37 @@
+# DOMAIN_NAME は developer-hub.sh の keycloak() が envsubst で埋め込む
+# (script/developer-hub.sh 内で自動算出される値、SSO_URL=https://sso.apps.${DOMAIN_NAME} と同一ホスト名にすること)
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  instances: 1
+  db:
+    vendor: postgres
+    host: keycloakdb-primary.keycloak.svc
+    database: keycloak
+    usernameSecret:
+      name: keycloakdb-pguser-keycloak
+      key: user
+    passwordSecret:
+      name: keycloakdb-pguser-keycloak
+      key: password
+  hostname:
+    hostname: sso.apps.${DOMAIN_NAME}
+  ingress:
+    enabled: true
+  # TLS は OpenShift Route (edge terminate) 側で終端するため、Pod 内部は
+  # HTTP のみで待ち受ける。証明書を渡さないと HTTPS 起動要求のみでは
+  # CrashLoopBackOff になる("Key material not provided to setup HTTPS")。
+  http:
+    httpEnabled: true
+  proxy:
+    headers: xforwarded
+  resources:
+    limits:
+      cpu: "1"
+      memory: 1700Mi
+    requests:
+      cpu: 500m
+      memory: 1700Mi

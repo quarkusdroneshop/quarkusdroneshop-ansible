@@ -1,0 +1,67 @@
+# NOTE: droneshopdb (openshift/postgres-cluster.yaml) 同様、SCC 付与を忘れないこと。
+# scripts/developer-hub.sh の _ensure_keycloak_operator() が apply 直前に自動実行する:
+#   oc adm policy add-scc-to-user anyuid -z keycloakdb-instance -n keycloak
+#   oc adm policy add-scc-to-user anyuid -z keycloakdb-pgbackrest -n keycloak
+#   oc adm policy add-scc-to-user anyuid -z keycloakdb-repohost -n keycloak
+apiVersion: postgres-operator.crunchydata.com/v1beta1
+kind: PostgresCluster
+metadata:
+  name: keycloakdb
+  namespace: keycloak
+spec:
+  image: registry.developers.crunchydata.com/crunchydata/crunchy-postgres:ubi9-17.7-2547
+  postgresVersion: 17
+  instances:
+    - name: keycloakdb
+      dataVolumeClaimSpec:
+        accessModes:
+          - "ReadWriteOnce"
+        resources:
+          requests:
+            storage: 1Gi
+      resources:
+        limits:
+          cpu: 200m
+        requests:
+          cpu: 100m
+  backups:
+    pgbackrest:
+      image: registry.developers.crunchydata.com/crunchydata/crunchy-pgbackrest:ubi9-2.56.0-2547
+      global:
+        repo1-retention-full: "1"
+        repo1-retention-full-type: count
+      repoHost:
+        resources:
+          limits:
+            cpu: 200m
+          requests:
+            cpu: 100m
+      repos:
+        - name: repo1
+          schedules:
+            full: "0 1 * * 0"
+            differential: "0 1 * * 1-6"
+          volume:
+            volumeClaimSpec:
+              accessModes:
+                - "ReadWriteOnce"
+              resources:
+                requests:
+                  storage: 1Gi
+      sidecars:
+        pgbackrest:
+          resources:
+            limits:
+              cpu: 100m
+            requests:
+              cpu: 50m
+        pgbackrestConfig:
+          resources:
+            limits:
+              cpu: 200m
+            requests:
+              cpu: 100m
+  users:
+    - name: keycloak
+      databases:
+        - keycloak

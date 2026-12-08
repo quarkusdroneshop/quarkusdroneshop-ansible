@@ -55,7 +55,8 @@ RESET="\033[0m"
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 setup                     環境セットアップ"
-    echo "  $0 deploy                    アプリケーションのデプロイ"
+    echo "  $0 deploy                    アプリケーションのデプロイ (developerhub-export の最新ダンプも復元)"
+    echo "  $0 restore                   developerhub-export の最新 backstage_psql_dump を復元"
     echo "  $0 keycloak                  RHDH 用 Keycloak realm/client/user セットアップ"
     echo "  $0 pipeline                  Pipeline (Tekton) セットアップ"
     echo "  $0 regithubtoken             GitHub トークンの再発行"
@@ -72,7 +73,7 @@ usage() {
 # =============================================================================
 
 case "${1:-}" in
-    setup|deploy|keycloak|pipeline|regithubtoken|customimage|resetcustombuild|update-plugin|target-token|system-token|cleanup) ;;
+    setup|deploy|restore|keycloak|pipeline|regithubtoken|customimage|resetcustombuild|update-plugin|target-token|system-token|cleanup) ;;
     *)
         echo -e "${RED}無効なコマンドです: ${1:-（引数なし）}${RESET}"
         usage; exit 1
@@ -351,7 +352,54 @@ deploy() {
         echo -e "${GREEN}Developer Hub URL: https://${ROUTE_HOST}${RESET}"
     fi
 
+    # バックアップ (developerhub-export) の最新版を復元する (RESTORE_DATA=n でスキップ)
+    if [ "${RESTORE_DATA:-y}" != "n" ]; then
+        restore_data || echo -e "${YELLOW}警告: データ復元に失敗しました。deploy 自体は完了しています。後で '$0 restore' を再実行できます。${RESET}"
+    fi
+
     echo -e "${GREEN}デプロイ完了${RESET}"
+}
+
+# -----------------------------------------------------------------------------
+# developerhub-export の最新 backstage_psql_dump_*.sql (pg_dumpall) を復元する。
+#   DEVELOPERHUB_EXPORT_DIR : ダンプのあるディレクトリ (既定: <repo>/../developerhub-export)
+#   DEVELOPERHUB_DUMP       : 復元するダンプを明示 (既定: 最新)
+# 注意: pg_dumpall には ROLE 定義 (パスワードハッシュ含む) が入っており、そのまま流すと
+# 新クラスタの DB パスワード (backstage-psql-secret-developer-hub) が旧値に上書きされて
+# Backstage が接続できなくなる。そのため CREATE/ALTER ROLE 行は除外して復元する。
+# -----------------------------------------------------------------------------
+restore_data() {
+    local dir dump pod filtered db dbs
+    dir="${DEVELOPERHUB_EXPORT_DIR:-$REPO_ROOT/../developerhub-export}"
+    dump="${DEVELOPERHUB_DUMP:-$(ls -1 "$dir"/backstage_psql_dump_*.sql 2>/dev/null | sort | tail -1)}"
+    if [ -z "$dump" ] || [ ! -f "$dump" ]; then
+        echo -e "${YELLOW}復元するダンプが見つかりません (${dir}/backstage_psql_dump_*.sql)。スキップします。${RESET}"
+        return 0
+    fi
+    pod="backstage-psql-developer-hub-0"
+    echo -e "${BLUE}Developer Hub データ復元: $(basename "$dump") ($(du -h "$dump" | cut -f1))${RESET}"
+    oc wait --for=condition=Ready "pod/$pod" -n "$RHDH_NAMESPACE" --timeout=600s
+
+    filtered="$(mktemp -t rhdh_restore.XXXXXX)"
+    grep -Ev '^(CREATE|ALTER|DROP) ROLE ' "$dump" > "$filtered"
+
+    # Backstage を止めて既存のプラグイン DB を削除し、ダンプの内容で作り直す
+    oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=0
+    oc wait --for=delete pod -l rhdh.redhat.com/app=backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=120s 2>/dev/null || true
+    dbs="$(grep -E '^CREATE DATABASE "?backstage_plugin_' "$dump" | awk '{print $3}' | tr -d '"')"
+    for db in $dbs; do
+        oc exec -n "$RHDH_NAMESPACE" "$pod" -- bash -c \
+            "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -U \"\$PGUSER\" -h 127.0.0.1 -d postgres -qc 'DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)'" >/dev/null
+    done
+
+    oc cp "$filtered" "$RHDH_NAMESPACE/$pod:/tmp/rhdh_restore.sql"
+    oc exec -n "$RHDH_NAMESPACE" "$pod" -- bash -c \
+        'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$PGUSER" -h 127.0.0.1 -d postgres -q -f /tmp/rhdh_restore.sql >/tmp/rhdh_restore.log 2>&1; tail -3 /tmp/rhdh_restore.log; rm -f /tmp/rhdh_restore.sql'
+    rm -f "$filtered"
+
+    oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=1
+    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=300s
+    echo -e "${GREEN}Developer Hub データ復元が完了しました ($(basename "$dump"))${RESET}"
 }
 
 _setup_build() {
@@ -562,7 +610,14 @@ _ensure_keycloak_operator() {
     fi
 
     echo -e "${BLUE}[Operator] rhbk-operator Subscription 確認中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/keycloak-operator.yaml"
+    # OperatorGroup が既にある namespace へ 2 つ目を作ると CSV が TooManyOperatorGroups で
+    # Failed になるため、既存があれば Subscription だけを適用する。
+    if [ -n "$(oc get operatorgroup -n keycloak -o name 2>/dev/null)" ]; then
+        python3 -c "import sys; print(open(sys.argv[1]).read().split('---')[1])" \
+            "$REPO_ROOT/openshift/keycloak-operator.yaml" | oc apply -f -
+    else
+        oc apply -f "$REPO_ROOT/openshift/keycloak-operator.yaml"
+    fi
     echo -e "${BLUE}[Operator] Keycloak CRD の準備を待っています...${RESET}"
     until oc get crd keycloaks.k8s.keycloak.org &>/dev/null; do sleep 5; done
     echo -e "${BLUE}[Operator] CSV の Succeeded を待っています...${RESET}"
@@ -655,7 +710,14 @@ _ensure_keycloak_operator() {
 
 keycloak() {
 
-    _ensure_keycloak_operator
+    # 稼働中の Keycloak (Ready) があるときは Operator/DB/CR の構築をしない。
+    # 別経路で構築済みの Keycloak の DB 設定を書き換えてしまうのを避け、
+    # 以降の realm/client/user の REST セットアップだけを行う。
+    if [ "$(oc get keycloak keycloak -n keycloak -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = "True" ]; then
+        echo -e "${GREEN}Keycloak は稼働中のため、Operator/DB/CR の構築をスキップします${RESET}"
+    else
+        _ensure_keycloak_operator
+    fi
 
     # ===== Keycloak 設定値 =====
     # SSO URL は DOMAIN_NAME から自動導出 (apps.<DOMAIN_NAME>)
@@ -1489,6 +1551,7 @@ cleanup() {
 case "$1" in
     setup)            setup             ;;
     deploy)           deploy            ;;
+    restore)          restore_data      ;;
     keycloak)         keycloak          ;;
     pipeline)         pipeline "$@"     ;;
     regithubtoken)    regithubtoken     ;;

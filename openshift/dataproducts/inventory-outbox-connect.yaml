@@ -36,7 +36,7 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaConnector
 metadata:
-  name: inventory-outbox-connector-v4
+  name: inventory-outbox-connector-v5
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: dataproducts-connect
@@ -56,8 +56,8 @@ spec:
     database.password: "__DRONESHOPDB_ADMIN_PASSWORD__"
     topic.prefix: inventory-cdc
     plugin.name: pgoutput
-    slot.name: inventory_outbox_slot_v4
-    publication.name: inventory_outbox_publication_v4
+    slot.name: inventory_outbox_slot_v5
+    publication.name: inventory_outbox_publication_v5
     # all_tables (FOR ALL TABLES) は superuser 権限が必要で、droneshopadmin は
     # superuser ではないため "must be superuser to create FOR ALL TABLES
     # publication" で起動に失敗する。filtered は table.include.list を

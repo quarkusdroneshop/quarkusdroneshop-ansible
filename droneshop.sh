@@ -2,6 +2,7 @@
 # =============================================================================
 # droneshop.sh — quarkusdroneshop 4 クラスタ (A / B / C / DH) 一括運用ラッパー
 #
+#   ./droneshop.sh init                   対話で4クラスタを登録し clusters.env を作成 (パスワードは保存しない)
 #   ./droneshop.sh up         [opts]      構築 (ミドルウェア → Skupper → CI/CD → データプロダクト → RHDH …)
 #   ./droneshop.sh down       [opts]      撤去 (up の逆順。破壊的: --yes か確認入力が必要)
 #   ./droneshop.sh redeploy   [target]    再デプロイ (apps | dataproducts | skupper | rhdh | all)
@@ -18,6 +19,7 @@
 #   --skip s1,s2        指定ステージを飛ばす
 #   --from stage        指定ステージから再開 (失敗後の再実行用)
 #   --apps web,counter  redeploy apps の対象アプリを絞る
+#   --user NAME         init/login のユーザー名 (既定: admin)
 #   -n, --dry-run       実行せず、何をどのクラスタで実行するかだけ表示
 #   -y, --yes           down の確認を省略
 #   --config FILE       設定ファイル (既定: ./clusters.env)
@@ -53,10 +55,10 @@ die()  { printf '%s\n' "${RED}ERROR: $*${RESET}" >&2; exit 1; }
 # 引数
 # ----------------------------------------------------------------------------
 DRY_RUN=0; YES=0
-OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""
+OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""
 POSITIONAL=""
 
-usage() { sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -65,6 +67,7 @@ while [ $# -gt 0 ]; do
         --only)    OPT_ONLY="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --skip)    OPT_SKIP="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --from)    OPT_FROM="${2:-}"; shift 2 ;;
+        --user)    OPT_USER="${2:-admin}"; shift 2 ;;
         --apps)    OPT_APPS="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --config)  CONFIG_FILE="${2:-}"; shift 2 ;;
         -n|--dry-run) DRY_RUN=1; shift ;;
@@ -98,7 +101,9 @@ fi
 # ----------------------------------------------------------------------------
 valid_site() { case "$1" in A|B|C|DH) return 0 ;; *) return 1 ;; esac; }
 site_cfg()   { local v="SITE_${1}_${2}"; echo "${!v:-}"; }
-site_kc()    { echo "$STATE_DIR/kubeconfig-$1"; }
+# SITE_<X>_KUBECONFIG を指定すると、既存の kubeconfig (例: ~/.kube/config) をそのまま使う
+# (パスワード/トークンを clusters.env に書かずに済む)。未指定なら .droneshop/ 配下に専用ファイルを作る
+site_kc()    { local v="SITE_${1}_KUBECONFIG"; echo "${!v:-$STATE_DIR/kubeconfig-$1}"; }
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; esac; }
 site_apps()  {
     local v="APPS_$1" base a out=""
@@ -182,8 +187,12 @@ site_login() {
         KUBECONFIG="$kc" oc login --server="$api" --token="$token" --insecure-skip-tls-verify=true >/dev/null
     elif [ -n "$user" ] && [ -n "$pass" ]; then
         KUBECONFIG="$kc" oc login "$api" -u "$user" -p "$pass" --insecure-skip-tls-verify=true >/dev/null
+    elif [ -t 0 ]; then
+        # 認証情報が未設定: oc 標準のプロンプトでパスワードを入力 (どこにも保存されない)
+        echo "  ▶ $site: ${user:-$OPT_USER} のパスワードを入力してください (入力しても画面には表示されません) — ${api}"
+        KUBECONFIG="$kc" oc login "$api" -u "${user:-$OPT_USER}" --insecure-skip-tls-verify=true </dev/tty
     else
-        echo "SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定してください" >&2
+        echo "SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定するか、./droneshop.sh init を実行してください" >&2
         return 1
     fi || { echo "$site: oc login に失敗 (トークン期限切れの可能性)" >&2; return 1; }
     ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami))"
@@ -220,6 +229,89 @@ export_cross_site_env() {
 }
 
 # ----------------------------------------------------------------------------
+# 各サイトの droneshop-config に「他サイトを指す値」を事前設定する。
+# Tekton の push-oc-apps は ConfigMap から値を読んで Deployment env に焼き込むため、
+# アプリのデプロイ (cicd) より前に入れておかないと空値で起動に失敗する
+# (例: Registry API URL 'http:///apis/registry/v2' is not well-formed)。
+# ----------------------------------------------------------------------------
+ingress_domain_of() {
+    oc_site "$1" get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}' 2>/dev/null
+}
+# clusters.env の SITE_x_API (https://api.ocp.<id>.<sandbox>.opentlc.com:6443) から
+# アプリのドメイン (apps.ocp.<id>.<sandbox>.opentlc.com) を導出する
+apps_domain_from_api() {
+    local api host
+    api="$(site_cfg "$1" API)"
+    host="${api#*://}"; host="${host%%[:/]*}"
+    case "$host" in api.*) echo "apps.${host#api.}" ;; esac
+}
+# 実クラスタの Ingress ドメインを優先し、取れなければ clusters.env から導出する
+site_apps_domain() {
+    local d
+    d="$(ingress_domain_of "$1")"
+    [ -n "$d" ] || d="$(apps_domain_from_api "$1")"
+    echo "$d"
+}
+sync_site_config() {
+    local site="$1" local_reg a_reg dom_a dom_b dom_c patch
+    [ "$DRY_RUN" = 1 ] && { say "  [dry-run] $site: droneshop-config を同期"; return 0; }
+    local_reg="http://droneshop-apicurioregistry-kafkasql-service:8080"
+    a_reg="$(apicurio_url_of A || true)"
+    dom_a="$(site_apps_domain A)"; dom_b="$(site_apps_domain B)"; dom_c="$(site_apps_domain C)"
+    patch="\"APICURIO_REGISTRY_URL\":\"$local_reg\""
+    case "$site" in
+        A)
+            # web が customer-360 (B 産) のデシリアライズに使う B の Registry URL
+            local b_reg; b_reg="$(apicurio_url_of B || true)"
+            [ -n "$b_reg" ] || { warn "  A: B サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            patch="$patch,\"BSITE_APICURIO_REGISTRY_URL\":\"$b_reg\"" ;;
+        B)
+            [ -n "$a_reg" ] || { warn "  B: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            patch="$patch,\"ORDER_EVENTS_REGISTRY_URL\":\"$a_reg\",\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
+            patch="$patch,\"ORDERS_IN_TOPIC\":\"shop-asite.dataproduct-order-events\"" ;;
+        C)
+            [ -n "$a_reg" ] || { warn "  C: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
+            # ドメインが空だと 'https://inventory-<ns>.' のような壊れた URL が書き込まれ、
+            # 在庫ページ等が空になる。A/B にログインできていない場合は書き込まずに失敗させる。
+            [ -n "$dom_a" ] && [ -n "$dom_b" ] || { warn "  C: A/B の Ingress ドメインを取得できません (A/B に login 済みか確認)"; return 1; }
+            patch="$patch,\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
+            # Cluster Settings の既定ドメイン (homeoffice-backend が起動時に DB へ反映)。
+            # クラスタは新規ビルドのたびに変わるため clusters.env / 実 Ingress から毎回決める。
+            patch="$patch,\"CLUSTER_DOMAIN_A\":\"$dom_a\",\"CLUSTER_DOMAIN_B\":\"$dom_b\",\"CLUSTER_DOMAIN_C\":\"$dom_c\""
+            patch="$patch,\"INVENTORY_API_URL\":\"https://inventory-$DEMO_NS.$dom_b\""
+            patch="$patch,\"HEALTH_URL_WEB\":\"https://web-$DEMO_NS.$dom_a/q/health\""
+            patch="$patch,\"HEALTH_URL_COUNTER\":\"https://counter-$DEMO_NS.$dom_a/q/health\""
+            patch="$patch,\"HEALTH_URL_INVENTORY\":\"https://inventory-$DEMO_NS.$dom_b/q/health\""
+            patch="$patch,\"HEALTH_URL_QDCA10\":\"https://qdca10-$DEMO_NS.$dom_b/q/health\""
+            patch="$patch,\"HEALTH_URL_QDCA10PRO\":\"https://qdca10pro-$DEMO_NS.$dom_b/q/health\"" ;;
+    esac
+    oc_site "$site" get cm droneshop-config -n "$DEMO_NS" >/dev/null 2>&1 \
+        || { warn "  $site: droneshop-config がありません (platform 済みか確認)"; return 1; }
+    oc_site "$site" patch cm droneshop-config -n "$DEMO_NS" --type=merge -p "{\"data\":{$patch}}" >/dev/null \
+        && ok "  $site: droneshop-config を同期"
+}
+
+# homeoffice-backend の Deployment env が空/古い場合に droneshop-config の値で補正する。
+# パイプラインは実行時点の ConfigMap 値を Deployment に焼き込むため、config より前に
+# cicd が走った場合などに INVENTORY_API_URL / HEALTH_URL_* が空のまま残ることがある。
+heal_homeoffice_env() {
+    local site="$1" key cur want args=()
+    [ "$DRY_RUN" = 1 ] && return 0
+    oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" >/dev/null 2>&1 || return 0
+    for key in CLUSTER_DOMAIN_A CLUSTER_DOMAIN_B CLUSTER_DOMAIN_C INVENTORY_API_URL ASITE_APICURIO_REGISTRY_URL HEALTH_URL_WEB HEALTH_URL_COUNTER \
+               HEALTH_URL_QDCA10 HEALTH_URL_QDCA10PRO HEALTH_URL_INVENTORY; do
+        want="$(oc_site "$site" get cm droneshop-config -n "$DEMO_NS" -o jsonpath="{.data.${key}}" 2>/dev/null)"
+        cur="$(oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" \
+               -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name=='${key}')].value}" 2>/dev/null)"
+        [ -n "$want" ] && [ "$want" != "$cur" ] && args+=("${key}=${want}")
+    done
+    if [ ${#args[@]} -gt 0 ]; then
+        say "  $site: homeoffice-backend の env を droneshop-config に合わせて補正 (${#args[@]} 件)"
+        oc_site "$site" set env deployment/homeoffice-backend -n "$DEMO_NS" "${args[@]}" >/dev/null
+    fi
+}
+
+# ----------------------------------------------------------------------------
 # ステージ実装: do_stage <stage> <site>
 # ----------------------------------------------------------------------------
 ensure_source_env() {
@@ -244,22 +336,27 @@ do_stage() {
         login)         site_login "$site" ;;
         rhdh-setup)    in_site "$site" "$SCRIPTS/developer-hub.sh" setup ;;
         keycloak)
-            if [ "$DRY_RUN" != 1 ] && oc_site "$site" get secret keycloak-initial-admin -n keycloak &>/dev/null; then
-                ok "  $site: Keycloak は構築済み。スキップ"
-            else
-                in_site "$site" "$SCRIPTS/developer-hub.sh" keycloak
-            fi ;;
+            # Keycloak 本体があっても rhdh レルム/クライアント/ユーザーが無いことがあるため、
+            # スキップせず毎回実行する (developer-hub.sh keycloak は冪等)。
+            in_site "$site" "$SCRIPTS/developer-hub.sh" keycloak ;;
         platform)
             ensure_source_env
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" setup ;;
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
+        config) sync_site_config "$site" && { [ "$site" = C ] && heal_homeoffice_env "$site"; true; } ;;
         cicd)
             apps="$(site_apps "$site")"
             if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline config || return 1
-            in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy ;;
+            in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1
+            # pipeline deploy は droneshop-config をテンプレートで適用し直し、config ステージが
+            # 書いたキーを消す。push-oc-apps が ConfigMap を読むのはテスト完了後なので、
+            # ここで書き直せば間に合う。
+            sync_site_config "$site" || return 1
+            [ "$site" = C ] && heal_homeoffice_env "$site"
+            return 0 ;;
         dataproducts)
             export_cross_site_env
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts deploy --site "$lower" ;;
@@ -358,7 +455,7 @@ scale_apps() {
 # ----------------------------------------------------------------------------
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH aiagent:DH"
+PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH aiagent:DH"
 PLAN_DOWN="aiagent-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
@@ -449,7 +546,7 @@ cmd_doctor() {
     echo; say "クラスタ"
     for site in $(selected_sites); do
         printf '  %-3s api=%s auth=%s ' "$site" "$( [ -n "$(site_cfg "$site" API)" ] && echo set || echo MISSING)" \
-            "$( { [ -n "$(site_cfg "$site" TOKEN)" ] && echo token; } || { [ -n "$(site_cfg "$site" USER)" ] && echo user/pass; } || echo MISSING)"
+            "$( { [ -n "$(site_cfg "$site" KUBECONFIG)" ] && echo kubeconfig; } || { [ -n "$(site_cfg "$site" TOKEN)" ] && echo token; } || { [ -n "$(site_cfg "$site" USER)" ] && echo user/pass; } || echo "none(対話ログイン)")"
         if oc_site "$site" whoami &>/dev/null; then echo "login=OK($(oc_site "$site" whoami))"; else echo "login=NO"; fi
     done
     echo; say "リポジトリ構成 (相対パス依存)"
@@ -463,6 +560,81 @@ cmd_stages() {
     echo "up:       $(stage_names "$PLAN_UP")"
     echo "down:     $(stage_names "$PLAN_DOWN")"
     echo "redeploy: apps=cicd / dataproducts=dataproducts / skupper=skupper-retoken / rhdh=rhdh-update"
+}
+
+# ----------------------------------------------------------------------------
+# init: 対話で A/B/C/DH を登録して clusters.env を作る。
+#   パスワードは保存しない。サイトごとの kubeconfig (.droneshop/kubeconfig-<SITE>) に
+#   ログイン済みセッションだけを残し、clusters.env には API URL とパスだけを書く。
+# ----------------------------------------------------------------------------
+cmd_init() {
+    local site label api choice kc user cur_server cfg_sites="" lines="" tmp
+    mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+    cur_server="$(oc whoami --show-server 2>/dev/null || true)"
+
+    echo "4 クラスタを登録します。使わないサイトは API URL を空 Enter でスキップ。"
+    [ -f "$CONFIG_FILE" ] && warn "既存の $CONFIG_FILE は clusters.env.bak に退避し、SITE_* 以外の設定は引き継ぎます。"
+    echo
+
+    for site in $ALL_SITES; do
+        case "$site" in
+            A) label="A  (web / counter)" ;; B) label="B  (qdca10 / qdca10pro / inventory)" ;;
+            C) label="C  (homeoffice)" ;;   DH) label="DH (RHDH / OpenMetadata / AI Agent)" ;;
+        esac
+        local def; def="$(site_cfg "$site" API)"
+        read -rp "[$label] API URL${def:+ [$def]}: " api
+        api="${api:-$def}"
+        if [ -z "$api" ]; then echo "  → $site をスキップ"; continue; fi
+        case "$api" in https://*) ;; *) api="https://$api" ;; esac
+        case "$api" in *:[0-9]*) ;; *) api="${api%/}:6443" ;; esac
+
+        kc="$STATE_DIR/kubeconfig-$site"
+        echo "  認証方法: 1) ユーザー/パスワード  2) トークン  3) 現在ログイン中の ~/.kube/config を使う"
+        read -rp "  選択 [1]: " choice; choice="${choice:-1}"
+        case "$choice" in
+            1)
+                user="$OPT_USER"
+                ( umask 077; : > "$kc" )
+                echo "  ▶ ${user} のパスワードを入力してください (入力しても画面には表示されません)"
+                KUBECONFIG="$kc" oc login "$api" -u "$user" --insecure-skip-tls-verify=true \
+                    || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
+            2)
+                local tok; read -rsp "  トークン (非表示): " tok; echo
+                ( umask 077; : > "$kc" )
+                KUBECONFIG="$kc" oc login --server="$api" --token="$tok" --insecure-skip-tls-verify=true >/dev/null \
+                    || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
+            3)
+                if [ "$cur_server" != "$api" ]; then
+                    warn "  現在のログイン先 (${cur_server:-なし}) が入力した URL と一致しません。スキップします"; continue
+                fi
+                kc="${KUBECONFIG:-$HOME/.kube/config}" ;;
+            *) warn "  不正な選択。スキップします"; continue ;;
+        esac
+        chmod 600 "$kc" 2>/dev/null || true
+        ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami)@${api})"
+        cfg_sites="$cfg_sites $site"
+        lines="${lines}SITE_${site}_API=${api}
+SITE_${site}_KUBECONFIG=${kc}
+"
+    done
+
+    [ -n "$cfg_sites" ] || die "登録されたサイトがありません"
+
+    tmp="$(mktemp)"
+    {
+        echo "# droneshop.sh init で生成 ($(date '+%Y-%m-%d %H:%M'))。認証情報は含みません (kubeconfig のパスのみ)"
+        echo "SITES=\"${cfg_sites# }\""
+        printf '%s' "$lines"
+        if [ -f "$CONFIG_FILE" ]; then
+            echo
+            grep -vE '^(SITES|SITE_[A-Z]+_(API|TOKEN|USER|PASSWORD|KUBECONFIG))=' "$CONFIG_FILE" | grep -vE '^# droneshop.sh init' || true
+        fi
+    } > "$tmp"
+    if [ -f "$CONFIG_FILE" ]; then cp -p "$CONFIG_FILE" "$CONFIG_FILE.bak"; fi
+    ( umask 077; cat "$tmp" > "$CONFIG_FILE" ); rm -f "$tmp"
+    chmod 600 "$CONFIG_FILE"
+    echo; ok "$CONFIG_FILE を作成しました (サイト:${cfg_sites})"
+    echo "次: ./droneshop.sh doctor  →  ./droneshop.sh up --dry-run"
 }
 
 # ----------------------------------------------------------------------------
@@ -504,16 +676,17 @@ case "$CMD" in
     redeploy)
         ensure_logins
         case "${POSITIONAL:-apps}" in
-            apps)         run_plan "cicd:A,B,C" ;;
+            apps)         run_plan "config:A,B,C cicd:A,B,C" ;;
             dataproducts) run_plan "dataproducts:A,B,C" ;;
             skupper)      run_plan "skupper-retoken:A,B,C,DH" ;;
             rhdh)         run_plan "rhdh-update:DH" ;;
-            all)          run_plan "skupper-retoken:A,B,C,DH cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
+            all)          run_plan "skupper-retoken:A,B,C,DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
             *) die "redeploy の対象は apps|dataproducts|skupper|rhdh|all です" ;;
         esac ;;
     status)  ensure_logins; cmd_status ;;
     login)
         for s in $(selected_sites); do site_login "$s" || exit 1; done ;;
+    init)    cmd_init ;;
     doctor)  cmd_doctor ;;
     stages)  cmd_stages ;;
     ""|-h|--help|help) usage ;;

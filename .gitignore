@@ -17,3 +17,10 @@ backstage/.containerignore
 # droneshop.sh (ラッパー) のローカル状態・認証情報
 clusters.env
 .droneshop/
+
+# 旧 Skupper トークン置き場 (認証情報を含むためコミットしない)
+skupper-tokens/
+
+# init が作るバックアップ / 別リポジトリの一時コピー
+clusters.env.bak
+script/tmp-datamesh-ai-agent-platform/

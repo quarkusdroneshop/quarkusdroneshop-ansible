@@ -43,6 +43,21 @@ tekton-pipelines/  datamesh-dataproducts/  developerhub-skeleton/  datamesh-ai-a
 
 ### 2.3 設定ファイル
 
+**推奨: `init` で対話的に作成します。** 4 クラスタの API URL を順に入力すると、その場で `oc login` して
+`clusters.env` を生成します (使わないサイトは空 Enter でスキップ)。
+
+```bash
+./droneshop.sh init
+```
+
+- 認証方法は「ユーザー/パスワード」「トークン」「現在ログイン中の `~/.kube/config`」から選べます。
+- ユーザー名は既定で `admin` です (変更は `./droneshop.sh init --user NAME`)。パスワードの入力を求める行を表示してから `oc login` が `Password:` を出します。
+- **パスワードはどこにも保存しません** (`oc login` の標準プロンプトで入力)。`clusters.env` には API URL と
+  kubeconfig のパスだけが入ります。セッションが切れたら `./droneshop.sh login` で再入力します。
+- 再実行すると既存の `clusters.env` を `clusters.env.bak` に退避し、`SITE_*` 以外の設定 (`APPS_*` など) は引き継ぎます。
+
+手で作る場合:
+
 ```bash
 cp clusters.env.example clusters.env
 chmod 600 clusters.env
@@ -89,6 +104,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | `stop` / `start` | アプリを replicas=0 にする / 元の数に戻す (クラスタ・オペレーターは残す) |
 | `redeploy [apps\|dataproducts\|skupper\|rhdh\|all]` | 部分的な再デプロイ (既定: `apps`) |
 | `status` | 各クラスタの状態確認 |
+| `init` | 対話で 4 クラスタを登録し `clusters.env` を作成 |
 | `login` | 各クラスタへ `oc login` (サイト別 kubeconfig に保存) |
 | `doctor` | 前提ツール・設定・ログイン状態の点検 |
 | `stages` | ステージ一覧 |
@@ -114,11 +130,16 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | 5 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
 | 6 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
 | 7 | `skupper-dh` | DH | A/B/C へリンク |
-| 8 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ) |
-| 9 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 |
-| 10 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
-| 11 | `openmetadata` | DH | `openmetadata.sh deploy` |
-| 12 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
+| 8 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
+| 9 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ) |
+| 10 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
+| 11 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
+| 12 | `openmetadata` | DH | `openmetadata.sh deploy` |
+| 13 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
+
+`config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
+焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`
+で起動に失敗します。
 
 Skupper を `issue` と `link` の 2 段階に分けているのは、トークン発行が全サイトで済んでから結合するためです
 (従来は先に実行したサイトが、まだ無い他サイトのトークンを redeem して失敗していました)。
@@ -211,9 +232,14 @@ Pipeline は `quarkusdroneshop-cicd` プロジェクトに投入されます。�
 | `dataproducts` で Keycloak が見つからない | `keycloak` ステージが未実施。`./droneshop.sh up --only keycloak --site <SITE>` |
 | `ASITE_APICURIO_REGISTRY_URL を自動取得できません` | A サイトの Apicurio Route を確認し、`clusters.env` に直接指定 |
 | RHDH で GitHub 401 | `GITHUB_TOKEN` を設定して `./script/developer-hub.sh regithubtoken` (詳細は README) |
+| アプリが `Registry API URL ... not well-formed` で CrashLoop | `droneshop-config` の URL が空のままデプロイされた。`./droneshop.sh up --only config` → `up --only cicd --apps <app>` |
+| PipelineRun が Running のまま進まない (`invalid list of done tasks`) | 同名 PipelineRun の再作成で古い TaskRun が残った。`cicd` ステージは両方を削除してから作り直します |
 | Sandbox を作り直した | `clusters.env` の API/トークンを更新 → `./droneshop.sh up` |
 
 ## 7. 既知の前提・制約
+
+- **OpenShift バージョン**: A/B/C は **OCP 4.21** で作成してください。OCP 4.22 では AMQ Streams の Kafka が
+  `describeMetadataQuorum` のタイムアウトで NotReady のままになります (4.21.44 では同じ版で Ready を確認済み)。
 
 - **Keycloak**: `dataproducts` は各クラスタの `keycloak` namespace を前提とします。既存コードからの推測で
   A/B/C/DH 全てに `keycloak` ステージを実行します。A/B/C に不要なら `KEYCLOAK_SITES="DH"` にしてください。

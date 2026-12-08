@@ -266,9 +266,20 @@ pipeline_deploy() {
     _pipeline_apply_app() {
         local app="$1"
         echo "実行中: $app"
-        oc delete pipelinerun "build-and-push-quarkusdroneshop-$app" \
-            -n "$CICD_NAMESPACE" --ignore-not-found=true 2>/dev/null || true
+        local prname="build-and-push-quarkusdroneshop-$app"
+        # 同名 PipelineRun を消すとき、古い TaskRun が残ると Tekton が
+        # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
+        oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
+        oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
         kustomize build "quarkusdroneshop-$app" | oc apply -f -
+        # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
+        # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
+        sleep 8
+        if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
+            echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
+            oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
+            kustomize build "quarkusdroneshop-$app" | oc apply -f -
+        fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン
         # 投入時に合わせてセットアップする (未セットアップだと qdca10/qdca10pro
@@ -1754,6 +1765,26 @@ inventory_restock_all_items() {
     if [ -z "$inv_host" ]; then
         echo -e "${YELLOW}inventory の Route が見つかりません。restock をスキップします。${RESET}"
         return 0
+    fi
+
+    # inventory は起動のたびに droneshop.outboxevent を drop-and-create するため、テーブルが
+    # Debezium の publication から外れ、以降の Outbox イベントが Kafka に流れなくなる。
+    # publication はコネクタ起動時にしか作り直されないので、restock の前にコネクタを
+    # 再起動して新しいテーブルを publication に入れ直す。
+    local connector=inventory-outbox-connector-v5
+    if oc get kafkaconnector "$connector" -n "$NAMESPACE" &>/dev/null; then
+        echo -e "${BLUE}Debezium コネクタ (${connector}) を再起動して publication を更新中...${RESET}"
+        oc annotate kafkaconnector "$connector" strimzi.io/restart-task=0 --overwrite -n "$NAMESPACE"   # publication を作り直すのはタスク起動時 (restart=true はコネクタ本体のみで不足)
+        local i
+        for i in $(seq 1 60); do   # Strimzi は再起動を受け付けるとアノテーションを外す
+            oc get kafkaconnector "$connector" -n "$NAMESPACE" -o jsonpath='{.metadata.annotations}' 2>/dev/null | grep -q 'strimzi.io/restart-task' || break
+            sleep 2
+        done
+        for i in $(seq 1 60); do
+            [ "$(oc get kafkaconnector "$connector" -n "$NAMESPACE" -o jsonpath='{.status.connectorStatus.tasks[0].state}' 2>/dev/null)" = "RUNNING" ] && break
+            sleep 2
+        done
+        sleep 10   # スロットとテーブルの購読が確立するまで待つ
     fi
 
     echo -e "${BLUE}全品目を在庫100に補充中 (https://${inv_host})...${RESET}"
