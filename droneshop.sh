@@ -237,12 +237,27 @@ export_cross_site_env() {
 ingress_domain_of() {
     oc_site "$1" get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}' 2>/dev/null
 }
+# clusters.env の SITE_x_API (https://api.ocp.<id>.<sandbox>.opentlc.com:6443) から
+# アプリのドメイン (apps.ocp.<id>.<sandbox>.opentlc.com) を導出する
+apps_domain_from_api() {
+    local api host
+    api="$(site_cfg "$1" API)"
+    host="${api#*://}"; host="${host%%[:/]*}"
+    case "$host" in api.*) echo "apps.${host#api.}" ;; esac
+}
+# 実クラスタの Ingress ドメインを優先し、取れなければ clusters.env から導出する
+site_apps_domain() {
+    local d
+    d="$(ingress_domain_of "$1")"
+    [ -n "$d" ] || d="$(apps_domain_from_api "$1")"
+    echo "$d"
+}
 sync_site_config() {
-    local site="$1" local_reg a_reg dom_a dom_b patch
+    local site="$1" local_reg a_reg dom_a dom_b dom_c patch
     [ "$DRY_RUN" = 1 ] && { say "  [dry-run] $site: droneshop-config を同期"; return 0; }
     local_reg="http://droneshop-apicurioregistry-kafkasql-service:8080"
     a_reg="$(apicurio_url_of A || true)"
-    dom_a="$(ingress_domain_of A)"; dom_b="$(ingress_domain_of B)"
+    dom_a="$(site_apps_domain A)"; dom_b="$(site_apps_domain B)"; dom_c="$(site_apps_domain C)"
     patch="\"APICURIO_REGISTRY_URL\":\"$local_reg\""
     case "$site" in
         A)
@@ -260,6 +275,9 @@ sync_site_config() {
             # 在庫ページ等が空になる。A/B にログインできていない場合は書き込まずに失敗させる。
             [ -n "$dom_a" ] && [ -n "$dom_b" ] || { warn "  C: A/B の Ingress ドメインを取得できません (A/B に login 済みか確認)"; return 1; }
             patch="$patch,\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
+            # Cluster Settings の既定ドメイン (homeoffice-backend が起動時に DB へ反映)。
+            # クラスタは新規ビルドのたびに変わるため clusters.env / 実 Ingress から毎回決める。
+            patch="$patch,\"CLUSTER_DOMAIN_A\":\"$dom_a\",\"CLUSTER_DOMAIN_B\":\"$dom_b\",\"CLUSTER_DOMAIN_C\":\"$dom_c\""
             patch="$patch,\"INVENTORY_API_URL\":\"https://inventory-$DEMO_NS.$dom_b\""
             patch="$patch,\"HEALTH_URL_WEB\":\"https://web-$DEMO_NS.$dom_a/q/health\""
             patch="$patch,\"HEALTH_URL_COUNTER\":\"https://counter-$DEMO_NS.$dom_a/q/health\""
@@ -280,7 +298,7 @@ heal_homeoffice_env() {
     local site="$1" key cur want args=()
     [ "$DRY_RUN" = 1 ] && return 0
     oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" >/dev/null 2>&1 || return 0
-    for key in INVENTORY_API_URL ASITE_APICURIO_REGISTRY_URL HEALTH_URL_WEB HEALTH_URL_COUNTER \
+    for key in CLUSTER_DOMAIN_A CLUSTER_DOMAIN_B CLUSTER_DOMAIN_C INVENTORY_API_URL ASITE_APICURIO_REGISTRY_URL HEALTH_URL_WEB HEALTH_URL_COUNTER \
                HEALTH_URL_QDCA10 HEALTH_URL_QDCA10PRO HEALTH_URL_INVENTORY; do
         want="$(oc_site "$site" get cm droneshop-config -n "$DEMO_NS" -o jsonpath="{.data.${key}}" 2>/dev/null)"
         cur="$(oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" \
@@ -333,6 +351,10 @@ do_stage() {
             if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline config || return 1
             in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1
+            # pipeline deploy は droneshop-config をテンプレートで適用し直し、config ステージが
+            # 書いたキーを消す。push-oc-apps が ConfigMap を読むのはテスト完了後なので、
+            # ここで書き直せば間に合う。
+            sync_site_config "$site" || return 1
             [ "$site" = C ] && heal_homeoffice_env "$site"
             return 0 ;;
         dataproducts)
