@@ -458,7 +458,7 @@ cmd_doctor() {
     echo; say "クラスタ"
     for site in $(selected_sites); do
         printf '  %-3s api=%s auth=%s ' "$site" "$( [ -n "$(site_cfg "$site" API)" ] && echo set || echo MISSING)" \
-            "$( { [ -n "$(site_cfg "$site" TOKEN)" ] && echo token; } || { [ -n "$(site_cfg "$site" USER)" ] && echo user/pass; } || echo MISSING)"
+            "$( { [ -n "$(site_cfg "$site" KUBECONFIG)" ] && echo kubeconfig; } || { [ -n "$(site_cfg "$site" TOKEN)" ] && echo token; } || { [ -n "$(site_cfg "$site" USER)" ] && echo user/pass; } || echo "none(対話ログイン)")"
         if oc_site "$site" whoami &>/dev/null; then echo "login=OK($(oc_site "$site" whoami))"; else echo "login=NO"; fi
     done
     echo; say "リポジトリ構成 (相対パス依存)"
