@@ -1,7 +1,7 @@
 # docker.getcollate.io のレートリミット回避のため Docker Hub を使用
 image:
   repository: docker.io/openmetadata/server
-  tag: "1.13.0"
+  # tag は openmetadata.sh が最新チャートの appVersion を --set image.tag で渡す (固定しない)
 
 global:
   database:

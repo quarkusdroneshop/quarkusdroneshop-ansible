@@ -91,19 +91,41 @@ deploy() {
     echo -e "${BLUE}[1/2] openmetadata-dependencies (MySQL / OpenSearch) をインストール中...${RESET}"
     helm repo add open-metadata https://helm.open-metadata.org 2>/dev/null || true
     helm repo update
+    # バージョンは固定せず、プロビジョニング時点の最新チャートを選ぶ。
+    # 固定したい場合は OPENMETADATA_VERSION=2.1.1 のように環境変数で指定する。
+    local om_chart_version om_app_version
+    om_chart_version="${OPENMETADATA_VERSION:-$(helm search repo open-metadata/openmetadata --output json \
+        | jq -r '[.[] | select(.name=="open-metadata/openmetadata")][0].version')}"
+    om_app_version="$(helm search repo open-metadata/openmetadata --version "$om_chart_version" --output json \
+        | jq -r '[.[] | select(.name=="open-metadata/openmetadata")][0].app_version')"
+    if [ -z "$om_chart_version" ] || [ "$om_chart_version" = "null" ]; then
+        echo -e "${RED}OpenMetadata の Helm チャートのバージョンを取得できませんでした${RESET}" >&2
+        exit 1
+    fi
+    echo -e "${BLUE}OpenMetadata チャート ${om_chart_version} (アプリ ${om_app_version}) を使用します${RESET}"
+
     helm install openmetadata-dependencies open-metadata/openmetadata-dependencies \
+        --version "$om_chart_version" \
         -n "$OPENMETADATASPACE" \
         -f "$REPO_ROOT/openshift/values-openmetadata-dependencies.yaml"
 
     # OpenMetadata 本体のインストール
     echo -e "${BLUE}[2/2] openmetadata をインストール中...${RESET}"
     helm install openmetadata open-metadata/openmetadata \
+        --version "$om_chart_version" \
+        --set image.tag="$om_app_version" \
         -n "$OPENMETADATASPACE" \
         -f "$REPO_ROOT/openshift/values-openmetadata.yaml"
     oc expose svc openmetadata -n "$OPENMETADATASPACE"
     # TLS 無しの Route は https:// で「Application is not available」(503) になるため edge で終端する
     oc patch route openmetadata -n "$OPENMETADATASPACE" --type=merge \
         -p '{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Redirect"}}}'
+
+    # このステージは namespace ごと作り直すため、先に作られていた RHDH 連携用の
+    # om-proxy (rhdh-deploy が適用) も消える。ここで再適用する。
+    local apps_domain
+    apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
+    sed "s|{{ ocp_apps_domain }}|${apps_domain}|g" "$REPO_ROOT/openshift/om-proxy.yaml" | oc apply -f -
 
     echo -e "${GREEN}OpenMetadata のデプロイが完了しました。${RESET}"
     echo -e "${YELLOW}Pod の起動には数分かかります: oc get pod -n ${OPENMETADATASPACE} -w${RESET}"
