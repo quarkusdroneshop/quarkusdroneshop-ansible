@@ -101,6 +101,9 @@ deploy() {
         -n "$OPENMETADATASPACE" \
         -f "$REPO_ROOT/openshift/values-openmetadata.yaml"
     oc expose svc openmetadata -n "$OPENMETADATASPACE"
+    # TLS 無しの Route は https:// で「Application is not available」(503) になるため edge で終端する
+    oc patch route openmetadata -n "$OPENMETADATASPACE" --type=merge \
+        -p '{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Redirect"}}}'
 
     echo -e "${GREEN}OpenMetadata のデプロイが完了しました。${RESET}"
     echo -e "${YELLOW}Pod の起動には数分かかります: oc get pod -n ${OPENMETADATASPACE} -w${RESET}"
