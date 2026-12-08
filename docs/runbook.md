@@ -51,6 +51,7 @@ tekton-pipelines/  datamesh-dataproducts/  developerhub-skeleton/  datamesh-ai-a
 ```
 
 - 認証方法は「ユーザー/パスワード」「トークン」「現在ログイン中の `~/.kube/config`」から選べます。
+- ユーザー名は既定で `admin` です (変更は `./droneshop.sh init --user NAME`)。パスワードの入力を求める行を表示してから `oc login` が `Password:` を出します。
 - **パスワードはどこにも保存しません** (`oc login` の標準プロンプトで入力)。`clusters.env` には API URL と
   kubeconfig のパスだけが入ります。セッションが切れたら `./droneshop.sh login` で再入力します。
 - 再実行すると既存の `clusters.env` を `clusters.env.bak` に退避し、`SITE_*` 以外の設定 (`APPS_*` など) は引き継ぎます。

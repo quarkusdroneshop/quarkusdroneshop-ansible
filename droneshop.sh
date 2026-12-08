@@ -19,6 +19,7 @@
 #   --skip s1,s2        指定ステージを飛ばす
 #   --from stage        指定ステージから再開 (失敗後の再実行用)
 #   --apps web,counter  redeploy apps の対象アプリを絞る
+#   --user NAME         init/login のユーザー名 (既定: admin)
 #   -n, --dry-run       実行せず、何をどのクラスタで実行するかだけ表示
 #   -y, --yes           down の確認を省略
 #   --config FILE       設定ファイル (既定: ./clusters.env)
@@ -54,10 +55,10 @@ die()  { printf '%s\n' "${RED}ERROR: $*${RESET}" >&2; exit 1; }
 # 引数
 # ----------------------------------------------------------------------------
 DRY_RUN=0; YES=0
-OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""
+OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""
 POSITIONAL=""
 
-usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -66,6 +67,7 @@ while [ $# -gt 0 ]; do
         --only)    OPT_ONLY="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --skip)    OPT_SKIP="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --from)    OPT_FROM="${2:-}"; shift 2 ;;
+        --user)    OPT_USER="${2:-admin}"; shift 2 ;;
         --apps)    OPT_APPS="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --config)  CONFIG_FILE="${2:-}"; shift 2 ;;
         -n|--dry-run) DRY_RUN=1; shift ;;
@@ -187,8 +189,8 @@ site_login() {
         KUBECONFIG="$kc" oc login "$api" -u "$user" -p "$pass" --insecure-skip-tls-verify=true >/dev/null
     elif [ -t 0 ]; then
         # 認証情報が未設定: oc 標準のプロンプトでパスワードを入力 (どこにも保存されない)
-        echo "  $site: 認証情報が未設定のため対話ログインします (${api})"
-        KUBECONFIG="$kc" oc login "$api" -u "${user:-admin}" --insecure-skip-tls-verify=true >/dev/null
+        echo "  ▶ $site: ${user:-$OPT_USER} のパスワードを入力してください (入力しても画面には表示されません) — ${api}"
+        KUBECONFIG="$kc" oc login "$api" -u "${user:-$OPT_USER}" --insecure-skip-tls-verify=true </dev/tty
     else
         echo "SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定するか、./droneshop.sh init を実行してください" >&2
         return 1
@@ -503,9 +505,10 @@ cmd_init() {
         read -rp "  選択 [1]: " choice; choice="${choice:-1}"
         case "$choice" in
             1)
-                read -rp "  ユーザー名 [admin]: " user; user="${user:-admin}"
+                user="$OPT_USER"
                 ( umask 077; : > "$kc" )
-                KUBECONFIG="$kc" oc login "$api" -u "$user" --insecure-skip-tls-verify=true >/dev/null \
+                echo "  ▶ ${user} のパスワードを入力してください (入力しても画面には表示されません)"
+                KUBECONFIG="$kc" oc login "$api" -u "$user" --insecure-skip-tls-verify=true \
                     || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
             2)
                 local tok; read -rsp "  トークン (非表示): " tok; echo
