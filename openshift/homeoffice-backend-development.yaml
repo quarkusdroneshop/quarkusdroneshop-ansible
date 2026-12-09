@@ -7,8 +7,12 @@ metadata:
     app: homeoffice-backend
     environment: production
     category: droneshop
+    app.kubernetes.io/instance: quarkusdroneshop-homeoffice
 spec:
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: quarkusdroneshop-homeoffice
     spec:
       containers:
       - name: homeoffice-backend

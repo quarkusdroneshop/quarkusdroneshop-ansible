@@ -7,8 +7,12 @@ metadata:
     app: QDCA10Pro
     environment: production
     category: droneshop
+    app.kubernetes.io/instance: quarkusdroneshop-qdca10pro
 spec:
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: quarkusdroneshop-qdca10pro
     spec:
       containers:
        - name: QDCA10Pro

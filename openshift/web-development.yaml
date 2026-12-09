@@ -7,8 +7,12 @@ metadata:
     app: web
     environment: production
     category: droneshop
+    app.kubernetes.io/instance: quarkusdroneshop-web
 spec:
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: quarkusdroneshop-web
     spec:
       containers:
        - name: web

@@ -7,8 +7,12 @@ metadata:
     app: counter
     environment: production
     category: droneshop
+    app.kubernetes.io/instance: quarkusdroneshop-counter
 spec:
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: quarkusdroneshop-counter
     spec:
       containers:
        - name: counter

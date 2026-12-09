@@ -333,6 +333,8 @@ pipeline_deploy() {
         oc new-project "$NAMESPACE"
     fi
     oc policy add-role-to-user admin system:serviceaccount:$CICD_NAMESPACE:pipeline -n $NAMESPACE
+    # Developer Hub の Topology 用 instance ラベル (既存の Deployment にだけ付く)
+    "$(dirname "${BASH_SOURCE[0]}")/fix-instance-labels.sh" || true
 }
 
 pipeline_config() {

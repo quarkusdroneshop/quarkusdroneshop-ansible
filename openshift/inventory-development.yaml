@@ -7,8 +7,12 @@ metadata:
     app: inventory
     environment: production
     category: droneshop
+    app.kubernetes.io/instance: quarkusdroneshop-inventory
 spec:
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: quarkusdroneshop-inventory
     spec:
       containers:
        - name: inventory
