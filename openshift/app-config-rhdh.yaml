@@ -71,6 +71,10 @@ data:
           argocd: true
         backstage-community.plugin-topology:
           menuItems:
+            - name: dataproduct
+              title: DataProduct
+              icon: docs
+              to: '${BASE_URL}/catalog?filters%5Bkind%5D=resource&filters%5Btype%5D=data-product&filters%5Buser%5D=all'
             - name: openmetadata
               title: データカタログ
               icon: docs
