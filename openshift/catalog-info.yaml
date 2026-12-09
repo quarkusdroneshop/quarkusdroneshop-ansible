@@ -459,7 +459,12 @@ data:
     metadata:
       name: kafka-asite-qdca10-in
       description: "Kafka トピック: qdca10-in（QDCA10への注文指示）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: a-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-asite%3A9094.qdca10-in/schema"
       links:
@@ -504,7 +509,12 @@ data:
     metadata:
       name: kafka-asite-qdca10pro-in
       description: "Kafka トピック: qdca10pro-in（QDCA10Proへの注文指示）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: a-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-asite%3A9094.qdca10pro-in/schema"
       links:
@@ -549,7 +559,12 @@ data:
     metadata:
       name: kafka-asite-web-updates
       description: "Kafka トピック: web-updates（注文ステータス更新）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: a-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-asite%3A9094.web-updates/schema"
       links:
@@ -594,7 +609,12 @@ data:
     metadata:
       name: kafka-bsite-orders-up
       description: "Kafka トピック: shop-bsite.orders-up（注文ステータス更新）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.orders-up/schema"
       links:
@@ -637,7 +657,12 @@ data:
     metadata:
       name: kafka-bsite-inventory-in
       description: "Kafka トピック: shop-asite.inventory-in（在庫補充指示受信）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.inventory-in/schema"
       links:
@@ -680,7 +705,12 @@ data:
     metadata:
       name: kafka-bsite-inventory-out
       description: "Kafka トピック: inventory-out（在庫更新通知）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.inventory-out/schema"
       links:
@@ -725,7 +755,12 @@ data:
     metadata:
       name: kafka-bsite-qdca10-in
       description: "Kafka トピック: shop-asite.qdca10-in（QDCA10注文チケット受信）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.qdca10-in/schema"
       links:
@@ -770,7 +805,12 @@ data:
     metadata:
       name: kafka-bsite-orders-up
       description: "Kafka トピック: orders-up（注文完了通知）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.orders-up/schema"
       links:
@@ -817,7 +857,12 @@ data:
     metadata:
       name: kafka-bsite-eighty-six
       description: "Kafka トピック: eighty-six（在庫切れ通知）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.eighty-six/schema"
       links:
@@ -860,7 +905,12 @@ data:
     metadata:
       name: kafka-bsite-qdca10pro-in
       description: "Kafka トピック: shop-asite.qdca10pro-in（QDCA10Pro注文チケット受信）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.qdca10pro-in/schema"
       links:
@@ -905,7 +955,12 @@ data:
     metadata:
       name: kafka-bsite-rewards
       description: "Kafka トピック: rewards（ロイヤリティリワード送信）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: b-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-bsite%3A9094.rewards/schema"
       links:
@@ -950,7 +1005,12 @@ data:
     metadata:
       name: kafka-asite-orders-in
       description: "Kafka トピック: orders-in（注文受付）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: a-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-asite%3A9094.orders-in/schema"
       links:
@@ -997,7 +1057,12 @@ data:
     metadata:
       name: kafka-asite-loyalty-updates
       description: "Kafka トピック: loyalty-updates（ロイヤリティ更新）"
+      tags:
+        - kafka
+        - kafka-topic
       annotations:
+        backstage.io/view-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/blob/master/openshift/catalog-info.yaml
+        backstage.io/edit-url: https://github.com/quarkusdroneshop/quarkusdroneshop-ansible/edit/master/openshift/catalog-info.yaml
         backstage.io/kubernetes-cluster: a-cluster
         openmetadata/explore-url: "http://openmetadata-openmetadata.{{ ocp_apps_domain }}/topic/external-shop-cluster-kafka-asite%3A9094.loyalty-updates/schema"
       links:
