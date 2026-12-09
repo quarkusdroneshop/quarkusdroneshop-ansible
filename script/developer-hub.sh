@@ -208,6 +208,8 @@ deploy() {
         -e "s|OM_PROXY_URL: https://om-proxy-openmetadata\.apps\.[^[:space:]]*|OM_PROXY_URL: \"https://om-proxy-openmetadata.${APPS_DOMAIN}\"|" \
         -e "s|AI_AGENT_BASE_URL: \"https://ai-agent-orchestrator-ai-agent-platform\.apps\.[^\"]*\"|AI_AGENT_BASE_URL: \"https://ai-agent-orchestrator-ai-agent-platform.${APPS_DOMAIN}\"|" \
         -e "s|AI_AGENT_BASE_URL: https://ai-agent-orchestrator-ai-agent-platform\.apps\.[^[:space:]]*|AI_AGENT_BASE_URL: \"https://ai-agent-orchestrator-ai-agent-platform.${APPS_DOMAIN}\"|" \
+        -e "s|DATAMESH_CONSOLE_URL: \"[^\"]*\"|DATAMESH_CONSOLE_URL: \"https://datamesh-console-datamesh-console.${APPS_DOMAIN}\"|" \
+        -e "s|DATAMESH_CONSOLE_HOST: \"[^\"]*\"|DATAMESH_CONSOLE_HOST: \"datamesh-console-datamesh-console.${APPS_DOMAIN}\"|" \
         "$REPO_ROOT/openshift/secrets-rhdh.yaml"
     rm -f "$REPO_ROOT/openshift/secrets-rhdh.yaml.bak"
 
@@ -239,7 +241,7 @@ deploy() {
     # 置換後、主要項目が実際に現在のクラスタードメインを指しているか検証する
     # (クォート有無以外の予期しない不一致でも、ここで気づけるようにする)
     local _mismatch=0
-    for _key in BASE_URL AUTH_OIDC_METADATA_URL K8S_CLUSTER_NAME K8S_CLUSTER_URL OPENMETADATA_URL OM_HTTPS_URL OM_PROXY_URL AI_AGENT_BASE_URL; do
+    for _key in BASE_URL AUTH_OIDC_METADATA_URL K8S_CLUSTER_NAME K8S_CLUSTER_URL OPENMETADATA_URL OM_HTTPS_URL OM_PROXY_URL AI_AGENT_BASE_URL DATAMESH_CONSOLE_URL; do
         if ! grep -q "^  ${_key}:.*${CLUSTER_DOMAIN}" "$REPO_ROOT/openshift/secrets-rhdh.yaml"; then
             echo -e "${RED}  ⚠ 警告: secrets-rhdh.yaml の ${_key} が現在のクラスタードメイン(${CLUSTER_DOMAIN})を指していません${RESET}" >&2
             _mismatch=1

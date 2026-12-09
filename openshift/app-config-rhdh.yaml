@@ -28,6 +28,7 @@ data:
         allow:
           - host: github.com
           - host: raw.githubusercontent.com
+          - host: ${DATAMESH_CONSOLE_HOST}
 
       cors:
         origin: ${BASE_URL}
@@ -191,6 +192,10 @@ data:
       locations:
         - type: file
           target: /opt/app-root/catalog/catalog-info.yaml
+
+        # データプロダクトの Kafka 出力トピック (AsyncAPI)。Datamesh Console が API として配信
+        - type: url
+          target: ${DATAMESH_CONSOLE_URL}/catalog/dataproducts.yaml
 
         - type: url
           target: https://github.com/quarkusdroneshop/developerhub-skeleton/blob/main/template.yaml

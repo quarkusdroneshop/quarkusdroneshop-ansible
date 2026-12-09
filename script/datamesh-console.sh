@@ -16,7 +16,12 @@
 #   DATAMESH_CONSOLE_NS      namespace (既定: datamesh-console)
 #   OPENMETADATA_URL         OpenMetadata の URL (既定: 同クラスタの openmetadata Route)
 #   FLINK_URL / APICURIO_URL / LAKEKEEPER_URL / TRINO_URL / KAFKA_BOOTSTRAP
-#                            ライブデータ取得先。1 つも無いときは画面はモックデータで動く。
+#                            ライブデータ取得先 (FLINK_URL / APICURIO_URL はカンマ区切りで複数可)。
+#                            未指定なら Route から自動検出する (下記)。1 つも無いときはモックデータで動く。
+#   SITE_KUBECONFIG_A/B/C    A/B/C サイトの kubeconfig。あれば各サイトの Flink / Apicurio の Route を検出して
+#                            合算する (droneshop.sh の console ステージが渡す)。無ければこのクラスタの
+#                            Route / Service を探す。
+#   OM_ADMIN_EMAIL / OM_ADMIN_PASSWORD  OpenMetadata の ingestion-bot JWT 取得用 (既定 admin@open-metadata.org / admin)
 # =============================================================================
 set -euo pipefail
 
@@ -35,6 +40,110 @@ case "${1:-}" in deploy|status|cleanup) ;; *) usage; exit 1 ;; esac
 
 oc whoami &>/dev/null || { echo -e "${RED}OpenShift にログインしていません${RESET}" >&2; exit 1; }
 [ -f "$CONSOLE_DIR/app.py" ] || { echo -e "${RED}${CONSOLE_DIR}/app.py が見つかりません${RESET}" >&2; exit 1; }
+
+# 各サイトの Route から FLINK_URL / APICURIO_URL と UI リンクを決め、OpenMetadata の JWT を Secret にする。
+# 既に環境変数で指定されている値は上書きしない。
+_site_get() { # kubeconfig args...
+    local kc="$1"; shift
+    if [ -n "$kc" ]; then KUBECONFIG="$kc" oc "$@" 2>/dev/null; else oc "$@" 2>/dev/null; fi
+}
+_route_host() { # kubeconfig route-name
+    _site_get "$1" get route -A -o jsonpath="{range .items[?(@.metadata.name==\"$2\")]}{.spec.host}{end}"
+}
+# 各サイトで Lakekeeper / Trino / MinIO に Route (edge TLS) が無ければ作る。
+# 注意: Trino / MinIO は認証なしの構成なので、Route を作るとインターネットから到達できる (デモ用途)。
+# 作りたくないときは DATAMESH_CREATE_ROUTES=0。
+_ensure_routes() { # kubeconfig
+    local kc="$1" def name svc port ns
+    for def in "dataproducts-lakekeeper-ui:dataproducts-lakekeeper:8181" "dataproducts-trino:trino:8080" \
+               "dataproducts-minio:dataproducts-minio:9000" "dataproducts-minio-console:dataproducts-minio-console:9001"; do
+        name="${def%%:*}"; def="${def#*:}"; svc="${def%%:*}"; port="${def##*:}"
+        [ -z "$(_route_host "$kc" "$name" || true)" ] || continue
+        ns="$(_site_get "$kc" get svc -A --no-headers | awk -v n="$svc" '$2==n{if(!f)f=$1} END{print f}' || true)"
+        [ -n "$ns" ] || continue
+        _site_get "$kc" create route edge "$name" --service="$svc" --port="$port" -n "$ns" >/dev/null \
+            && echo -e "${GREEN}  Route ${name} を作成しました (${ns})${RESET}" || true
+    done
+}
+
+discover_live_env() {
+    local ns="$1" s var kc host flink="" apic="" first_flink="" first_apic="" lake="" trino="" minio="" first_lake="" first_trino="" first_minio=""
+    for s in A B C; do
+        var="SITE_KUBECONFIG_$s"; kc="${!var:-}"
+        [ -n "$kc" ] && [ -f "$kc" ] || continue
+        [ "${DATAMESH_CREATE_ROUTES:-1}" = 0 ] || _ensure_routes "$kc"
+        local h
+        h="$(_route_host "$kc" dataproducts-lakekeeper-ui || true)"; [ -z "$h" ] || { lake="${lake:+$lake,}https://$h"; first_lake="${first_lake:-https://$h}"; }
+        h="$(_route_host "$kc" dataproducts-trino || true)";         [ -z "$h" ] || { trino="${trino:+$trino,}https://$h"; first_trino="${first_trino:-https://$h}"; }
+        h="$(_route_host "$kc" dataproducts-minio || true)";         [ -z "$h" ] || minio="${minio:+$minio,}https://$h"
+        h="$(_route_host "$kc" dataproducts-minio-console || true)"; [ -z "$h" ] || first_minio="${first_minio:-https://$h}"
+        host="$(_route_host "$kc" dataproducts-flink-console || true)"
+        if [ -n "$host" ]; then flink="${flink:+$flink,}https://$host"; first_flink="${first_flink:-https://$host}"; fi
+        host="$(_site_get "$kc" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[0].host}{"\n"}{end}' | grep apicurioregistry | head -1 || true)"
+        [ -n "$host" ] || host="$(_route_host "$kc" droneshop-apicurioregistry-kafkasql || true)"
+        if [ -n "$host" ]; then apic="${apic:+$apic,}http://$host"; first_apic="${first_apic:-http://$host}"; fi
+    done
+    if [ -z "$flink" ]; then   # サイトの kubeconfig が無い: このクラスタの Route / Service を探す
+        host="$(_route_host "" dataproducts-flink-console)"
+        if [ -n "$host" ]; then flink="https://$host"; first_flink="$flink"
+        else
+            local svcns; svcns="$(oc get svc -A --no-headers 2>/dev/null | awk '$2=="dataproducts-flink-rest"{if(!f)f=$1} END{print f}')"
+            [ -n "$svcns" ] && flink="http://dataproducts-flink-rest.${svcns}.svc.cluster.local:8081"
+        fi
+    fi
+    if [ -z "$apic" ]; then
+        local asvc; asvc="$(oc get svc -A --no-headers 2>/dev/null | awk '$2=="droneshop-apicurioregistry-kafkasql-service"{if(!f)f=$1} END{print f}')"
+        [ -n "$asvc" ] && apic="http://droneshop-apicurioregistry-kafkasql-service.${asvc}.svc.cluster.local:8080"
+    fi
+    local svc; for svc in "LAKEKEEPER_URL:dataproducts-lakekeeper:8181" "TRINO_URL:trino:8080" "MINIO_URL:dataproducts-minio:9000"; do
+        local k="${svc%%:*}" rest="${svc#*:}" n="${rest%%:*}" port="${rest##*:}" sn
+        [ -z "${!k:-}" ] || continue
+        sn="$(oc get svc -A --no-headers 2>/dev/null | awk -v n="$n" '$2==n{if(!f)f=$1} END{print f}')"
+        [ -n "$sn" ] && export "$k=http://${n}.${sn}.svc.cluster.local:${port}"
+    done
+    [ -n "${LAKEKEEPER_URL:-}" ] || { [ -z "$lake" ] || export LAKEKEEPER_URL="$lake"; }
+    [ -n "${TRINO_URL:-}" ] || { [ -z "$trino" ] || export TRINO_URL="$trino"; }
+    [ -n "${MINIO_URL:-}" ] || { [ -z "$minio" ] || export MINIO_URL="$minio"; }
+    [ -n "${LAKEKEEPER_UI_URL:-}" ] || { [ -z "$first_lake" ] || export LAKEKEEPER_UI_URL="$first_lake"; }
+    [ -n "${TRINO_UI_URL:-}" ] || { [ -z "$first_trino" ] || export TRINO_UI_URL="$first_trino"; }
+    [ -n "${MINIO_UI_URL:-}" ] || { [ -z "$first_minio" ] || export MINIO_UI_URL="$first_minio"; }
+    [ -n "${FLINK_URL:-}" ] || { [ -z "$flink" ] || export FLINK_URL="$flink"; }
+    [ -n "${APICURIO_URL:-}" ] || { [ -z "$apic" ] || export APICURIO_URL="$apic"; }
+    [ -n "${FLINK_UI_URL:-}" ] || { [ -z "$first_flink" ] || export FLINK_UI_URL="$first_flink"; }
+    [ -n "${APICURIO_UI_URL:-}" ] || { [ -z "$first_apic" ] || export APICURIO_UI_URL="$first_apic"; }
+    host="$(_route_host "" backstage-developer-hub)"
+    [ -z "$host" ] || [ -n "${DEVELOPERHUB_UI_URL:-}" ] || export DEVELOPERHUB_UI_URL="https://$host"
+    echo -e "${GREEN}  FLINK_URL=${FLINK_URL:-(未検出)}${RESET}"
+    echo -e "${GREEN}  APICURIO_URL=${APICURIO_URL:-(未検出)}${RESET}"
+
+    # OpenMetadata の ingestion-bot JWT (admin ログインで取得)。取得できなければ Secret は作らず、画面の設定から入力
+    local omh tok pw
+    omh="$(_route_host "" openmetadata)"; [ -n "$omh" ] || omh="$(_route_host "" om-proxy)"
+    if [ -n "$omh" ]; then
+        pw="$(printf '%s' "${OM_ADMIN_PASSWORD:-admin}" | base64)"
+        tok="$(python3 - "https://$omh" "${OM_ADMIN_EMAIL:-admin@open-metadata.org}" "$pw" <<'PY' 2>/dev/null || true
+import json,ssl,sys,urllib.request
+base,email,pw=sys.argv[1:4]
+ctx=ssl.create_default_context(); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
+def call(path,data=None,tok=None):
+    h={"Content-Type":"application/json"}
+    if tok: h["Authorization"]="Bearer "+tok
+    r=urllib.request.Request(base+path,data=json.dumps(data).encode() if data else None,headers=h)
+    return json.load(urllib.request.urlopen(r,timeout=30,context=ctx))
+t=call("/api/v1/users/login",{"email":email,"password":pw})["accessToken"]
+b=call("/api/v1/bots/name/ingestion-bot",tok=t)
+print(call("/api/v1/users/auth-mechanism/"+b["botUser"]["id"],tok=t)["config"]["JWTToken"])
+PY
+)"
+        if [ -n "$tok" ]; then
+            oc create secret generic datamesh-console-om -n "$ns" --from-literal=token="$tok" --dry-run=client -o yaml | oc apply -f - >/dev/null
+            echo -e "${GREEN}  OpenMetadata の ingestion-bot JWT を Secret に設定しました${RESET}"
+        else
+            echo -e "${YELLOW}  ⚠ OpenMetadata の JWT を取得できませんでした。画面の設定から入力してください${RESET}"
+        fi
+        unset tok
+    fi
+}
 
 deploy() {
     echo -e "${BLUE}Datamesh Console をデプロイします (namespace: ${NS})${RESET}"
@@ -83,11 +192,14 @@ EOF
     oc start-build "$APP" -n "$NS" --from-dir="$stage" --follow
     rm -rf "$stage"
 
+    # ── ライブデータ取得先と設定の自動検出 (Route 情報から初期設定) ──
+    discover_live_env "$NS"
+
     # Deployment / Service / Route
     local live_env=""
-    for k in FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL KAFKA_BOOTSTRAP; do
-        [ -n "${!k:-}" ] && live_env="${live_env}
-        - {name: ${k}, value: \"${!k}\"}"
+    for k in FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL; do
+        if [ -n "${!k:-}" ]; then live_env="${live_env}
+            - {name: ${k}, value: \"${!k}\"}"; fi
     done
     oc apply -n "$NS" -f - <<EOF
 apiVersion: apps/v1
@@ -110,7 +222,9 @@ spec:
             - {name: HOST, value: "0.0.0.0"}
             - {name: PORT, value: "8080"}
             - {name: SETTINGS_FILE, value: /tmp/settings.json}
-            - {name: OPENMETADATA_URL, value: "${om_url}"}${live_env}
+            - {name: OPENMETADATA_URL, value: "${om_url}"}
+            - name: OPENMETADATA_TOKEN
+              valueFrom: {secretKeyRef: {name: datamesh-console-om, key: token, optional: true}}${live_env}
           readinessProbe: {httpGet: {path: /, port: 8080}, initialDelaySeconds: 3, periodSeconds: 10}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
 ---

@@ -382,7 +382,14 @@ do_stage() {
             in_site "$site" "$SCRIPTS/developer-hub.sh" deploy || return 1
             rhdh_system_token "$site" ;;
         openmetadata)  in_site "$site" "$SCRIPTS/openmetadata.sh" deploy ;;
-        console)       in_site "$site" "$SCRIPTS/datamesh-console.sh" deploy ;;
+        console)
+            # A/B/C の Flink / Apicurio の Route から接続先を自動設定するため、各サイトの kubeconfig を渡す
+            local _x="" _s
+            for _s in A B C; do
+                [ -n "$(site_cfg "$_s" API)" ] && _x="$_x SITE_KUBECONFIG_$_s=$(site_kc "$_s")"
+            done
+            # shellcheck disable=SC2086
+            in_site "$site" env $_x "$SCRIPTS/datamesh-console.sh" deploy ;;
         aiagent)
             if [ "$ENABLE_AIAGENT" != 1 ]; then warn "  ENABLE_AIAGENT!=1 のためスキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
