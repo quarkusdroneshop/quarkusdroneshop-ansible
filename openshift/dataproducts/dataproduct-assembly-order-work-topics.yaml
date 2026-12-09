@@ -1,0 +1,31 @@
+# Assembly Order Work の出力トピック。shop-cluster は auto.create.topics.enable=false のため
+# ジョブ投入前に作成する。
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dataproduct-assembly-dispatch
+  namespace: quarkusdroneshop-demo
+  labels:
+    strimzi.io/cluster: shop-cluster
+spec:
+  topicName: dataproduct-assembly-dispatch
+  partitions: 10
+  replicas: 3
+  config:
+    retention.ms: 604800000
+    segment.bytes: 1073741824
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dataproduct-assembly-order-work
+  namespace: quarkusdroneshop-demo
+  labels:
+    strimzi.io/cluster: shop-cluster
+spec:
+  topicName: dataproduct-assembly-order-work
+  partitions: 10
+  replicas: 3
+  config:
+    cleanup.policy: compact
+    segment.bytes: 1073741824

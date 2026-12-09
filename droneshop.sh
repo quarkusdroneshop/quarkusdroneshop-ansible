@@ -269,7 +269,9 @@ sync_site_config() {
         B)
             [ -n "$a_reg" ] || { warn "  B: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
             patch="$patch,\"ORDER_EVENTS_REGISTRY_URL\":\"$a_reg\",\"ASITE_APICURIO_REGISTRY_URL\":\"$a_reg\""
-            patch="$patch,\"ORDERS_IN_TOPIC\":\"shop-asite.dataproduct-order-events\"" ;;
+            # QDCA は Assembly Order Work (B で稼働) の出力 dispatch を購読する。
+            # dispatch は B のローカル Registry でシリアライズされる。
+            patch="$patch,\"ORDERS_IN_TOPIC\":\"dataproduct-assembly-dispatch\",\"ORDERS_IN_REGISTRY_URL\":\"$local_reg\"" ;;
         C)
             [ -n "$a_reg" ] || { warn "  C: A サイトの Registry URL を取得できません (platform 済みか確認)"; return 1; }
             # ドメインが空だと 'https://inventory-<ns>.' のような壊れた URL が書き込まれ、

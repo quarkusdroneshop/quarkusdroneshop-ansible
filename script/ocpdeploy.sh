@@ -1157,6 +1157,7 @@ DATAPRODUCTS_BSITE_ORDER=(
     "dataproduct-assembly-line-qdca10pro"
     "dataproduct-inventory-event"
     "dataproduct-inventory-analytics"
+    "dataproduct-assembly-order-work"
 )
 DATAPRODUCTS_CSITE_ORDER=(
     "dataproduct-real-time-sales-trends"
@@ -1280,6 +1281,9 @@ dataproducts_submit_flink_jobs() {
         fi
         if [ "$product" = "dataproduct-assembly-lead-time-qdca10" ] || [ "$product" = "dataproduct-assembly-lead-time-qdca10pro" ]; then
             oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-assembly-lead-time-topic.yaml" -n "$NAMESPACE"
+        fi
+        if [ "$product" = "dataproduct-assembly-order-work" ]; then
+            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-assembly-order-work-topics.yaml" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-real-time-sales-trends" ]; then
             oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-sales-trends-topic.yaml" -n "$NAMESPACE"
