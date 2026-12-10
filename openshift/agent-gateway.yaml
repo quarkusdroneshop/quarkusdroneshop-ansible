@@ -47,14 +47,13 @@ spec:
     - {group: "", kind: Service, name: ai-agent-orchestrator}
 ---
 # JWT (Keycloak ai-agent レルム) を Gateway で検証する。アプリ側の検証 (AUTH_ENFORCE) は残す = 二重防御。
-# 認証を要求しない: CORS のプリフライト (OPTIONS) と /health だけ ... のつもりだが、既知の問題がある。
-# 【既知の問題】この when で除外した経路 (OPTIONS、/health) は、RHCL 1.4.3 の Wasm shim が
-#   "Failed to evaluate message builder: CelError::Resolve { NoSuchOverload }" を出して接続が切れる。
-#   認証が必要な経路 (除外に当たらないもの) は正しく 401 / 通過する。切り分け: RateLimitPolicy を外しても再現する。
-#   このため、Console の接続先は、まだこの Gateway に切り替えていない (切り替えると CORS のプリフライトが失敗する)。
-# 【未実装】RateLimitPolicy (chat を 1 分 20 回/ユーザー): 上の問題の切り分けのため外している。
-# (Kuadrant はルートの優先順位を見ず、一致するすべてのルートのポリシーを適用するため、ルートを分けても除外できない。
-#  除外は when の条件で行う。条件は単純な比較だけにする: in / startsWith は評価エラーで接続が切れた)
+# 全経路で JWT を必須にする (除外なし)。
+# 【経緯】OPTIONS と /health を when で除外すると、RHCL 1.4.3 の Wasm shim が
+#   "Failed to evaluate message builder: CelError::Resolve { NoSuchOverload }" を出して接続が切れた
+#   (RateLimitPolicy を外しても再現)。そのため除外はやめた。
+# 【制約】CORS のプリフライト (OPTIONS) は Authorization ヘッダーを付けないので、この Gateway では 401 になる。
+#   別オリジンのブラウザ (Datamesh Console) からは、まだ使えない。サーバー間の呼び出しや、同一オリジンのプロキシ経由なら使える。
+# 【未実装】RateLimitPolicy (chat を 1 分 20 回/ユーザー)。
 apiVersion: kuadrant.io/v1
 kind: AuthPolicy
 metadata:
@@ -62,8 +61,6 @@ metadata:
   namespace: __NAMESPACE__
 spec:
   targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: orchestrator}
-  when:
-    - predicate: "request.method != 'OPTIONS' && request.path != '/health'"
   rules:
     authentication:
       keycloak-oidc:
