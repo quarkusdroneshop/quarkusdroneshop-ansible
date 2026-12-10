@@ -34,7 +34,7 @@ operator 2.1 は DB イメージが postgresql-18。既存 PVC の 15 データ�
 - mountPoints/dynamicRoutes の scalprum 設定が 2.1 で通るか要確認(未検証)。
 
 ## 4. イメージ切替
-Backstage CR の `spec.application.image` を
+Backstage CR の `spec.deployment.patch` 内の containers[0](name: backstage-backend)の `image` を(`spec.application.image` ではない)
 `image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-rhdh/rhdh-hub-custom:2.1` に。
 `oc rollout status` と画面(ログイン、Catalog、Create、test-report、data-catalog、Skupper)確認。
 
