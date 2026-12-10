@@ -67,3 +67,8 @@ Backstage CR の `spec.deployment.patch` 内の containers[0](name: backstage-ba
   `refresh_state` の Location エンティティを削除する(行は事前に保存)。
 - **旧 PostgreSQL 15 の PV(Retain)**: 切り替えの確認後に削除済み。以降のロールバックは
   `.droneshop/rhdh-backup-*/backstage_psql_dump.sql` からの復元。
+- **独自フロントエンドプラグインは NFS(新フロントエンドシステム)形式が必須**: 2.1 の既定は NFS で、旧 `mountPoints` / `entityTabs`
+  (`pluginConfig.dynamicPlugins.frontend`)は効かない(タブが出ない)。`src/alpha.tsx` に `createFrontendPlugin` +
+  `EntityContentBlueprint` を書き、package.json の `exports["./alpha"]` で公開する。ルートで `npx tsc -p tsconfig.json`
+  (dist-types に alpha.d.ts を出す) → `yarn build` → `plugin export`。タブは group `development` 配下に出る。
+  ConfigMap から旧 pluginConfig は削除済み。

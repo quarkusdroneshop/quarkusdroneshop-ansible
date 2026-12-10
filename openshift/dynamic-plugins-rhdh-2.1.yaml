@@ -86,48 +86,13 @@ data:
       # Test Report プラグイン（内部HTTPサーバーからtgz配信）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-test-report-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-ZRSZIxeV8h/1clipNHGi4QyWEtJLzYQwy9nC99OomQ4jiDlXkG0KIrLjoxzYg714n+iVQdTh9R0eJR+gj++aJA=='
-        pluginConfig:
-          dynamicPlugins:
-            frontend:
-              internal.plugin-test-report:
-                mountPoints:
-                  - mountPoint: entity.page.test-report/cards
-                    importName: TestReportContent
-                    config:
-                      layout:
-                        gridColumn: "1 / -1"
-                      if:
-                        allOf:
-                          - isKind: component
-                entityTabs:
-                  - path: /test-report
-                    title: Test Report
-                    mountPoint: entity.page.test-report
-
+        integrity: 'sha512-BHjv9DkHyU06taocx0f5pwH+sIy76V1k04ApGhvlwB482XJ7HeoILUGTXoZem/vDqzu/j+wFD0Rm4yCwA13x5w=='
+        # RHDH 2.1(NFS): mountPoints/entityTabs は不要。プラグインが ./alpha で entity-content を登録する
       # データカタログ プラグイン（OpenMetadata Explore へのリンク）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-data-catalog-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-R9Z7GFFfhQclex12rkjOKAHGSs4xm2uNnOWwyHkH/4GecKOHNIbuuGQLZDq/jK1HP+Pm7dQl6CZGYeiN013IBg=='
-        pluginConfig:
-          dynamicPlugins:
-            frontend:
-              internal.plugin-data-catalog:
-                mountPoints:
-                  - mountPoint: entity.page.data-catalog/cards
-                    importName: DataCatalogContent
-                    config:
-                      layout:
-                        gridColumn: "1 / -1"
-                      if:
-                        anyOf:
-                          - isKind: resource
-                          - isKind: api
-                entityTabs:
-                  - path: /data-catalog
-                    title: データカタログ
-                    mountPoint: entity.page.data-catalog
-
+        integrity: 'sha512-/6q+igOi8zCIcs2jMeD9qW7DZBe0f/9TojMHfVBUDM/kh3AN1sHAlUxqiTiPjnTqQfZ9hbmkYokPoEBhQelunQ=='
+        # RHDH 2.1(NFS): mountPoints/entityTabs は不要。プラグインが ./alpha で entity-content を登録する
       # Kafka トピック作成依頼 Scaffolder アクション（存在しなければAI Agentが新規作成）
       # Software Template (kafka-topic-request-template.yaml) の kafka:topic:request ステップから呼ばれる。
       # NOTE: integrity は script/developer-hub.sh update-plugin で実ビルド後に自動更新される。
