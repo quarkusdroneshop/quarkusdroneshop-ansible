@@ -57,3 +57,13 @@ Backstage CR の `spec.deployment.patch` 内の containers[0](name: backstage-ba
 - **integrity の更新が必須**: .tgz を作り直すと sha512 が変わる。ConfigMap の `integrity:` を
   プロキシが配る実ファイルから再計算(`openssl dgst -sha512 -binary | base64`)して更新しないと
   install-dynamic-plugins が `integrity check failed` で Init:Error になる。
+- **`./dynamic-plugins/dist/...` 指定は 2.1 では使えない**: 2.1 のイメージにこのディレクトリは無く、
+  init が `Skipping 7 local plugins (directories not found)` で読み飛ばす(GitHub の Catalog 取り込み、
+  Kubernetes / Topology、GitHub・Kubernetes のスキャフォールダ、http-request が無効化され、Catalog に
+  Component が出なくなる)。`oci://registry.access.redhat.com/rhdh/<名前>@sha256:…`(`enabled: true`)に置き換える。
+  digest は init ログの `Disabling OCI plugin oci://…` から取得できる。
+- **手動登録の Location は orphanStrategy: delete の対象外**: GitHub 上のファイルを消しても、登録済みの
+  Location(例: 旧 reward の 4 件)は残り、Component が表示され続ける。不要なら `locations` と対応する
+  `refresh_state` の Location エンティティを削除する(行は事前に保存)。
+- **旧 PostgreSQL 15 の PV(Retain)**: 切り替えの確認後に削除済み。以降のロールバックは
+  `.droneshop/rhdh-backup-*/backstage_psql_dump.sql` からの復元。
