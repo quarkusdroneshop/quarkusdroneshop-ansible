@@ -84,6 +84,7 @@ if ! oc whoami &>/dev/null; then
     exit 1
 fi
 echo "OpenShift にログイン済み: $(oc whoami)"
+source "${SCRIPT_DIR}/lib/cluster-guard.sh"; cluster_guard
 
 DOMAIN_NAME=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}' | cut -d'.' -f2-)
 

@@ -39,6 +39,7 @@ usage() {
 case "${1:-}" in deploy|status|cleanup) ;; *) usage; exit 1 ;; esac
 
 oc whoami &>/dev/null || { echo -e "${RED}OpenShift にログインしていません${RESET}" >&2; exit 1; }
+source "${SCRIPT_DIR}/lib/cluster-guard.sh"; cluster_guard
 [ -f "$CONSOLE_DIR/app.py" ] || { echo -e "${RED}${CONSOLE_DIR}/app.py が見つかりません${RESET}" >&2; exit 1; }
 
 # 各サイトの Route から FLINK_URL / APICURIO_URL と UI リンクを決め、OpenMetadata の JWT を Secret にする。

@@ -29,6 +29,7 @@ set -euo pipefail
 
 command -v oc &>/dev/null || { echo "エラー: oc が必要です" >&2; exit 1; }
 oc whoami &>/dev/null || { echo "エラー: oc login が必要です" >&2; exit 1; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/cluster-guard.sh"; cluster_guard
 
 NODE="${NODE:-$(oc get nodes -o name | head -1)}"
 NODE="${NODE#node/}"
