@@ -214,11 +214,33 @@ print(json.dumps({"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/tls","
         printf '%s\n' 'apiVersion: gateway.networking.k8s.io/v1' 'kind: GatewayClass' 'metadata: {name: openshift-gateway}' \
             'spec: {controllerName: openshift.io/gateway-controller/v1}' | oc apply -f -
     fi
-    echo -e "${BLUE}agent-gateway / HTTPRoute / AuthPolicy / RateLimitPolicy を適用中...${RESET}"
-    sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
+    echo -e "${BLUE}agent-gateway / HTTPRoute / AuthPolicy を適用中...${RESET}"
+    # ホスト名は apps ドメイン (*.apps.<cluster>) の下に置く。デフォルトのワイルドカード証明書と DNS の
+    # ワイルドカードが、このドメインを前提にしているため。DOMAIN_NAME は apps. を落とした値なので使わない。
+    local apps_domain
+    apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
+    sed -e "s/__DOMAIN_NAME__/${apps_domain}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
         -e "s/__APP_NAMESPACE__/${AI_AGENT_NAMESPACE:-ai-agent-platform}/g" -e "s/__KEYCLOAK_HOST__/${keycloak_host}/g" \
         "$REPO_ROOT/openshift/agent-gateway.yaml" | oc apply -f -
-    echo -e "${GREEN}  → https://agent-api.${DOMAIN_NAME} (切替前に status と curl で確認すること)${RESET}"
+    # Gateway は専用の LoadBalancer を持つため、ワイルドカード DNS (ルーター宛) ではなく、
+    # このホスト名だけを Gateway の ELB に向ける DNSRecord が必要 (openshift-ingress の DNS operator が Route53 に反映)。
+    local elb
+    until elb="$(oc get gateway agent-gateway -n "$NAMESPACE" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null)"; [ -n "$elb" ]; do sleep 5; done
+    oc apply -f - <<EOF
+apiVersion: ingress.operator.openshift.io/v1
+kind: DNSRecord
+metadata:
+  name: agent-gateway-agent-api
+  namespace: openshift-ingress
+  labels: {app: agent-gateway, managed-by: connectivitylink.sh}
+spec:
+  dnsName: agent-api.${apps_domain}.
+  recordType: CNAME
+  recordTTL: 30
+  dnsManagementPolicy: Managed
+  targets: ["${elb}"]
+EOF
+    echo -e "${GREEN}  → https://agent-api.${apps_domain} (切替前に status と curl で確認すること)${RESET}"
 }
 
 status() {
@@ -239,6 +261,7 @@ cleanup() {
     oc delete httproute orchestrator -n "$NAMESPACE" --ignore-not-found=true
     oc delete authpolicy orchestrator-auth -n "$NAMESPACE" --ignore-not-found=true
     oc delete ratelimitpolicy orchestrator-ratelimit -n "$NAMESPACE" --ignore-not-found=true
+    oc delete dnsrecord agent-gateway-agent-api -n openshift-ingress --ignore-not-found=true
     oc delete referencegrant agent-gateway-to-orchestrator -n "${AI_AGENT_NAMESPACE:-ai-agent-platform}" --ignore-not-found=true
     oc delete gatewayclass openshift-gateway --ignore-not-found=true
     oc delete referencegrant mcp-gateway-to-app-services -n "$APP_NAMESPACE" --ignore-not-found=true

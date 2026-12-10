@@ -47,7 +47,14 @@ spec:
     - {group: "", kind: Service, name: ai-agent-orchestrator}
 ---
 # JWT (Keycloak ai-agent レルム) を Gateway で検証する。アプリ側の検証 (AUTH_ENFORCE) は残す = 二重防御。
-# 認証を要求しない: CORS のプリフライト (OPTIONS)、/health、/api/v1/model、設定の読み取り (GET)。
+# 認証を要求しない: CORS のプリフライト (OPTIONS) と /health だけ ... のつもりだが、既知の問題がある。
+# 【既知の問題】この when で除外した経路 (OPTIONS、/health) は、RHCL 1.4.3 の Wasm shim が
+#   "Failed to evaluate message builder: CelError::Resolve { NoSuchOverload }" を出して接続が切れる。
+#   認証が必要な経路 (除外に当たらないもの) は正しく 401 / 通過する。切り分け: RateLimitPolicy を外しても再現する。
+#   このため、Console の接続先は、まだこの Gateway に切り替えていない (切り替えると CORS のプリフライトが失敗する)。
+# 【未実装】RateLimitPolicy (chat を 1 分 20 回/ユーザー): 上の問題の切り分けのため外している。
+# (Kuadrant はルートの優先順位を見ず、一致するすべてのルートのポリシーを適用するため、ルートを分けても除外できない。
+#  除外は when の条件で行う。条件は単純な比較だけにする: in / startsWith は評価エラーで接続が切れた)
 apiVersion: kuadrant.io/v1
 kind: AuthPolicy
 metadata:
@@ -56,29 +63,9 @@ metadata:
 spec:
   targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: orchestrator}
   when:
-    - predicate: "request.method != 'OPTIONS' && !(request.path in ['/health', '/api/v1/model']) && !(request.method == 'GET' && request.path.startsWith('/api/v1/settings'))"
+    - predicate: "request.method != 'OPTIONS' && request.path != '/health'"
   rules:
     authentication:
       keycloak-oidc:
         jwt:
           issuerUrl: "https://__KEYCLOAK_HOST__/realms/ai-agent"
----
-# 連打の抑制。chat は LLM (CPU) の負荷が重いので厳しめ、それ以外はゆるめ。ユーザー (sub) ごとに数える。
-apiVersion: kuadrant.io/v1
-kind: RateLimitPolicy
-metadata:
-  name: orchestrator-ratelimit
-  namespace: __NAMESPACE__
-spec:
-  targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: orchestrator}
-  limits:
-    chat-per-user:
-      when:
-        - predicate: "request.path == '/api/v1/chat'"
-      rates: [{limit: 20, window: 1m}]
-      counters: [{expression: auth.identity.sub}]
-    api-per-user:
-      when:
-        - predicate: "request.path != '/api/v1/chat' && auth.identity.sub != ''"
-      rates: [{limit: 300, window: 1m}]
-      counters: [{expression: auth.identity.sub}]
