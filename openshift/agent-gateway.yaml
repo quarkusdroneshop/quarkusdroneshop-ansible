@@ -1,0 +1,84 @@
+# DH の orchestrator API (chat / approve / notifications など) を Connectivity Link の Gateway 配下に置く。
+# MCP 用の Gateway (mcp-gateway.yaml) とは別。realm は ai-agent (Datamesh Console のログインと同じ)。
+# GatewayClass は mcp-gateway.yaml の openshift-gateway を使う (無ければ先に適用する)。
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agent-gateway
+  namespace: __NAMESPACE__
+  labels: {app: agent-gateway}
+spec:
+  gatewayClassName: openshift-gateway
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: "agent-api.__DOMAIN_NAME__"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: agent-gateway-tls}
+      allowedRoutes:
+        namespaces: {from: Same}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: orchestrator
+  namespace: __NAMESPACE__
+spec:
+  parentRefs:
+    - {name: agent-gateway, sectionName: https}
+  hostnames: ["agent-api.__DOMAIN_NAME__"]
+  rules:
+    - backendRefs:
+        - {name: ai-agent-orchestrator, namespace: __APP_NAMESPACE__, port: 8000}
+---
+# Gateway の namespace からの backendRef を、orchestrator の Service にだけ許可する
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: agent-gateway-to-orchestrator
+  namespace: __APP_NAMESPACE__
+spec:
+  from:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: __NAMESPACE__}
+  to:
+    - {group: "", kind: Service, name: ai-agent-orchestrator}
+---
+# JWT (Keycloak ai-agent レルム) を Gateway で検証する。アプリ側の検証 (AUTH_ENFORCE) は残す = 二重防御。
+# 認証を要求しない: CORS のプリフライト (OPTIONS)、/health、/api/v1/model、設定の読み取り (GET)。
+apiVersion: kuadrant.io/v1
+kind: AuthPolicy
+metadata:
+  name: orchestrator-auth
+  namespace: __NAMESPACE__
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: orchestrator}
+  when:
+    - predicate: "request.method != 'OPTIONS' && !(request.path in ['/health', '/api/v1/model']) && !(request.method == 'GET' && request.path.startsWith('/api/v1/settings'))"
+  rules:
+    authentication:
+      keycloak-oidc:
+        jwt:
+          issuerUrl: "https://__KEYCLOAK_HOST__/realms/ai-agent"
+---
+# 連打の抑制。chat は LLM (CPU) の負荷が重いので厳しめ、それ以外はゆるめ。ユーザー (sub) ごとに数える。
+apiVersion: kuadrant.io/v1
+kind: RateLimitPolicy
+metadata:
+  name: orchestrator-ratelimit
+  namespace: __NAMESPACE__
+spec:
+  targetRef: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: orchestrator}
+  limits:
+    chat-per-user:
+      when:
+        - predicate: "request.path == '/api/v1/chat'"
+      rates: [{limit: 20, window: 1m}]
+      counters: [{expression: auth.identity.sub}]
+    api-per-user:
+      when:
+        - predicate: "request.path != '/api/v1/chat' && auth.identity.sub != ''"
+      rates: [{limit: 300, window: 1m}]
+      counters: [{expression: auth.identity.sub}]

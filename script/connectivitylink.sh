@@ -13,6 +13,7 @@
 # Usage:
 #   ./script/connectivitylink.sh setup     - rhcl-operator のインストール
 #   ./script/connectivitylink.sh deploy    - Gateway/HTTPRoute/AuthPolicy/RateLimitPolicy デプロイ
+#   ./script/connectivitylink.sh agent     - (DH) orchestrator API を Gateway 配下に置く (agent-gateway)
 #   ./script/connectivitylink.sh status    - MCP Gateway ステータス確認
 #   ./script/connectivitylink.sh cleanup   - MCP Gateway 関連リソースの削除
 #
@@ -52,6 +53,7 @@ usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 setup                  rhcl-operator のインストール"
     echo "  $0 deploy                 Gateway/HTTPRoute/AuthPolicy/RateLimitPolicy デプロイ"
+    echo "  $0 agent                  (DH) orchestrator API を Gateway 配下に置く"
     echo "  $0 status                 MCP Gateway ステータス確認"
     echo "  $0 cleanup                MCP Gateway 関連リソースの削除"
 }
@@ -61,7 +63,7 @@ usage() {
 # =============================================================================
 
 case "${1:-}" in
-    setup|deploy|status|cleanup) ;;
+    setup|deploy|agent|status|cleanup) ;;
     *)
         echo -e "${RED}無効なコマンドです: ${1:-}${RESET}"
         usage; exit 1
@@ -181,10 +183,49 @@ deploy() {
     echo -e "${GREEN}ドメインサービス API の HTTPRoute 適用が完了しました。${RESET}"
 }
 
+# DH: orchestrator API (agent-api.<domain>) を Connectivity Link の Gateway 配下に置く。
+# 前提: setup 済み (Kuadrant Ready)、Keycloak (realm ai-agent)、ai-agent-platform の orchestrator。
+# TLS: Secret agent-gateway-tls (namespace: connectivitylink) が必要。無ければ
+#   COPY_DEFAULT_CERT=1 でデフォルトのワイルドカード証明書 (openshift-ingress) をコピーして使う
+#   (秘密鍵を複製するため、明示したときだけ)。
+agent() {
+    oc get namespace "$NAMESPACE" &>/dev/null || oc new-project "$NAMESPACE"
+    oc project "$NAMESPACE" >/dev/null
+    local keycloak_host
+    keycloak_host=$(oc get route keycloak -n keycloak -o jsonpath='{.spec.host}' 2>/dev/null)
+    [ -n "$keycloak_host" ] || { echo -e "${RED}  keycloak の Route が見つかりません${RESET}"; exit 1; }
+    oc get crd authpolicies.kuadrant.io &>/dev/null || { echo -e "${RED}  Connectivity Link が未導入です。先に setup を実行してください${RESET}"; exit 1; }
+
+    if ! oc get secret agent-gateway-tls -n "$NAMESPACE" &>/dev/null; then
+        if [ "${COPY_DEFAULT_CERT:-0}" = 1 ]; then
+            local sec
+            sec="$(oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}' 2>/dev/null)"
+            sec="${sec:-router-certs-default}"
+            echo -e "${YELLOW}  デフォルトの証明書 (${sec}) を agent-gateway-tls にコピーします${RESET}"
+            oc get secret "$sec" -n openshift-ingress -o json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print(json.dumps({"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/tls","metadata":{"name":"agent-gateway-tls","namespace":"'"$NAMESPACE"'"},"data":{"tls.crt":d["data"]["tls.crt"],"tls.key":d["data"]["tls.key"]}}))' | oc apply -f -
+        else
+            echo -e "${RED}  Secret agent-gateway-tls が無いため中止します。用意するか COPY_DEFAULT_CERT=1 を付けてください${RESET}"; exit 1
+        fi
+    fi
+    if ! oc get gatewayclass openshift-gateway &>/dev/null; then
+        printf '%s\n' 'apiVersion: gateway.networking.k8s.io/v1' 'kind: GatewayClass' 'metadata: {name: openshift-gateway}' \
+            'spec: {controllerName: openshift.io/gateway-controller/v1}' | oc apply -f -
+    fi
+    echo -e "${BLUE}agent-gateway / HTTPRoute / AuthPolicy / RateLimitPolicy を適用中...${RESET}"
+    sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
+        -e "s/__APP_NAMESPACE__/${AI_AGENT_NAMESPACE:-ai-agent-platform}/g" -e "s/__KEYCLOAK_HOST__/${keycloak_host}/g" \
+        "$REPO_ROOT/openshift/agent-gateway.yaml" | oc apply -f -
+    echo -e "${GREEN}  → https://agent-api.${DOMAIN_NAME} (切替前に status と curl で確認すること)${RESET}"
+}
+
 status() {
     oc get kuadrant kuadrant -n openshift-operators
     oc get gatewayclass openshift-gateway
     oc get gateway mcp-gateway -n "$NAMESPACE"
+    oc get gateway agent-gateway -n "$NAMESPACE" 2>/dev/null || true
     oc get httproute -n "$NAMESPACE"
     oc get authpolicy mcp-gateway-auth -n "$NAMESPACE"
     oc get ratelimitpolicy mcp-gateway-ratelimit -n "$NAMESPACE"
@@ -194,7 +235,11 @@ cleanup() {
     oc delete ratelimitpolicy mcp-gateway-ratelimit -n "$NAMESPACE" --ignore-not-found=true
     oc delete authpolicy mcp-gateway-auth -n "$NAMESPACE" --ignore-not-found=true
     oc delete httproute mcp-server api-web api-counter api-qdca10 api-qdca10pro api-inventory api-homeoffice-graphql -n "$NAMESPACE" --ignore-not-found=true
-    oc delete gateway mcp-gateway -n "$NAMESPACE" --ignore-not-found=true
+    oc delete gateway mcp-gateway agent-gateway -n "$NAMESPACE" --ignore-not-found=true
+    oc delete httproute orchestrator -n "$NAMESPACE" --ignore-not-found=true
+    oc delete authpolicy orchestrator-auth -n "$NAMESPACE" --ignore-not-found=true
+    oc delete ratelimitpolicy orchestrator-ratelimit -n "$NAMESPACE" --ignore-not-found=true
+    oc delete referencegrant agent-gateway-to-orchestrator -n "${AI_AGENT_NAMESPACE:-ai-agent-platform}" --ignore-not-found=true
     oc delete gatewayclass openshift-gateway --ignore-not-found=true
     oc delete referencegrant mcp-gateway-to-app-services -n "$APP_NAMESPACE" --ignore-not-found=true
     oc delete referencegrant mcp-gateway-to-app-services -n "$DOMAIN_APP_NAMESPACE" --ignore-not-found=true
@@ -208,6 +253,7 @@ cleanup() {
 case "$1" in
     setup)   setup   ;;
     deploy)  deploy  ;;
+    agent)   agent   ;;
     status)  status  ;;
     cleanup) cleanup ;;
 esac
