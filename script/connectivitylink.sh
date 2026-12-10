@@ -33,7 +33,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 NAMESPACE="connectivitylink"
 # mcp-server 本体(HTTPRoute の backendRef 先)は datamesh-ai-agent-platform の
-# kustomize base (business-api/chat-ui と同じ) が対象とする ai-agent-platform
+# kustomize base (business-api と同じ) が対象とする ai-agent-platform
 # namespace にデプロイされる。Gateway とは別 namespace のため、
 # ReferenceGrant によるクロス namespace backendRef 許可が必要。
 APP_NAMESPACE="ai-agent-platform"

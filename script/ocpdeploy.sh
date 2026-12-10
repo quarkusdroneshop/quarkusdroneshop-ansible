@@ -623,7 +623,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-asite -n "$NAMESPACE"
-        skupper site update --enable-link-access -n "$NAMESPACE"
+        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
@@ -658,7 +658,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-bsite -n "$NAMESPACE"
-        skupper site update --enable-link-access -n "$NAMESPACE"
+        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
@@ -692,7 +692,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-csite -n "$NAMESPACE"
-        skupper site update --enable-link-access -n "$NAMESPACE"
+        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
@@ -732,7 +732,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-rhdh -n "$RHDH_NAMESPACE"
-        skupper site update --enable-link-access -n "$RHDH_NAMESPACE"
+        skupper site update --enable-link-access --link-access-type route -n "$RHDH_NAMESPACE"
         _patch_skupper_router_access_type "$RHDH_NAMESPACE"
         _wait_skupper_site_ready "$RHDH_NAMESPACE"
         skupper site status -n "$RHDH_NAMESPACE"
@@ -1411,7 +1411,10 @@ dataproducts_sync_cross_site_env() {
             _ask_preset asite_kafka_bootstrap "$(echo -e "${YELLOW}asite の Kafka 外部リスナー (host:port) を入力してください (未変更ならEnterでスキップ): ${RESET}")" ""
         fi
 
+        # Customer 360 (bsite 発行) のスキーマは bsite の Registry にある (homeoffice の customer360 クエリ用)
+        local bsite_registry_url_ho="${BSITE_APICURIO_REGISTRY_URL:-}"
         local set_args=()
+        [ -n "$bsite_registry_url_ho" ] && set_args+=("BSITE_APICURIO_REGISTRY_URL=${bsite_registry_url_ho}")
         [ -n "$asite_registry_url" ] && set_args+=("ASITE_APICURIO_REGISTRY_URL=${asite_registry_url}")
         [ -n "$asite_kafka_bootstrap" ] && set_args+=("ASITE_KAFKA_EXTERNAL_BOOTSTRAP_URLS=${asite_kafka_bootstrap}")
 

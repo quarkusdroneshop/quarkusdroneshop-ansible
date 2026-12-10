@@ -68,7 +68,7 @@ usage() {
     echo "  $0 vllm          vLLM モデルサービングをデプロイ (${MODEL_NAME})"
     echo "  $0 build-agent   ローカルの datamesh-ai-agent-platform から orchestrator イメージを OpenShift 上でビルドして反映"
     echo "                    (LLM_API_BASE_URL/LLM_MODEL/LLM_API_KEY を指定すると外部 LLM API (DeepSeek 等) を使う)"
-    echo "  $0 keycloak      Keycloak レルム/クライアント(business-api, chat-ui)/初期ユーザーの作成 (べき等)"
+    echo "  $0 keycloak      Keycloak レルム/クライアント(business-api, chat-ui=Datamesh Console のログイン用)/初期ユーザーの作成 (べき等)"
     echo "  $0 mm2-tokens    A/B/CサイトのKafka書き込み用トークンを対話入力し、ai-agent-platformに反映"
     echo "  $0 deploy        AI Agent Platform を dev 環境にデプロイ"
     echo "  $0 deploy-prod   AI Agent Platform を prod 環境にデプロイ (確認あり)"
@@ -259,7 +259,7 @@ provision_keycloak() {
         echo -e "${YELLOW}  → クライアント business-api: 作成済み${RESET}"
     fi
 
-    # chat-ui用 publicクライアント (Authorization Code + PKCE)
+    # 画面(Datamesh Console)のログイン用 publicクライアント (Authorization Code + PKCE)。クライアントIDは chat-ui のまま
     auth_header="Authorization: Bearer $(_kc_token)"
     if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=chat-ui" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
         auth_header="Authorization: Bearer $(_kc_token)"
@@ -295,6 +295,30 @@ provision_keycloak() {
     else
         echo -e "${YELLOW}  → 初期ユーザー ${initial_username}: 作成済み${RESET}"
     fi
+
+    # 承認・設定変更など「状態を変える API」を許可するレルムロール admin (orchestrator の APPROVER_ROLES と
+    # Datamesh Console の承認が検証する)。ロールを作り、承認者に付与する (冪等)。
+    # 承認者は KEYCLOAK_APPROVER_USERS (空白区切り。既定: 初期ユーザー) で指定する。
+    auth_header="Authorization: Bearer $(_kc_token)"
+    if [ "$(curl -sk -o /dev/null -w '%{http_code}' -H "$auth_header" "${base_url}/${keycloak_realm}/roles/admin")" != "200" ]; then
+        curl -sk -X POST "${base_url}/${keycloak_realm}/roles" -H "$auth_header" -H "Content-Type: application/json" \
+            -d '{"name":"admin","description":"承認・設定変更などの管理操作 (Datamesh Console / orchestrator)"}' >/dev/null
+        echo -e "${GREEN}  → レルムロール admin を作成しました${RESET}"
+    else
+        echo -e "${YELLOW}  → レルムロール admin: 作成済み${RESET}"
+    fi
+    local approver role_json uid
+    role_json="$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/roles/admin")"
+    for approver in ${KEYCLOAK_APPROVER_USERS:-${initial_username}}; do
+        uid="$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/users?username=${approver}&exact=true" | python3 -c 'import sys,json; u=json.load(sys.stdin); print(u[0]["id"] if u else "")' 2>/dev/null || true)"
+        [ -n "$uid" ] || { echo -e "${YELLOW}  → ${approver}: ユーザーが見つからないため admin の付与をスキップ${RESET}"; continue; }
+        if curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/users/${uid}/role-mappings/realm" | grep -q '"name":"admin"'; then
+            echo -e "${YELLOW}  → ${approver}: admin 付与済み${RESET}"
+        else
+            curl -sk -X POST "${base_url}/${keycloak_realm}/users/${uid}/role-mappings/realm" -H "$auth_header" -H "Content-Type: application/json" -d "[${role_json}]" >/dev/null
+            echo -e "${GREEN}  → ${approver} にロール admin を付与しました${RESET}"
+        fi
+    done
 
     # business-api の OIDC 設定は internal Route hostname (sso.apps...) 経由の
     # 外部到達性が pod ネットワークから無い場合があるため、discovery で返る
@@ -824,7 +848,7 @@ for n in json.load(sys.stdin)["items"]:
 # ─── build-agent: ローカルソースから各イメージを OpenShift 上でビルド (:dev タグ) ───
 # Pipelines Operator が無い環境向け。dev overlay が参照する
 # image-registry.../ai-agent-platform/<name>:dev を BuildConfig(binary) で作る。
-# 対象は BUILD_COMPONENTS (既定: "orchestrator mcp-server chat-ui business-api")
+# 対象は BUILD_COMPONENTS (既定: "orchestrator mcp-server business-api")
 _bin_build() {
     local name="$1" dockerfile="$2" ctx="$3"
     oc get project "${AI_AGENT_NAMESPACE}" &>/dev/null || oc new-project "${AI_AGENT_NAMESPACE}" >/dev/null
@@ -841,14 +865,13 @@ build_agent() {
     _require oc rsync
     local src="${LOCAL_PLATFORM_DIR:-$(cd "$(dirname "$0")" && pwd)/../../datamesh-ai-agent-platform}"
     [ -f "${src}/agent/orchestrator/Dockerfile" ] || { echo -e "${RED}ソースが見つかりません: ${src}${RESET}" >&2; return 1; }
-    local comps="${BUILD_COMPONENTS:-orchestrator mcp-server chat-ui business-api}" c ctx
+    local comps="${BUILD_COMPONENTS:-orchestrator mcp-server business-api}" c ctx
     ctx="$(mktemp -d)"
     rsync -a --exclude .git --exclude node_modules --exclude frontend --exclude backend --exclude book --exclude docs --exclude tests "${src}/" "${ctx}/"
     for c in ${comps}; do
         case "$c" in
             orchestrator) _bin_build ai-agent-orchestrator agent/orchestrator/Dockerfile "${ctx}" ;;
             mcp-server)   _bin_build mcp-server mcp-server/Dockerfile "${ctx}" ;;
-            chat-ui)      _bin_build chat-ui Dockerfile "${src}/frontend/chat-ui" ;;
             business-api)
                 (cd "${src}/backend/business-api" && ./mvnw -q package -DskipTests 2>/dev/null || mvn -q package -DskipTests) || { echo -e "${RED}business-api の Maven ビルドに失敗${RESET}" >&2; return 1; }
                 _bin_build business-api src/main/docker/Dockerfile.jvm "${src}/backend/business-api" ;;
@@ -857,7 +880,7 @@ build_agent() {
     done
     rm -rf "${ctx}"
     local reg="image-registry.openshift-image-registry.svc:5000/${AI_AGENT_NAMESPACE}"
-    for c in ai-agent-orchestrator mcp-server chat-ui business-api; do
+    for c in ai-agent-orchestrator mcp-server business-api; do
         oc get deployment "${c}" -n "${AI_AGENT_NAMESPACE}" &>/dev/null || continue
         oc set image "deployment/${c}" "*=${reg}/${c}:dev" -n "${AI_AGENT_NAMESPACE}" >/dev/null 2>&1 || true
         oc rollout restart "deployment/${c}" -n "${AI_AGENT_NAMESPACE}" >/dev/null 2>&1 || true
@@ -1031,7 +1054,7 @@ deploy() {
     # kustomize は mcp-server 等を quay.io の :latest に戻すことがある。内部レジストリに
     # :dev イメージ (build-agent / Tekton が作る) があるものは、そちらを参照させる
     local _c
-    for _c in ai-agent-orchestrator mcp-server chat-ui business-api; do
+    for _c in ai-agent-orchestrator mcp-server business-api; do
         if oc get istag "${_c}:dev" -n "${AI_AGENT_NAMESPACE}" &>/dev/null; then
             oc set image "deployment/${_c}" "*=image-registry.openshift-image-registry.svc:5000/${AI_AGENT_NAMESPACE}/${_c}:dev" -n "${AI_AGENT_NAMESPACE}" >/dev/null 2>&1 || true
         fi
@@ -1045,23 +1068,21 @@ deploy() {
     fi
 
     # ── Route ホスト名を使って外部 URL 系の env/ConfigMap を上書き ──
-    # (chat-ui/deployment.yaml, business-api-config はビルド時点で自身の Route
+    # (business-api-config はビルド時点で自身の Route
     #  ホスト名が分からないため空文字のまま。Route 作成後にここで実際の値を注入する)
     echo -e "${BLUE}[5/7] 外部 URL (Keycloak/OpenMetadata/RHDH 等) を設定中...${RESET}"
     local elapsed=0
     while [ $elapsed -lt 60 ]; do
         oc get route ai-agent-orchestrator -n "${AI_AGENT_NAMESPACE}" &>/dev/null \
             && oc get route business-api -n "${AI_AGENT_NAMESPACE}" &>/dev/null \
-            && oc get route chat-ui -n "${AI_AGENT_NAMESPACE}" &>/dev/null \
             && break
         sleep 5
         elapsed=$((elapsed + 5))
     done
 
-    local AI_AGENT_HOST BUSINESS_API_HOST CHAT_UI_HOST KEYCLOAK_HOST OPENMETADATA_HOST_EXT RHDH_HOST
+    local AI_AGENT_HOST BUSINESS_API_HOST KEYCLOAK_HOST OPENMETADATA_HOST_EXT RHDH_HOST
     AI_AGENT_HOST=$(oc get route ai-agent-orchestrator -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
     BUSINESS_API_HOST=$(oc get route business-api -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
-    CHAT_UI_HOST=$(oc get route chat-ui -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
     KEYCLOAK_HOST=$(oc get route keycloak -n keycloak -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
     if [ -z "${KEYCLOAK_HOST}" ]; then
         # Route 名が "keycloak" 固定とは限らない (RHBK Operator が生成する
@@ -1070,17 +1091,6 @@ deploy() {
     fi
     OPENMETADATA_HOST_EXT=$(oc get route om-proxy -n openmetadata -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
     RHDH_HOST=$(oc get route backstage-developer-hub -n quarkusdroneshop-rhdh -o jsonpath='{.spec.host}' 2>/dev/null || echo "")
-
-    if [ -n "${CHAT_UI_HOST}" ]; then
-        oc set env deploy/chat-ui -n "${AI_AGENT_NAMESPACE}" \
-            API_BASE_URL="https://${AI_AGENT_HOST}" \
-            KEYCLOAK_URL="https://${KEYCLOAK_HOST}" \
-            OPENMETADATA_URL="https://${OPENMETADATA_HOST_EXT}" \
-            DEVELOPER_HUB_URL="https://${RHDH_HOST}" >/dev/null
-        echo -e "${GREEN}  → chat-ui の env を設定しました${RESET}"
-    else
-        echo -e "${YELLOW}  ⚠ chat-ui の Route がまだ無いため env 設定をスキップ${RESET}"
-    fi
 
     # business-api はサーバー側の OIDC トークン検証用のため、外部 Route ではなく
     # クラスター内部の Keycloak Service を使う。

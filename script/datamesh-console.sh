@@ -66,6 +66,27 @@ _ensure_routes() { # kubeconfig
     done
 }
 
+# 検出できなかった値は、いま動いている Deployment の値を引き継ぐ。
+# (サイトの kubeconfig の期限切れなどで検出に失敗しても、接続先が空になって Kafka の巡回が止まらないようにする)
+# 認証系は、指定が無ければ Keycloak / orchestrator の Route から決め、AUTH_ENFORCE は既存値を保つ (新規は true)。
+preserve_live_env() {
+    local ns="$1" k cur kh oh
+    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL OIDC_ISSUER ORCHESTRATOR_URL AUTH_ENFORCE; do
+        [ -z "${!k:-}" ] || continue
+        cur="$(oc get deploy "$APP" -n "$ns" -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$k\")].value}" 2>/dev/null || true)"
+        if [ -n "$cur" ]; then export "$k=$cur"; echo -e "${YELLOW}  ${k}: 検出できなかったため、現行の値を引き継ぎます${RESET}"; fi
+    done
+    if [ -z "${OIDC_ISSUER:-}" ]; then
+        kh="$(oc get route -n keycloak -o jsonpath='{.items[0].spec.host}' 2>/dev/null || true)"
+        [ -z "$kh" ] || export OIDC_ISSUER="https://${kh}/realms/${KEYCLOAK_REALM:-ai-agent}"
+    fi
+    if [ -z "${ORCHESTRATOR_URL:-}" ]; then
+        oh="$(oc get route ai-agent-orchestrator -n "${AI_AGENT_NAMESPACE:-ai-agent-platform}" -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+        [ -z "$oh" ] || export ORCHESTRATOR_URL="https://${oh}"
+    fi
+    [ -n "${AUTH_ENFORCE:-}" ] || export AUTH_ENFORCE=true
+}
+
 discover_live_env() {
     local ns="$1" s var kc host flink="" apic="" first_flink="" first_apic="" lake="" trino="" minio="" first_lake="" first_trino="" first_minio=""
     for s in A B C; do
@@ -81,7 +102,11 @@ discover_live_env() {
         if [ -n "$host" ]; then flink="${flink:+$flink,}https://$host"; first_flink="${first_flink:-https://$host}"; fi
         host="$(_site_get "$kc" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[0].host}{"\n"}{end}' | grep apicurioregistry | head -1 || true)"
         [ -n "$host" ] || host="$(_route_host "$kc" droneshop-apicurioregistry-kafkasql || true)"
-        if [ -n "$host" ]; then apic="${apic:+$apic,}http://$host"; first_apic="${first_apic:-http://$host}"; fi
+        if [ -n "$host" ]; then apic="${apic:+$apic,}http://$host"; first_apic="${first_apic:-http://$host}"; export "SITE_${s}_REGISTRY=http://$host"; fi
+        # コード例・ライブサンプリング用: サイトの Kafka 外部リスナー (認証なし)
+        local kb
+        kb="$(_site_get "$kc" -n quarkusdroneshop-demo get kafka shop-cluster -o jsonpath='{.status.listeners[?(@.name=="external")].bootstrapServers}' || true)"
+        [ -z "$kb" ] || export "SITE_${s}_BOOTSTRAP=$kb"
     done
     if [ -z "$flink" ]; then   # サイトの kubeconfig が無い: このクラスタの Route / Service を探す
         host="$(_route_host "" dataproducts-flink-console)"
@@ -186,6 +211,15 @@ spec:
 EOF
 
     # ビルド用ディレクトリ (ローカルの settings.json / __pycache__ は含めない)
+    # アプリ登録 API (POST /api/apps) のトークン。無ければ生成し、チャットボット側 (ai-agent-platform) にも配る
+    if ! oc get secret datamesh-console-apps -n "$NS" >/dev/null 2>&1; then
+        oc create secret generic datamesh-console-apps -n "$NS" --from-literal=token="$(openssl rand -hex 24)" >/dev/null
+    fi
+    if oc get ns ai-agent-platform >/dev/null 2>&1; then
+        oc create secret generic ai-agent-console-token -n ai-agent-platform \
+            --from-literal=token="$(oc get secret datamesh-console-apps -n "$NS" -o jsonpath='{.data.token}' | base64 -d)" \
+            --dry-run=client -o yaml | oc apply -f - >/dev/null
+    fi
     local stage; stage="$(mktemp -d -t datamesh-console.XXXXXX)"
     rsync -a --exclude settings.json --exclude __pycache__ --exclude '*.pyc' --exclude README.md "$CONSOLE_DIR"/ "$stage"/
     echo '{"om_url": "", "om_token": "", "links": {}}' > "$stage/settings.json"
@@ -194,13 +228,23 @@ EOF
 
     # ── ライブデータ取得先と設定の自動検出 (Route 情報から初期設定) ──
     discover_live_env "$NS"
+    preserve_live_env "$NS"
 
     # Deployment / Service / Route
     local live_env=""
-    for k in FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL; do
+    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL; do
         if [ -n "${!k:-}" ]; then live_env="${live_env}
             - {name: ${k}, value: \"${!k}\"}"; fi
     done
+    # 実行時に登録したアプリ (POST /api/apps) を Pod 再起動後も残すための PVC
+    oc apply -n "$NS" -f - <<EOF
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ${APP}-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 100Mi}}
+EOF
     oc apply -n "$NS" -f - <<EOF
 apiVersion: apps/v1
 kind: Deployment
@@ -210,6 +254,7 @@ metadata:
     image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"${APP}:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"${APP}\")].image"}]'
 spec:
   replicas: 1
+  strategy: {type: Recreate}
   selector: {matchLabels: {app: ${APP}}}
   template:
     metadata: {labels: {app: ${APP}}}
@@ -224,9 +269,26 @@ spec:
             - {name: SETTINGS_FILE, value: /tmp/settings.json}
             - {name: OPENMETADATA_URL, value: "${om_url}"}
             - name: OPENMETADATA_TOKEN
-              valueFrom: {secretKeyRef: {name: datamesh-console-om, key: token, optional: true}}${live_env}
+              valueFrom: {secretKeyRef: {name: datamesh-console-om, key: token, optional: true}}
+            - {name: APPS_FILE, value: /data/extra-apps.json}
+            - {name: TOPICS_FILE, value: /data/extra-topics.json}
+            # 承認 (POST /api/proposals/*/approve|reject) の認証: Keycloak の署名付きトークン + ロール。
+            # AUTH_ENFORCE=false にすると警告を出すだけで通す (移行期間用)。既定は true。既存値は再デプロイでも保たれる。
+            - {name: OIDC_ISSUER, value: "${OIDC_ISSUER:-}"}
+            - {name: OIDC_ALLOWED_CLIENTS, value: chat-ui}
+            - {name: APPROVER_ROLES, value: admin}
+            - {name: AUTH_ENFORCE, value: "${AUTH_ENFORCE:-true}"}
+            # トピック追加/削除の承認時に、登録を依頼する orchestrator
+            - {name: ORCHESTRATOR_URL, value: "${ORCHESTRATOR_URL:-}"}
+            - name: APPS_API_TOKEN
+              valueFrom: {secretKeyRef: {name: datamesh-console-apps, key: token, optional: true}}${live_env}
+          volumeMounts:
+            - {name: data, mountPath: /data}
           readinessProbe: {httpGet: {path: /, port: 8080}, initialDelaySeconds: 3, periodSeconds: 10}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: ${APP}-data}
 ---
 apiVersion: v1
 kind: Service

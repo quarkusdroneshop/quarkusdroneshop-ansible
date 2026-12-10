@@ -1424,6 +1424,10 @@ update_plugin() {
         cd "$dh_dir/plugins/test-report"
         npx --yes @red-hat-developer-hub/cli@latest plugin export
 
+        # scalprum バンドルに埋め込まれたクラスタドメイン表を現在のクラスタに合わせる
+        python3 "$REPO_ROOT/script/patch-test-report-domains.py" \
+            "$dh_dir/plugins/test-report/dist-dynamic/dist-scalprum/static" "$REPO_ROOT/openshift/secrets-rhdh.yaml" || true
+
         # data-catalog ビルド（backstage-cli を直接実行）
         cd "$dh_dir/plugins/data-catalog"
         "$dh_dir/node_modules/.bin/backstage-cli" package build
@@ -1528,17 +1532,18 @@ content = re.sub(
     lambda m: m.group(1) + f" '{hash_kafka_topic_request_scaffolder_actions}'",
     content
 )
-# skupper-console ブロック内の integrity を更新し、ビルド済みになったので disabled: false にする
-content = re.sub(
-    r"(internal-plugin-skupper-console[^\n]*\n)\s*disabled:\s*true",
-    lambda m: m.group(1) + "        disabled: false",
-    content
-)
-content = re.sub(
-    r"(internal-plugin-skupper-console[^\n]*\n(?:[^\n]*\n){0,3}?\s*integrity:)\s*'[^']*'",
-    lambda m: m.group(1) + f" '{hash_skupper_console}'",
-    content
-)
+# skupper-console: tgz が plugin-proxy-server に無い (integrity が 'sha512-' のまま) 間は触らない (404 で RHDH が起動しなくなる)
+if hash_skupper_console not in ('', 'sha512-'):
+    content = re.sub(
+        r"(internal-plugin-skupper-console[^\n]*\n)\s*disabled:\s*true",
+        lambda m: m.group(1) + "        disabled: false",
+        content
+    )
+    content = re.sub(
+        r"(internal-plugin-skupper-console[^\n]*\n(?:[^\n]*\n){0,3}?\s*integrity:)\s*'[^']*'",
+        lambda m: m.group(1) + f" '{hash_skupper_console}'",
+        content
+    )
 
 with open(yaml_file, "w") as f:
     f.write(content)

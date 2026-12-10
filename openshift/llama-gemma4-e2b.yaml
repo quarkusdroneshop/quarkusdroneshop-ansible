@@ -1,0 +1,71 @@
+# 試験用: Gemma 4 E2B を llama.cpp のサーバーで CPU 常設する (OpenAI 互換 API :8080)。
+# 普段使い (Chat の応答・振り分け) を小型モデルに任せる案の検証用。GPU は使わない。
+# 起動時に Hugging Face からモデルを取得して emptyDir にキャッシュする (再起動のたびに再取得)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llama-gemma4-e2b
+  namespace: ai-model-serving
+  labels: {app: llama-gemma4-e2b}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: llama-gemma4-e2b}
+  template:
+    metadata:
+      labels: {app: llama-gemma4-e2b}
+    spec:
+      # GPU ノード (watcher が必要なときだけ増減する) には載せない。常設なので常に残るノードに置く。
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node.kubernetes.io/instance-type
+                    operator: NotIn
+                    values: [g6e.xlarge, g6e.2xlarge, g6e.4xlarge, g6e.12xlarge, p5.4xlarge]
+      containers:
+        - name: llama
+          image: ghcr.io/ggml-org/llama.cpp:server
+          args:
+            - -hf
+            - ggml-org/gemma-4-E2B-it-GGUF
+            - --alias
+            - gemma4-e2b
+            - --jinja                  # チャットテンプレート経由でツール呼び出しを有効にする
+            - -c
+            - "16384"
+            - --threads
+            - "6"
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+          env:
+            - {name: LLAMA_CACHE, value: /cache}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {containerPort: 8080}
+          resources:
+            requests: {cpu: "6", memory: 8Gi}
+            limits: {cpu: "8", memory: 12Gi}
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 60
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+      volumes:
+        - name: cache
+          emptyDir: {sizeLimit: 12Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-gemma4-e2b
+  namespace: ai-model-serving
+spec:
+  selector: {app: llama-gemma4-e2b}
+  ports:
+    - {name: http, port: 8080, targetPort: 8080}

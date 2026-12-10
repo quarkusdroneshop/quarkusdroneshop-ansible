@@ -1,0 +1,125 @@
+# Qwen4-35B-A3B (FP8) を vLLM で素の Deployment として提供する。必要なときだけ起動する想定 (replicas: 0 が通常状態)。
+# 想定 GPU: H100 80GB 以上 (FP8 の重み 39.7GB は GPU に、N-gram テーブル 20.5GB はホストメモリに載る)。
+#           L40S 48GB では KV キャッシュの余裕が足りないため非推奨。
+# 参考: https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B (vLLM 0.36 以降 / イメージ vllm/vllm-openai:qwen4)
+# 適用: oc apply -f openshift/vllm-qwen4-35b-a3b.yaml  (namespace: ai-model-serving)
+#       sed -i 's/us-east-2b/<GPU ノードの AZ>/' で AZ を置換してから適用する
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-model-serving
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-storage-qwen4
+  namespace: ai-model-serving
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 120Gi          # FP8 チェックポイント 約 60GB + 余裕
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-qwen4-35b-a3b
+  namespace: ai-model-serving
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      nodeSelector:
+        topology.kubernetes.io/zone: us-east-2b   # EBS PVC は AZ 固定
+      restartPolicy: OnFailure
+      containers:
+        - name: downloader
+          image: docker.io/library/python:3.11-slim
+          command: ["sh", "-c"]
+          args:
+            - |
+              pip install -q huggingface_hub &&
+              python3 -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Qwen/Qwen4-35B-A3B-FP8', local_dir='/mnt/models/qwen4-35b-a3b')" &&
+              touch /mnt/models/.complete
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: HF_HUB_DISABLE_PROGRESS_BARS, value: "1"}
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "4", memory: 8Gi}
+          volumeMounts:
+            - {name: model-storage, mountPath: /mnt/models}
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim: {claimName: model-storage-qwen4}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen4-35b-a3b
+  namespace: ai-model-serving
+spec:
+  replicas: 0                # 通常は 0。aiagent-watcher.sh の LLM 補助が必要なときだけ 1 にして、終わったら 0 に戻す
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: vllm-qwen4-35b-a3b}
+  template:
+    metadata:
+      labels: {app: vllm-qwen4-35b-a3b}
+    spec:
+      nodeSelector:
+        topology.kubernetes.io/zone: us-east-2b
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      initContainers:
+        - name: wait-for-model
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          command: ["sh", "-c", "until [ -f /mnt/models/.complete ]; do sleep 15; done"]
+          volumeMounts:
+            - {name: model-storage, mountPath: /mnt/models}
+      containers:
+        - name: vllm
+          image: docker.io/vllm/vllm-openai:qwen4
+          args:
+            - /mnt/models/qwen4-35b-a3b
+            - --served-model-name=qwen4-35b-a3b
+            - --trust-remote-code
+            - --enable-prefix-caching
+            - --tensor-parallel-size=4   # g6e.12xlarge = L40S 48GB x4
+            - --max-model-len=65536            # 全 1M トークンは不要。解析用途なので抑えて KV キャッシュを節約
+            - --disable-flashinfer-autotune
+            - --enable-auto-tool-choice
+            - --tool-call-parser=qwen4
+            - --reasoning-parser=qwen4
+            - --port=8000
+          env:
+            - {name: HF_HOME, value: /tmp/hf_home}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {containerPort: 8000}
+          resources:
+            requests: {cpu: "16", memory: 96Gi, nvidia.com/gpu: "4"}     # N-gram テーブル 20.5GB をホストに載せる分を含む
+            limits: {cpu: "32", memory: 192Gi, nvidia.com/gpu: "4"}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 180
+            periodSeconds: 15
+            failureThreshold: 60
+          volumeMounts:
+            - {name: model-storage, mountPath: /mnt/models}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim: {claimName: model-storage-qwen4}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-qwen4-35b-a3b
+  namespace: ai-model-serving
+spec:
+  selector: {app: vllm-qwen4-35b-a3b}
+  ports:
+    - {name: http, port: 8000, targetPort: 8000}

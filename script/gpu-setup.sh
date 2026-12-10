@@ -14,7 +14,7 @@
 #   ./script/gpu-setup.sh status      - 状態確認
 #   ./script/gpu-setup.sh cleanup     - GPU MachineSet を 0 台にする (Operator は残す)
 #
-# 環境変数: GPU_INSTANCE_TYPES (空白区切り, 既定 g6e.2xlarge g6e.xlarge g6e.4xlarge = L40S 48GB) / GPU_REPLICAS (既定 1) / GPU_EXPECTED (既定 1)
+# 環境変数: GPU_INSTANCE_TYPES (空白区切り, 既定 g6e.2xlarge g6e.xlarge g6e.4xlarge = L40S 48GB) / GPU_WAIT_MINUTES (空き待ちの分数。既定 8。超えたら次の AZ) / GPU_REPLICAS (既定 1) / GPU_EXPECTED (既定 1)
 #   容量不足の場合は タイプ x AZ を順に試す
 # =============================================================================
 set -euo pipefail
@@ -98,16 +98,24 @@ t['spec']['providerSpec']['value']['instanceType']='$3'
 print(json.dumps(d))" | oc apply -f - >/dev/null
 }
 
-# Machine が容量不足 / Failed なら 1 (失敗)、それ以外は 0
+# 回復できない失敗 (Failed / vCPU クォータ超過 / 未対応) なら 0。容量不足 (InsufficientInstanceCapacity) は AWS が再試行するので含めない。
 _gpu_machine_failed() { # machineset-name
     oc get machine -n "$MAPI_NS" -l "machine.openshift.io/cluster-api-machineset=$1" -o json 2>/dev/null | python3 -c '
 import json,sys
 for m in json.load(sys.stdin)["items"]:
     st=m.get("status",{})
     msgs=[c.get("message","") for c in st.get("providerStatus",{}).get("conditions",[])]
-    if st.get("phase")=="Failed" or any("InsufficientInstanceCapacity" in x or "VcpuLimitExceeded" in x or "Unsupported" in x for x in msgs):
+    if st.get("phase")=="Failed" or any("VcpuLimitExceeded" in x or "Unsupported" in x for x in msgs):
         sys.exit(0)
 sys.exit(1)'
+}
+
+# インスタンスがまだ作られていない (providerID が無い) なら 0。容量待ちの判定に使う。
+_gpu_not_launched() { # machineset-name
+    oc get machine -n "$MAPI_NS" -l "machine.openshift.io/cluster-api-machineset=$1" -o json 2>/dev/null | python3 -c '
+import json,sys
+ms=json.load(sys.stdin)["items"]
+sys.exit(0 if ms and not any(m.get("spec",{}).get("providerID") for m in ms) else 1)'
 }
 
 # 容量不足に備え、インスタンスタイプ x AZ (既存 worker MachineSet の AZ) を順に試す。
@@ -125,7 +133,10 @@ node() {
             i=0
             while [ "$i" -lt 150 ]; do
                 gpus="$(_gpu_count)"; [ "$gpus" -ge "$expected" ] && break
-                if _gpu_machine_failed "$name"; then echo -e "${YELLOW}  容量不足/失敗: ${name} (${t})。次の候補を試します${RESET}"; break; fi
+                if _gpu_machine_failed "$name"; then echo -e "${YELLOW}  失敗: ${name} (${t})。次の候補を試します${RESET}"; break; fi
+                if _gpu_not_launched "$name" && [ "$i" -ge $(( ${GPU_WAIT_MINUTES:-8} * 6 )) ]; then
+                    echo -e "${YELLOW}  ${GPU_WAIT_MINUTES:-8} 分待っても空きがありません: ${name} (${t})。次の AZ を試します${RESET}"; break
+                fi
                 if [ $((i % 6)) -eq 0 ]; then oc get machine -n "$MAPI_NS" -l "machine.openshift.io/cluster-api-machineset=${name}" --no-headers 2>/dev/null | awk '{print "  machine: "$1" "$2}' || true; fi
                 sleep 10; i=$((i+1))
             done
