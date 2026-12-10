@@ -17,6 +17,7 @@
 #   ./script/developer-hub.sh cleanup         - To delete the application.
 #   ./script/developer-hub.sh customimage     - The creation of a customised RHDH image.
 #   ./script/developer-hub.sh resetcustombuild - Reset and rebuild the custom RHDH image from scratch.
+#   ./script/developer-hub.sh customimage-21   - Build a Developer Hub 2.1 based image as rhdh-hub-custom:2.1 (does not touch :latest).
 #   ./script/developer-hub.sh update-plugin    - Rebuild test-report/data-catalog/kafka-topic-request-scaffolder-actions/skupper-console plugins, update integrity hashes, restart RHDH.
 #
 # Prerequisites:
@@ -64,6 +65,7 @@ usage() {
     echo "  $0 system-token              a/b/c-cluster の SA トークンを取得して secrets を更新"
     echo "  $0 customimage               カスタム RHDH イメージの作成"
     echo "  $0 resetcustombuild          カスタム RHDH イメージのリセット・再ビルド"
+    echo "  $0 customimage-21            RHDH 2.1 ベースのカスタムイメージ(rhdh-hub-custom:2.1)を作成 (:latest は変更しない)"
     echo "  $0 update-plugin             test-report/data-catalog/kafka-topic-request-scaffolder-actions/skupper-console プラグインの再ビルド"
     echo "  $0 cleanup                   アプリケーションの削除"
 }
@@ -73,7 +75,7 @@ usage() {
 # =============================================================================
 
 case "${1:-}" in
-    setup|deploy|restore|keycloak|pipeline|regithubtoken|customimage|resetcustombuild|update-plugin|target-token|system-token|cleanup) ;;
+    setup|deploy|restore|keycloak|pipeline|regithubtoken|customimage|customimage-21|resetcustombuild|update-plugin|target-token|system-token|cleanup) ;;
     *)
         echo -e "${RED}無効なコマンドです: ${1:-（引数なし）}${RESET}"
         usage; exit 1
@@ -429,7 +431,7 @@ restore_data() {
     echo -e "${GREEN}Developer Hub データ復元が完了しました ($(basename "$dump"))${RESET}"
 }
 
-_setup_build() {
+_setup_pull_secret() {
     # registry.redhat.io の有効な認証情報を持つ設定ファイルを探す。
     # podmanは既定で ~/.config/containers/auth.json、dockerは ~/.docker/config.json を
     # 使い分けており、`podman login`していても~/.docker/config.jsonにはauthが空のまま
@@ -473,6 +475,10 @@ sys.exit(0 if auth.get('auth') else 1)
     # Podに認証情報をリンクする
     oc secrets link default redhat-pull-secret --for=pull
     oc secrets link builder redhat-pull-secret --for=pull
+}
+
+_setup_build() {
+    _setup_pull_secret
 
     # RHDHのイメージを取得する
     if ! oc get istag rhdh-hub-rhel9:1.10.1 >/dev/null 2>&1; then
@@ -594,6 +600,90 @@ customimage() {
     _cleanup_tarballs "$build_dir"
 
     echo -e "${GREEN}カスタムイメージのビルド完了${RESET}"
+}
+
+# RHDH 2.1 (Backstage 1.54.9 / RHEL 10) 用の別 BuildConfig。
+# 1.10 用の rhdh-hub-custom BuildConfig / rhdh-hub-custom:latest には触れない。
+_setup_build_21() {
+    _setup_pull_secret
+
+    if ! oc get istag rhdh-hub-rhel10:2.1 >/dev/null 2>&1; then
+        oc import-image rhdh-hub-rhel10:2.1 \
+            --from=registry.redhat.io/rhdh/rhdh-hub-rhel10:2.1 \
+            --confirm
+    else
+        echo "ImageStreamTag rhdh-hub-rhel10:2.1 already exists. Skipping import."
+    fi
+
+    if ! oc get buildconfig rhdh-hub-custom-21 >/dev/null 2>&1; then
+        echo -e "${BLUE}BuildConfig rhdh-hub-custom-21 を新規作成します...${RESET}"
+        oc new-build \
+            --name=rhdh-hub-custom-21 \
+            --binary \
+            --strategy=docker \
+            --to=rhdh-hub-custom:2.1
+
+        oc patch bc rhdh-hub-custom-21 \
+            -n "$RHDH_NAMESPACE" \
+            --type=merge \
+            -p '{
+                "spec": {
+                    "strategy": {
+                        "dockerStrategy": {
+                            "dockerfilePath": "dockerfile-rhdh-2.1",
+                            "from": {
+                                "kind": "ImageStreamTag",
+                                "name": "rhdh-hub-rhel10:2.1"
+                            }
+                        }
+                    },
+                    "resources": {
+                        "requests": {
+                            "cpu": "1",
+                            "memory": "2Gi",
+                            "ephemeral-storage": "10Gi"
+                        },
+                        "limits": {
+                            "cpu": "2",
+                            "memory": "6Gi",
+                            "ephemeral-storage": "30Gi"
+                        }
+                    }
+                }
+            }'
+    else
+        echo -e "${BLUE}BuildConfig rhdh-hub-custom-21 は既存のものを再利用します${RESET}"
+    fi
+}
+
+# RHDH 2.1 ベースのイメージを rhdh-hub-custom:2.1 としてビルドする。
+# 稼働中の Developer Hub (Deployment/Backstage CR/Subscription) は変更しない。
+customimage_21() {
+
+    oc project "$RHDH_NAMESPACE"
+
+    local build_dir
+    build_dir="$(cd "$REPO_ROOT/../developerhub-skeleton/developerhub" && pwd)"
+
+    # tarball / dist-dynamic は 2.1 用にローカルビルド済みであること
+    # (Node 24 + yarn 4.17: yarn install && yarn build、各プラグインで
+    #  yarn dlx @red-hat-developer-hub/cli plugin export)
+    _stage_tarballs "$build_dir"
+    _setup_build_21
+
+    # 完了済みPodの削除（ディスク確保）
+    oc delete pod -A --field-selector=status.phase=Succeeded --ignore-not-found
+
+    echo -e "${BLUE}ビルドディレクトリ: $build_dir${RESET}"
+    oc start-build rhdh-hub-custom-21 --from-dir="$build_dir" --follow
+    local rc=$?
+    _cleanup_tarballs "$build_dir"
+
+    if [ $rc -ne 0 ]; then
+        echo -e "${RED}RHDH 2.1 カスタムイメージのビルドに失敗しました${RESET}" >&2
+        return $rc
+    fi
+    echo -e "${GREEN}RHDH 2.1 カスタムイメージ(rhdh-hub-custom:2.1)のビルド完了${RESET}"
 }
 
 resetcustombuild() {
@@ -1588,6 +1678,7 @@ case "$1" in
     pipeline)         pipeline "$@"     ;;
     regithubtoken)    regithubtoken     ;;
     customimage)      customimage       ;;
+    customimage-21)   customimage_21    ;;
     resetcustombuild) resetcustombuild  ;;
     update-plugin)    update_plugin     ;;
     target-token)     target_token "$@" ;;

@@ -1,0 +1,389 @@
+# RHDH 2.1 用バリアント(signInPage 削除)。cutover 時に app-config-rhdh.yaml と差し替える。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config-rhdh
+  namespace: quarkusdroneshop-rhdh
+  annotations:
+    rhdh.redhat.com/backstage-name: developer-hub
+
+data:
+  app-config-rhdh.yaml: |
+    app:
+      title: Red Hat Datamesh Hub
+      baseUrl: ${BASE_URL}
+      branding:
+        fullLogoWidth: 200
+        fullLogo: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNDAgNDAiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAsMCkiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0yMCA2IDcgMTR2MTRsMTMgOCAxMy04VjE0eiIvPjxwYXRoIGQ9Ik0yMCA2djMwTTcgMTRsMjYgMTRNMzMgMTQgNyAyOCIvPjwvZz48ZyBmaWxsPSIjZWUwMDAwIj48Y2lyY2xlIGN4PSIyMCIgY3k9IjYiIHI9IjMiLz48Y2lyY2xlIGN4PSI3IiBjeT0iMTQiIHI9IjMiLz48Y2lyY2xlIGN4PSIzMyIgY3k9IjE0IiByPSIzIi8+PGNpcmNsZSBjeD0iNyIgY3k9IjI4IiByPSIzIi8+PGNpcmNsZSBjeD0iMzMiIGN5PSIyOCIgcj0iMyIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iMzYiIHI9IjMiLz48L2c+PC9nPjx0ZXh0IHg9IjQ4IiB5PSIxOSIgZm9udC1mYW1pbHk9IlJlZCBIYXQgRGlzcGxheSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIj5SZWQgSGF0PC90ZXh0Pjx0ZXh0IHg9IjQ4IiB5PSIzNiIgZm9udC1mYW1pbHk9IlJlZCBIYXQgRGlzcGxheSxBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjZmZmZmZmIj5EYXRhbWVzaCBIdWI8L3RleHQ+PC9zdmc+'
+        iconLogo: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCA0MCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTIwIDYgNyAxNHYxNGwxMyA4IDEzLThWMTR6Ii8+PHBhdGggZD0iTTIwIDZ2MzBNNyAxNGwyNiAxNE0zMyAxNCA3IDI4Ii8+PC9nPjxnIGZpbGw9IiNlZTAwMDAiPjxjaXJjbGUgY3g9IjIwIiBjeT0iNiIgcj0iMyIvPjxjaXJjbGUgY3g9IjciIGN5PSIxNCIgcj0iMyIvPjxjaXJjbGUgY3g9IjMzIiBjeT0iMTQiIHI9IjMiLz48Y2lyY2xlIGN4PSI3IiBjeT0iMjgiIHI9IjMiLz48Y2lyY2xlIGN4PSIzMyIgY3k9IjI4IiByPSIzIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIzNiIgcj0iMyIvPjwvZz48L3N2Zz4='
+
+    backend:
+      baseUrl: ${BASE_URL}
+
+      csp:
+        frame-src:
+          - "'self'"
+          - ${OM_HTTPS_URL}
+          - ${OM_PROXY_URL}
+
+      reading:
+        allow:
+          - host: github.com
+          - host: raw.githubusercontent.com
+          - host: ${DATAMESH_CONSOLE_HOST}
+
+      cors:
+        origin: ${BASE_URL}
+        credentials: true
+
+      auth:
+        externalAccess:
+          - type: legacy
+            options:
+              secret: "${BACKEND_SECRET}"
+              subject: legacy-default-config
+
+      database:
+        client: pg
+        connection:
+          host: backstage-psql-developer-hub
+          port: 5432
+          user: ${POSTGRES_USER}
+          password: ${POSTGRES_PASSWORD}
+          database: postgres
+
+    techdocs:
+      builder: local
+      generator:
+        runIn: local
+        mkdocs:
+          defaultPlugins: ['techdocs-core']
+      publisher:
+        type: local
+        
+    dynamicPlugins:
+      rootDirectory: /opt/app-root/src/dynamic-plugins-root
+
+      frontend:
+        defaultEnable:
+          techdocs: true
+          catalog: true
+          scaffolder: true
+          kubernetes: true
+          argocd: true
+        backstage-community.plugin-topology:
+          menuItems:
+            - name: dataproduct
+              title: DataProduct
+              icon: kind:resource
+              priority: 65
+              to: '${BASE_URL}/catalog?filters%5Bkind%5D=resource&filters%5Btype%5D=data-product&filters%5Buser%5D=all'
+            - name: openmetadata
+              title: データカタログ
+              icon: catalog
+              to: '${OPENMETADATA_URL}/my-data'
+            - name: data-products
+              title: データプロダクト
+              icon: dashboard
+              to: '${OPENMETADATA_URL}/dataProduct'
+            - name: systems
+              title: システム
+              icon: kind:system
+              to: '${BASE_URL}/catalog?filters%5Bkind%5D=system&limit=20'
+            - name: test-reports
+              title: テスト
+              icon: kind:component
+              to: '${BASE_URL}/catalog?filters%5Bkind%5D=component&limit=20'
+          mountPoints:
+            - mountPoint: entity.page.topology/cards
+              importName: TopologyPage
+              config:
+                layout:
+                  gridColumn: "1 / -1"
+                  height: calc(100vh - 200px)
+          entityTabs:
+            - path: /topology
+              title: Topology
+              mountPoint: entity.page.topology
+        backstage-community.plugin-tekton:
+          entityTabs:
+            - path: /ci
+              title: CI
+              mountPoint: entity.page.ci
+        internal.plugin-test-report:
+          mountPoints:
+            - mountPoint: entity.page.test-report/cards
+              importName: TestReportContent
+              config:
+                layout:
+                  gridColumn: "1 / -1"
+                if:
+                  allOf:
+                    - isKind: component
+          entityTabs:
+            - path: /test-report
+              title: Test Report
+              mountPoint: entity.page.test-report
+              if:
+                allOf:
+                  - isKind: component
+        # internal.plugin-kafka-topic-request (旧プラグイン) は
+        # kafka-topic-request-scaffolder-actions (バックエンドのみ、フロントエンド
+        # モジュールなし) に置き換わり、ソースからも削除済み。
+        # この設定ブロックが残っていると、存在しないフロントエンドモジュールを
+        # RHDHがマウントしようとして "Attempt to get module 'PluginRoot' ..." の
+        # コンソールエラーになるため削除。
+        #
+        # internal.plugin-skupper-console は tgz が未生成 (Dockerfile / plugin-server.yaml
+        # のパッケージング未対応) のため、有効化するまでコメントアウトしておく。
+        # 有効化する際は、対応するtgzをビルド・integrityを更新のうえ、以下を復活させる。
+        # internal.plugin-skupper-console:
+        #   mountPoints:
+        #     - mountPoint: entity.page.skupper-console/cards
+        #       importName: SkupperConsoleContent
+        #       config:
+        #         layout:
+        #           gridColumn: "1 / -1"
+        #         if:
+        #           allOf:
+        #             - isKind: component
+        #   entityTabs:
+        #     - path: /skupper-console
+        #       title: Skupper Console
+        #       mountPoint: entity.page.skupper-console
+        #       if:
+        #         allOf:
+        #           - isKind: component
+      backend:
+        defaultEnable: true
+        disabledPlugins:
+          - lightspeed
+          - adoption-insights
+          - licensed-users-info
+          - extensions
+
+    auth:
+      environment: production
+      dangerouslyAllowSignInWithoutUserInCatalog: true
+
+      providers:
+        oidc:
+          production:
+            metadataUrl: ${AUTH_OIDC_METADATA_URL}
+            clientId: ${AUTH_OIDC_CLIENT_ID}
+            clientSecret: ${AUTH_OIDC_CLIENT_SECRET}
+            prompt: auto
+
+            signIn:
+              resolvers:
+                - resolver: emailMatchingUserEntityProfileEmail
+                - resolver: emailLocalPartMatchingUserEntityName
+
+      session:
+        secret: ${BACKEND_SECRET}
+
+    # RHDH 2.1: signInPage は非推奨。auth.providers(oidc)の設定から自動でサインインページが決まる
+    # (1.10 では signInPage: oidc が必要なため app-config-rhdh.yaml 側は変更しない)
+    catalog:
+      # 取り込み元(Datamesh Console のカタログ等)から消えたエンティティは、残さず自動で削除する
+      # (既定の keep だと、承認で削除したトピックが Developer Hub に残り続ける)
+      orphanStrategy: delete
+      rules:
+        - allow:
+            - Component
+            - System
+            - API
+            - Resource
+            - Location
+            - Template
+            - User
+            - Group
+
+      locations:
+        - type: file
+          target: /opt/app-root/catalog/catalog-info.yaml
+
+        # データプロダクトの Kafka 出力トピック (AsyncAPI)。Datamesh Console が API として配信
+        - type: url
+          target: ${DATAMESH_CONSOLE_URL}/catalog/dataproducts.yaml
+
+        - type: url
+          target: https://github.com/quarkusdroneshop/developerhub-skeleton/blob/main/template.yaml
+
+        - type: url
+          target: https://github.com/quarkusdroneshop/developerhub-skeleton/blob/main/kafka-topic-request-template.yaml
+
+      ui:
+        create:
+          enabled: true
+      
+      providers:
+        github:
+          quarkusdroneshop:
+            organization: quarkusdroneshop
+            catalogPath: /catalog-info.yaml
+            filters:
+              branch: main
+              repository: >-
+                ^(quarkusdroneshop-web|quarkusdroneshop-counter|quarkusdroneshop-homeoffice|quarkusdroneshop-homeoffice-ui|quarkusdroneshop-inventory|quarkusdroneshop-qdca10|quarkusdroneshop-qdca10pro|quarkusdroneshop-reward)$
+            schedule:
+              frequency: { minutes: 30 }
+              timeout: { minutes: 3 }
+
+    featureFlags:
+      scaffolder: true
+
+    enabled:
+      kubernetes: true
+      argocd: true
+      tekton: true
+
+    integrations:
+      github:
+        - host: github.com
+          token: ${GITHUB_TOKEN}
+        
+    kubernetes:
+      clusterLocatorMethods:
+        - type: config
+          clusters:
+            - authProvider: serviceAccount
+              name: "${K8S_CLUSTER_NAME}"
+              serviceAccountToken: "${K8S_CLUSTER_TOKEN}"
+              url: "${K8S_CLUSTER_URL}"
+              skipTLSVerify: true
+            - authProvider: serviceAccount
+              name: "a-cluster"
+              serviceAccountToken: "${K8S_CLUSTER_TOKEN_A}"
+              url: "${K8S_CLUSTER_URL_A}"
+              skipTLSVerify: true
+            - authProvider: serviceAccount
+              name: "b-cluster"
+              serviceAccountToken: "${K8S_CLUSTER_TOKEN_B}"
+              url: "${K8S_CLUSTER_URL_B}"
+              skipTLSVerify: true
+            - authProvider: serviceAccount
+              name: "c-cluster"
+              serviceAccountToken: "${K8S_CLUSTER_TOKEN_C}"
+              url: "${K8S_CLUSTER_URL_C}"
+              skipTLSVerify: true
+
+      customResources:
+        - group: "tekton.dev"
+          apiVersion: "v1beta1"
+          plural: "pipelineruns"
+        - group: "tekton.dev"
+          apiVersion: "v1beta1"
+          plural: "taskruns"
+        - group: "tekton.dev"
+          apiVersion: "v1beta1"
+          plural: "pipelines"
+        - group: "tekton.dev"
+          apiVersion: "v1beta1"
+          plural: "tasks"
+        - group: "route.openshift.io"
+          apiVersion: "v1"
+          plural: "routes"
+        - group: "apps.openshift.io"
+          apiVersion: "v1"
+          plural: "deploymentconfigs"
+
+      serviceLocatorMethod:
+        type: singleTenant
+
+    tekton:
+      defaultNamespace: "quarkusdroneshop-cicd"
+
+    aiAgent:
+      baseUrl: ${AI_AGENT_BASE_URL}
+
+    # Test Report / Skupper Console プラグインが参照する各クラスタのアプリドメイン
+    # (デプロイ時に clusters.env から CLUSTER_DOMAIN_A/B/C として注入される)
+    clusterDomains:
+      a-cluster: ${CLUSTER_DOMAIN_A}
+      b-cluster: ${CLUSTER_DOMAIN_B}
+      c-cluster: ${CLUSTER_DOMAIN_C}
+
+    argocd:
+      appLocatorMethods:
+        - type: config
+          instances:
+            - name: main
+              url: "${ARGOCD_INSTANCE_URL}"
+              username: "${ARGOCD_USERNAME}"
+              password: "${ARGOCD_PASSWORD}"
+
+    proxy:
+      '/argocd/api':
+        target: "${ARGOCD_INSTANCE_URL}/api/v1/"
+        changeOrigin: true
+        secure: false
+        headers:
+          Cookie:
+            $env: "${ARGOCD_AUTH_TOKEN}"
+
+      '/kubernetes-api':
+        target: "${K8S_CLUSTER_URL}"
+        changeOrigin: true
+        secure: false
+        headers:
+          Authorization: 'Bearer ${K8S_CLUSTER_TOKEN}'
+
+      '/target-cluster':
+        target: "${TARGET_K8S_CLUSTER_URL}"
+        changeOrigin: true
+        secure: false
+        headers:
+          Authorization: 'Bearer ${TARGET_K8S_CLUSTER_TOKEN}'
+
+      # A/B/C 各サイト向けの書き込み可能プロキシ (Namespace/PVC/Tekton作成用)。
+      # '/target-cluster' はローカルクラスタ固定のため、system_name に応じて
+      # サイトごとのクラスタへ実際にデプロイする場合はこちらを使う
+      # (developerhub-skeleton/template.yaml 参照)。K8S_CLUSTER_TOKEN_A/B/C
+      # (rhdh-k8s-plugin、閲覧専用)とは別に、Namespace/PVC/Pipeline作成権限を
+      # 持つ rhdh-proxy ServiceAccount のトークンを各サイトの quarkusdroneshop-cicd
+      # namespace に用意している。
+      '/target-cluster-a':
+        target: "${TARGET_K8S_CLUSTER_URL_A}"
+        changeOrigin: true
+        secure: false
+        headers:
+          Authorization: 'Bearer ${TARGET_K8S_CLUSTER_TOKEN_A}'
+
+      '/target-cluster-b':
+        target: "${TARGET_K8S_CLUSTER_URL_B}"
+        changeOrigin: true
+        secure: false
+        headers:
+          Authorization: 'Bearer ${TARGET_K8S_CLUSTER_TOKEN_B}'
+
+      '/target-cluster-c':
+        target: "${TARGET_K8S_CLUSTER_URL_C}"
+        changeOrigin: true
+        secure: false
+        headers:
+          Authorization: 'Bearer ${TARGET_K8S_CLUSTER_TOKEN_C}'
+
+    permission:
+      rbac:
+        admin:
+          users:
+            - name: user:default:nmushino
+
+        pluginsWithPermission:
+          - catalog
+          - scaffolder
+          - permission
+          - auth
+          - techdocs
+          - kubernetes
+          - catalog-import
+          - search
+          - cost-insights
+          - api-docs
+          - lighthouse
+          - catalog-graph
+          - tekton
+
+    licensedUsersInfo:
+      enabled: false
