@@ -34,8 +34,35 @@ DH クラスターの orchestrator API を、Red Hat Connectivity Link (Kuadrant
 - 認証の除外 (`when` で `OPTIONS`、`/health` を除く) は使えない。RHCL 1.4.3 の Wasm shim が
   `Failed to evaluate message builder: CelError::Resolve { NoSuchOverload }` で接続を切る
   (RateLimitPolicy を外しても再現)。
-- RateLimitPolicy (chat を 1 分 20 回/ユーザー) は未適用。
+- RateLimitPolicy (chat を 1 分 20 回/ユーザー) は未適用。原因と経緯は、次の「不具合の記録」を参照。
 - Gateway の `/health` は 401 になる。ヘルスチェックは Service を直接見ること。
+
+## 不具合の記録: RateLimitPolicy (RHCL 1.4.3)
+
+- 記録日: 2026-12-10
+- 対象: Red Hat Connectivity Link (`rhcl-operator`) v1.4.3 / Istio 1.28.10 (OCP の Gateway API)
+- 状態: **未解決**。ユーザー単位のレート制限は、まだ使えない。
+
+**症状**
+- ユーザー単位 (`auth.identity.sub`) の RateLimitPolicy を付けると、Wasm shim が次のエラーを出し、接続が切れる。
+  - `EvaluationError` (認証されていないリクエストで `auth.identity.sub` を評価できない)
+  - `Failed to evaluate message builder: CelError::Resolve { NoSuchOverload }`
+- 認証の除外 (`when` で `OPTIONS`、`/health`) でも、同じ `NoSuchOverload` が出る。RateLimitPolicy を外しても再現する。
+
+**試して、だめだったこと**
+1. `has()` で守ったカウンター: 同じエラー。
+2. HTTPRoute を 2 つに分ける: Kuadrant は、Gateway API の優先順位に関係なく、一致するすべてのルートにポリシーを適用する。
+3. ルール単位の `sectionName` 指定: 効かない。
+4. Gateway API の CORS フィルター: 入っている CRD (v1.4.1 standard channel) に無い。
+
+**いまの運用**
+- AuthPolicy `orchestrator-auth` だけを適用する (全経路で Keycloak の JWT が必須。除外なし)。
+- Console のブラウザは、従来の Route を使い続ける (プリフライトは認証ヘッダーが付かず、401 になるため)。
+- レート制限は Gateway では行わない。必要になるまで、orchestrator 側の対策で代替する。
+
+**再開の条件 (どちらかが入ったら、もう一度試す)**
+- RHCL の 1.4.x の更新、または 1.5 以降。リリースノートで、Wasm shim の CEL の評価 (`NoSuchOverload`) の修正を確認する。
+- 試すときは、先に `has(auth.identity)` で守ったカウンターを、除外なしの AuthPolicy と組み合わせて検証する。
 
 ## 運用
 

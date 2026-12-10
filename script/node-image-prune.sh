@@ -20,6 +20,8 @@ set -euo pipefail
 #
 #   NODE=<ノード名>   対象ノード (既定: 先頭のノード)
 #   THRESHOLD=80      使用率 (%) がこれ未満なら何もしない (APPLY=1 のとき。既定 0 = 常に実行)
+#   TOLERATE=1        ノードが disk-pressure の taint を持ち、`oc debug` の Pod が動かないときに使う。
+#                     taint を許容する一時 Pod (一時 Namespace) を作って実行し、終わったら削除する
 #
 # Prerequisites:
 #   - oc がログイン済みで、`oc debug node` (特権 Pod) を実行できること
@@ -34,12 +36,45 @@ THRESHOLD="${THRESHOLD:-0}"
 APPLY="${APPLY:-0}"
 REG_PREFIX="image-registry.openshift-image-registry.svc"
 
+TOLERATE="${TOLERATE:-0}"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+TMP_NS=""
+cleanup() { rm -rf "$WORK"; [ -z "$TMP_NS" ] || oc delete ns "$TMP_NS" --wait=false >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+# ノード上でコマンドを実行する。TOLERATE=1 のときは、taint を許容する一時 Pod を使う
+nrun() {
+  if [ "$TOLERATE" != 1 ]; then
+    oc debug "node/${NODE}" --quiet -- chroot /host bash -c "$1"; return
+  fi
+  if [ -z "$TMP_NS" ]; then
+    TMP_NS="prune-$(date +%s)"
+    oc create ns "$TMP_NS" >/dev/null
+    oc label ns "$TMP_NS" pod-security.kubernetes.io/enforce=privileged security.openshift.io/scc.podSecurityLabelSync=false --overwrite >/dev/null
+    cat <<EOF | oc -n "$TMP_NS" create -f - >/dev/null
+apiVersion: v1
+kind: Pod
+metadata: {name: prune}
+spec:
+  nodeName: ${NODE}
+  hostPID: true
+  restartPolicy: Never
+  tolerations: [{operator: Exists}]
+  containers:
+    - name: c
+      image: registry.access.redhat.com/ubi9/ubi-minimal
+      command: [sleep, "900"]
+      securityContext: {privileged: true, runAsUser: 0}
+      volumeMounts: [{name: host, mountPath: /host}]
+  volumes: [{name: host, hostPath: {path: /}}]
+EOF
+    oc -n "$TMP_NS" wait --for=condition=Ready pod/prune --timeout=240s >/dev/null
+  fi
+  oc -n "$TMP_NS" exec prune -- chroot /host bash -c "$1"
+}
 
 echo "ノード: ${NODE}"
-oc debug "node/${NODE}" --quiet -- chroot /host bash -c \
-  'df -h /var | tail -1; echo "@@@"; crictl images -o json; echo "@@@"; crictl ps -a -o json' > "$WORK/out" 2>/dev/null
+nrun 'df -h /var | tail -1; echo "@@@"; crictl images -o json; echo "@@@"; crictl ps -a -o json' > "$WORK/out" 2>/dev/null
 
 head -1 "$WORK/out" | awk '{print "ディスク: /var " $5 " 使用 (空き " $4 ")"}'
 USED_PCT="$(head -1 "$WORK/out" | awk '{gsub("%","",$5); print $5}')"
@@ -72,6 +107,5 @@ fi
 [ "$COUNT" -gt 0 ] || { echo "削除するイメージはありません"; exit 0; }
 
 IDS="$(tr '\n' ' ' < "$WORK/ids")"
-oc debug "node/${NODE}" --quiet -- chroot /host bash -c \
-  "for i in ${IDS}; do crictl rmi \$i 2>&1 | tail -1; done | cut -c1-120; echo; df -h /var | tail -1" 2>/dev/null \
+nrun "for i in ${IDS}; do crictl rmi \$i 2>&1 | tail -1; done | cut -c1-120; echo; df -h /var | tail -1" 2>/dev/null \
   | tail -n +1
