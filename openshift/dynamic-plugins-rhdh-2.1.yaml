@@ -15,6 +15,10 @@ data:
 
     plugins:
 
+      # RHDH 2.1: OIDC プロバイダーは既定で無効のプラグインに分離された(無いと 'Unknown auth provider oidc')
+      - package: 'oci://registry.access.redhat.com/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:051dc7220765e004a3b7cf16f3683c46ba2ec0c989ddb47105c7d91015e154c4'
+        enabled: true
+
       - package: './dynamic-plugins/dist/backstage-plugin-catalog-backend-module-github-dynamic'
         enabled: true
 
@@ -82,7 +86,7 @@ data:
       # Test Report プラグイン（内部HTTPサーバーからtgz配信）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-test-report-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-K3V8JD1K7m8WpZCE0IJ+EWptTU/iH48EFEIfz9oBzK9SKAYW4oam9NMmJA8MZMwrrj7pEHKqiq0WxGxTnFHmYQ=='
+        integrity: 'sha512-ZRSZIxeV8h/1clipNHGi4QyWEtJLzYQwy9nC99OomQ4jiDlXkG0KIrLjoxzYg714n+iVQdTh9R0eJR+gj++aJA=='
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -104,7 +108,7 @@ data:
       # データカタログ プラグイン（OpenMetadata Explore へのリンク）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-data-catalog-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-ObE7F4Y17hBdOWTk8+paRtF8/aDJueJSWt0bw5UHa/k+0C6iar4iHBL7SBV979ZxZyGaG5E1/judgsVfl3veBQ=='
+        integrity: 'sha512-R9Z7GFFfhQclex12rkjOKAHGSs4xm2uNnOWwyHkH/4GecKOHNIbuuGQLZDq/jK1HP+Pm7dQl6CZGYeiN013IBg=='
         pluginConfig:
           dynamicPlugins:
             frontend:
@@ -131,7 +135,7 @@ data:
       # (存在しないtgzを参照したままRHDHを起動させない)。
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-kafka-topic-request-scaffolder-actions-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-gIyxFf073Z92mPI4fIQ5xFJkI1V6eoLzx5mMr3Q7sIzdJ2PmXTYeVQwrFrD1eI7XqRXI1w5IQGWefNw6sl3WgA=='
+        integrity: 'sha512-GqriI5bWMOycuRVSqAAjXBA9mT6E97bjo3ubYz3ivKtqyWDtGls6XGZoQB4wF4DN6UcYybE0Iaiv4ttR8dkjOw=='
 
       # Skupper ネットワークコンソール プラグイン（Skupper Network Observer を iframe 埋め込み）
       # NOTE: integrity は script/developer-hub.sh update-plugin で実ビルド後に自動更新される。

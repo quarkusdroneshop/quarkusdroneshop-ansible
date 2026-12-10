@@ -45,3 +45,15 @@ Backstage CR の `spec.application.image` を
    不可なら CR を unmanaged/旧 CSV 手当てが必要)。
 4. DB: 15 の PVC を温存して別名で 18 を作る方式なら、旧 StatefulSet を戻すだけ。
    作り直した場合は 0 のダンプを 15 に復元。
+
+## 追記: 実切り替えで判明した必須事項
+- **OIDC プロバイダーの有効化が必須**: 2.1 では OIDC は同梱されず、dynamic-plugins の `plugins:` 先頭に
+  `oci://registry.access.redhat.com/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:051dc722…`
+  (`enabled: true`)が無いとログインが `Unknown auth provider 'oidc'` で失敗する。
+- **NetworkPolicy `allow-backstage-to-plugin-proxy` が必要**: Operator 2.1 は Developer Hub Pod に
+  NetworkPolicy を付けるため、plugin-proxy-server:8080 への外向きを許可しないと .tgz を取得できない。
+- **独自プラグイン .tgz は 2.1 形式で再パック**: `openshift/plugin-server.yaml` の pack-plugins を
+  `rhdh-hub-custom:2.1` から `dist package.json`(フロントは `dist/mf-manifest.json` 必須。`dist-scalprum` ではない)で作る。
+- **integrity の更新が必須**: .tgz を作り直すと sha512 が変わる。ConfigMap の `integrity:` を
+  プロキシが配る実ファイルから再計算(`openssl dgst -sha512 -binary | base64`)して更新しないと
+  install-dynamic-plugins が `integrity check failed` で Init:Error になる。

@@ -17,7 +17,7 @@ spec:
     spec:
       initContainers:
         - name: pack-plugins
-          image: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-rhdh/rhdh-hub-custom:latest
+          image: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-rhdh/rhdh-hub-custom:2.1
           command:
             - sh
             - -c
@@ -26,12 +26,12 @@ spec:
               cd /opt/app-root/src/dynamic-plugins/dist/internal-plugin-test-report
               tar czf /tarball/internal-plugin-test-report-dynamic-0.1.0.tgz \
                 --sort=name --mtime='UTC 2024-01-01' \
-                --transform s,^,package/, dist-scalprum package.json
+                --transform s,^,package/, dist package.json
               echo "test-report OK"
               cd /opt/app-root/src/dynamic-plugins/dist/internal-plugin-data-catalog
               tar czf /tarball/internal-plugin-data-catalog-dynamic-0.1.0.tgz \
                 --sort=name --mtime='UTC 2024-01-01' \
-                --transform s,^,package/, dist-scalprum package.json
+                --transform s,^,package/, dist package.json
               echo "data-catalog OK"
               cd /opt/app-root/src/dynamic-plugins/dist/internal-plugin-kafka-topic-request-scaffolder-actions
               tar czf /tarball/internal-plugin-kafka-topic-request-scaffolder-actions-dynamic-0.1.0.tgz \
