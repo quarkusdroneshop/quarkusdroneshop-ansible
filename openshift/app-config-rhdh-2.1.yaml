@@ -10,6 +10,22 @@ metadata:
 data:
   app-config-rhdh.yaml: |
     app:
+      extensions:
+        # 独自タブ/APIs を「Development」グループにまとめず、通常のタブとして出す
+        - entity-content:api-docs/apis:
+            config:
+              group: false
+        - entity-content:data-catalog:
+            config:
+              group: false
+        - entity-content:kubernetes/kubernetes:
+            config:
+              group: false
+        - entity-content:tekton/tektonEntityContent: true
+        - entity-content:catalog/rhdh-component-dependencies: true
+        - entity-content:test-report:
+            config:
+              group: false
       title: Red Hat Datamesh Hub
       baseUrl: ${BASE_URL}
       branding:
@@ -296,6 +312,11 @@ data:
 
     aiAgent:
       baseUrl: ${AI_AGENT_BASE_URL}
+      # Orchestrator は AUTH_ENFORCE=true。Keycloak のサービスアカウント (client credentials) で呼ぶ
+      oidc:
+        tokenUrl: ${AI_AGENT_OIDC_TOKEN_URL}
+        clientId: ${AI_AGENT_OIDC_CLIENT_ID}
+        clientSecret: ${AI_AGENT_OIDC_CLIENT_SECRET}
 
     # Test Report / Skupper Console プラグインが参照する各クラスタのアプリドメイン
     # (デプロイ時に clusters.env から CLUSTER_DOMAIN_A/B/C として注入される)
