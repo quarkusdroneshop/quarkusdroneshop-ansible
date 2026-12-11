@@ -321,6 +321,28 @@ provision_keycloak() {
         fi
     done
 
+    # Developer Hub のスキャフォルダ (トピック作成依頼) が Orchestrator を呼ぶための confidential クライアント
+    # (client credentials のみ)。サービスアカウントに admin を付け、/api/v1/approve (承認) も呼べるようにする。
+    auth_header="Authorization: Bearer $(_kc_token)"
+    if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=rhdh-scaffolder" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
+        curl -sk -X POST "${base_url}/${keycloak_realm}/clients" -H "$auth_header" -H "Content-Type: application/json" -d '{
+      "clientId": "rhdh-scaffolder", "publicClient": false, "enabled": true, "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false, "directAccessGrantsEnabled": false, "clientAuthenticatorType": "client-secret"
+    }' >/dev/null
+        echo -e "${GREEN}  → クライアント rhdh-scaffolder を作成しました${RESET}"
+    else
+        echo -e "${YELLOW}  → クライアント rhdh-scaffolder: 作成済み${RESET}"
+    fi
+    local rcid sa_uid
+    rcid="$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=rhdh-scaffolder" | python3 -c 'import sys,json; c=json.load(sys.stdin); print(c[0]["id"] if c else "")' 2>/dev/null || true)"
+    sa_uid="$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients/${rcid}/service-account-user" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
+    if [ -n "$sa_uid" ] && ! curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/users/${sa_uid}/role-mappings/realm" | grep -q '"name":"admin"'; then
+        curl -sk -X POST "${base_url}/${keycloak_realm}/users/${sa_uid}/role-mappings/realm" -H "$auth_header" -H "Content-Type: application/json" -d "[${role_json}]" >/dev/null
+        echo -e "${GREEN}  → rhdh-scaffolder のサービスアカウントにロール admin を付与しました${RESET}"
+    fi
+    # シークレットは Keycloak 管理画面 (Clients > rhdh-scaffolder > Credentials) で確認し、
+    # secrets-rhdh.yaml の AI_AGENT_OIDC_CLIENT_SECRET に設定する (画面には出さない)。
+
     # business-api の OIDC 設定は internal Route hostname (sso.apps...) 経由の
     # 外部到達性が pod ネットワークから無い場合があるため、discovery で返る
     # jwks_uri 等の外部URLに頼らず、内部 Service (https://keycloak.<ns>.svc.cluster.local:8443)

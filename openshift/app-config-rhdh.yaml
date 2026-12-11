@@ -295,6 +295,11 @@ data:
 
     aiAgent:
       baseUrl: ${AI_AGENT_BASE_URL}
+      # Orchestrator は AUTH_ENFORCE=true。Keycloak のサービスアカウント (client credentials) で呼ぶ
+      oidc:
+        tokenUrl: ${AI_AGENT_OIDC_TOKEN_URL}
+        clientId: ${AI_AGENT_OIDC_CLIENT_ID}
+        clientSecret: ${AI_AGENT_OIDC_CLIENT_SECRET}
 
     # Test Report / Skupper Console プラグインが参照する各クラスタのアプリドメイン
     # (デプロイ時に clusters.env から CLUSTER_DOMAIN_A/B/C として注入される)
