@@ -1412,7 +1412,12 @@ dataproducts_sync_cross_site_env() {
         fi
 
         # Customer 360 (bsite 発行) のスキーマは bsite の Registry にある (homeoffice の customer360 クエリ用)
+        # 未指定のまま同期をスキップすると、customer-360 が自サイトの Registry で読まれ
+        # デシリアライズに失敗 → liveness DOWN → 再起動ループになるため、ASITE と同様に対話入力する。
         local bsite_registry_url_ho="${BSITE_APICURIO_REGISTRY_URL:-}"
+        if [ -z "$bsite_registry_url_ho" ]; then
+            _ask_preset bsite_registry_url_ho "$(echo -e "${YELLOW}bsite の Apicurio Registry URL を入力してください (例: http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.<domain>、未変更ならEnterでスキップ): ${RESET}")" ""
+        fi
         local set_args=()
         [ -n "$bsite_registry_url_ho" ] && set_args+=("BSITE_APICURIO_REGISTRY_URL=${bsite_registry_url_ho}")
         [ -n "$asite_registry_url" ] && set_args+=("ASITE_APICURIO_REGISTRY_URL=${asite_registry_url}")
