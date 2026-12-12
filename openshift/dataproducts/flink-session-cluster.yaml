@@ -20,6 +20,9 @@ spec:
     # 全データプロダクト合計のタスク数が 8 スロットを超過するようになった
     # ("Could not acquire the minimum required resources")。16 に増やす。
     taskmanager.numberOfTaskSlots: "16"
+    # standalone モードでは spec.taskManager.resource だけでは Flink の JVM
+    # メモリ配分に反映されず ConfigMap が "1 gb" のままになるため明示する。
+    taskmanager.memory.process.size: "4096m"
     # スキーマ登録は Apicurio (schema/*.avsc)、認証は Keycloak (OIDC) を経由する。
     # 具体的な REST URL / realm / client-id は環境ごとに Secret で注入する
     # (values は `oc create secret generic dataproducts-flink-auth` で都度決定)。
@@ -59,8 +62,10 @@ spec:
       cpu: 1
   taskManager:
     resource:
-      memory: "1024m"
-      cpu: 1
+      # 1 台に 13 本前後のジョブ (Iceberg 書き込み含む) を載せると 1GB では
+      # OOMKilled を繰り返し、全ジョブが FAILED になる (B サイトで発生)。
+      memory: "4096m"
+      cpu: 2
   podTemplate:
     spec:
       # ベースの apache/flink イメージには Kafka connector / Avro-Confluent format

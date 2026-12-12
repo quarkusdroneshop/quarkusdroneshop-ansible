@@ -1248,14 +1248,25 @@ dataproducts_submit_flink_jobs() {
     # site 再配置決定により asite/bsite の両方で独立稼働している
     # (order-events と異なり単一の一次発行元ではない)。csite (dataproduct-inventory-analytics)
     # のような他サイトのプロダクトが参照する際は、代表として asite 産をミラー経由で参照する。
-    local inventory_events_topic
+    # asite/bsite は自サイトの dataproduct-inventory-events を読む。bsite の
+    # component-stock ジョブ (dataproduct-inventory-event) は自サイトの Registry で
+    # シリアライズしているため、Registry も自サイトのものを使う。
+    # (以前は bsite も shop-asite.dataproduct-inventory-events を読もうとしたが、
+    #  A サイトに在庫イベントを出すジョブは無く、そのトピックは存在しないため
+    #  inventory-analytics が UnknownTopicOrPartitionException で失敗した)
+    local inventory_events_topic inventory_events_registry_url
     case "${DATAPRODUCTS_SITE:-csite}" in
-        asite) inventory_events_topic="dataproduct-inventory-events" ;;
-        *)     inventory_events_topic="shop-asite.dataproduct-inventory-events" ;;
+        asite|bsite)
+            inventory_events_topic="dataproduct-inventory-events"
+            inventory_events_registry_url="$(oc get secret dataproducts-flink-auth -n "$NAMESPACE" -o jsonpath='{.data.APICURIO_REGISTRY_URL}' | base64 -d)"
+            ;;
+        *)
+            inventory_events_topic="shop-asite.dataproduct-inventory-events"
+            # order_events_registry_url と同様、asite の Registry URL は Sandbox ごとに
+            # 変わるためハードコードしない (同じ値を使い回す)。
+            inventory_events_registry_url="$order_events_registry_url"
+            ;;
     esac
-    # order_events_registry_url と同様、asite の Registry URL は Sandbox ごとに
-    # 変わるためハードコードしない (同じ値を使い回す)。
-    local inventory_events_registry_url="$order_events_registry_url"
 
     echo -e "${BLUE}Flink Session Cluster (${flink_deployment}) の Rest Service を待機中...${RESET}"
     until oc get flinkdeployment "${flink_deployment}" -n "$NAMESPACE" \
