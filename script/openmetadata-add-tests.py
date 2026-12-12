@@ -71,8 +71,11 @@ for tbl, job in (("customer_events_history", "customer-360"),
         f"bsite-{tbl.replace('_', '-')}-has-data", f"{BSITE}.{tbl}", 1,
         f"{tbl} が 1 行以上あること ({job} の Flink ジョブが Iceberg へ書けている)"))
 TESTS += [
+    # 実 DB の lineitems は id(uuid)/order_id/item/... で、itemid 列は無い。
+    # OpenMetadata のメタデータが古いと id が見つからず 400 になるため、
+    # A の Postgres メタデータを再取り込みしてから作成する。
     col("lineitems-id-unique", f"{ASITE_PG}.lineitems", "id", "columnValuesToBeUnique", [],
-        "lineitems.id が一意であること (旧 itemid テストの置き換え)"),
+        "lineitems.id が一意であること"),
 ]
 
 
