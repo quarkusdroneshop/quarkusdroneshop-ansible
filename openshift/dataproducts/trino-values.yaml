@@ -24,6 +24,9 @@ server:
     http-server.authentication.oauth2.issuer=${ENV:KEYCLOAK_ISSUER_URL}
     http-server.authentication.oauth2.client-id=${ENV:TRINO_OIDC_CLIENT_ID}
     http-server.authentication.oauth2.client-secret=${ENV:TRINO_OIDC_CLIENT_SECRET}
+    # OpenShift の Route が付ける X-Forwarded-* を受け付ける。無いと Web UI が
+    # HTTP 406 (Server configuration does not allow processing of the X-Forwarded-Host header) になる。
+    http-server.process-forwarded=true
 
 # additionalConfigProperties はチャートのトップレベルキー
 # (server: 配下ではない。誤ってネストすると config.properties に反映されない)。
