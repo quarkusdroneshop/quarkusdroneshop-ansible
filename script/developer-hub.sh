@@ -18,7 +18,8 @@
 #   ./script/developer-hub.sh customimage     - The creation of a customised RHDH image.
 #   ./script/developer-hub.sh resetcustombuild - Reset and rebuild the custom RHDH image from scratch.
 #   ./script/developer-hub.sh customimage-21   - Build a Developer Hub 2.1 based image as rhdh-hub-custom:2.1 (does not touch :latest).
-#   ./script/developer-hub.sh update-plugin    - Rebuild test-report/data-catalog/kafka-topic-request-scaffolder-actions/skupper-console plugins, update integrity hashes, restart RHDH.
+#   ./script/developer-hub.sh update-plugin    - Rebuild test-report/data-catalog/kafka-topic-request-scaffolder-actions/skupper-console plugins, update integrity hashes, restart RHDH. (RHDH 1.10 only)
+#   ./script/developer-hub.sh update-plugin-21 - Same for RHDH 2.1: builds 2.1-format plugins + rhdh-hub-custom:2.1, updates integrity in dynamic-plugins-rhdh-2.1.yaml, applies it, restarts RHDH. Use this on the 2.1 cluster.
 #
 # Prerequisites:
 #   - OpenShift CLI (oc) is installed and configured
@@ -67,6 +68,7 @@ usage() {
     echo "  $0 resetcustombuild          カスタム RHDH イメージのリセット・再ビルド"
     echo "  $0 customimage-21            RHDH 2.1 ベースのカスタムイメージ(rhdh-hub-custom:2.1)を作成 (:latest は変更しない)"
     echo "  $0 update-plugin             test-report/data-catalog/kafka-topic-request-scaffolder-actions/skupper-console プラグインの再ビルド"
+    echo "  $0 update-plugin-21          【RHDH 2.1 本番用】プラグインを 2.1 形式で再ビルド → rhdh-hub-custom:2.1 → integrity 更新 (2.1 版 yaml) → 反映・再起動"
     echo "  $0 cleanup                   アプリケーションの削除"
 }
 
@@ -75,7 +77,7 @@ usage() {
 # =============================================================================
 
 case "${1:-}" in
-    setup|deploy|restore|keycloak|pipeline|regithubtoken|customimage|customimage-21|resetcustombuild|update-plugin|target-token|system-token|cleanup) ;;
+    setup|deploy|restore|keycloak|pipeline|regithubtoken|customimage|customimage-21|resetcustombuild|update-plugin|update-plugin-21|target-token|system-token|cleanup) ;;
     *)
         echo -e "${RED}無効なコマンドです: ${1:-（引数なし）}${RESET}"
         usage; exit 1
@@ -102,7 +104,7 @@ DOMAIN_NAME=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.d
 # ドメインの確認（update-plugin はドメイン確認不要のためスキップ）
 echo -e "${YELLOW}Domain Name: $DOMAIN_NAME${RESET}"
 echo -e "-------------------------------------------"
-if [ "${1:-}" != "update-plugin" ]; then
+if [ "${1:-}" != "update-plugin" ] && [ "${1:-}" != "update-plugin-21" ]; then
     _ask_yes DOMAIN_CONFREM "指定されたドメインで間違いないですか？(yes/no): "
     if [ "$DOMAIN_CONFREM" != "yes" ]; then
         echo -e "${RED}処理を中断します。${RESET}"
@@ -1492,6 +1494,18 @@ update_plugin() {
 
     oc project "$RHDH_NAMESPACE"
 
+    # 2.1 稼働中のクラスタでこのコマンドを実行すると、1.10 版の dynamic-plugins ConfigMap で
+    # 2.1 版が上書きされ、OIDC モジュールが無効になってログインできなくなる。止める。
+    local running_image
+    running_image=$(oc get deployment backstage-developer-hub -n "$RHDH_NAMESPACE" \
+        -o jsonpath='{.spec.template.spec.containers[?(@.name=="backstage-backend")].image}' 2>/dev/null || true)
+    if [[ "$running_image" == *":2.1"* ]] && [ "${FORCE_UPDATE_PLUGIN:-}" != "1" ]; then
+        echo -e "${RED}エラー: このクラスタの RHDH は 2.1 ($running_image) です。update-plugin は 1.10 用です。${RESET}" >&2
+        echo -e "${YELLOW}  → ./script/developer-hub.sh update-plugin-21 を使ってください。${RESET}" >&2
+        echo -e "${YELLOW}  (承知の上で実行する場合のみ FORCE_UPDATE_PLUGIN=1)${RESET}" >&2
+        exit 1
+    fi
+
     local dynamic_plugins_yaml="$REPO_ROOT/openshift/dynamic-plugins-rhdh.yaml"
 
     echo -e "${BLUE}[1/5] プラグインをビルド中...${RESET}"
@@ -1648,6 +1662,106 @@ PYEOF
     echo -e "${GREEN}update-plugin 完了。RHDH の起動をお待ちください。${RESET}"
 }
 
+# =============================================================================
+# update-plugin-21: RHDH 2.1 用のプラグイン再ビルド・反映
+#
+# update-plugin は 1.10 前提 (rhdh-hub-custom:latest をビルドし、無印の
+# dynamic-plugins-rhdh.yaml を更新・適用する)。2.1 の本番に使うと、同名 ConfigMap が
+# 1.10 版で上書きされ、OIDC プロバイダーのモジュールが無効になってログインできなくなる
+# (docs/rhdh-2.1-cutover.md 参照)。このコマンドは 2.1 版だけを対象にする。
+#   1. Node 24 でローカルビルド + 各プラグインを plugin export (2.1 形式)
+#   2. customimage-21 で rhdh-hub-custom:2.1 をビルド
+#   3. plugin-proxy-server を再起動して tgz を作り直す
+#   4. 配信される tgz から integrity を再計算
+#   5. openshift/dynamic-plugins-rhdh-2.1.yaml の integrity を更新
+#   6. その ConfigMap を適用して RHDH を再起動
+# 注意: test-report の scalprum バンドル内ドメイン表の置換 (patch-test-report-domains.py) は
+#       1.10 形式 (dist-scalprum) 専用のため、2.1 形式では行わない。
+# =============================================================================
+update_plugin_21() {
+    oc project "$RHDH_NAMESPACE"
+
+    local plugins_yaml="$REPO_ROOT/openshift/dynamic-plugins-rhdh-2.1.yaml"
+    local dh_dir
+    dh_dir="$(cd "$REPO_ROOT/../developerhub-skeleton/developerhub" 2>/dev/null && pwd)" || {
+        echo -e "${RED}エラー: developerhub-skeleton/developerhub が見つかりません${RESET}" >&2
+        exit 1
+    }
+    [ -f "$plugins_yaml" ] || { echo -e "${RED}エラー: $plugins_yaml がありません${RESET}" >&2; exit 1; }
+
+    local plugins="test-report data-catalog menu-links kafka-topic-request-scaffolder-actions skupper-console"
+
+    echo -e "${BLUE}[1/6] プラグインをローカルでビルド中 (Node 24)...${RESET}"
+    (
+        export NVM_DIR="$HOME/.nvm"
+        # shellcheck disable=SC1091
+        [ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
+        nvm use 24 >/dev/null 2>&1 || { echo -e "${RED}エラー: Node 24 がありません (nvm install 24)${RESET}" >&2; exit 1; }
+        echo "node: $(node --version) / yarn: $(cd "$dh_dir" && yarn --version)"
+        cd "$dh_dir"
+        yarn install --immutable
+        yarn build
+        for p in $plugins; do
+            echo "--- plugin export: $p"
+            (cd "$dh_dir/plugins/$p" && yarn dlx @red-hat-developer-hub/cli plugin export)
+        done
+    ) || { echo -e "${RED}ローカルビルドに失敗しました${RESET}" >&2; exit 1; }
+    echo -e "${GREEN}  → ビルド完了${RESET}"
+
+    echo -e "${BLUE}[2/6] rhdh-hub-custom:2.1 をビルド中 (customimage-21)...${RESET}"
+    customimage_21 || { echo -e "${RED}イメージのビルドに失敗しました${RESET}" >&2; exit 1; }
+
+    echo -e "${BLUE}[3/6] plugin-proxy-server を適用・再起動して tgz を再生成中...${RESET}"
+    oc apply -f "$REPO_ROOT/openshift/plugin-server.yaml" -n "$RHDH_NAMESPACE"
+    oc rollout restart deployment/plugin-proxy-server -n "$RHDH_NAMESPACE"
+    oc rollout status deployment/plugin-proxy-server -n "$RHDH_NAMESPACE" --timeout=180s
+    local server_pod
+    server_pod=$(oc get pod -n "$RHDH_NAMESPACE" -l app=plugin-proxy-server \
+        --no-headers 2>/dev/null | grep "1/1.*Running" | grep -v Terminating | awk '{print $1}' | head -1)
+    [ -z "$server_pod" ] && echo -e "${RED}エラー: plugin-proxy-server の Pod が見つかりません${RESET}" && exit 1
+
+    echo -e "${BLUE}[4/6] integrity を計算中 (配信される tgz から)...${RESET}"
+    local pairs=() p hex
+    for p in $plugins; do
+        hex=$(oc exec -n "$RHDH_NAMESPACE" -c httpd "$server_pod" -- sh -c \
+            "sha512sum /tarball/internal-plugin-${p}-dynamic-0.1.0.tgz 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
+        if [ -z "$hex" ]; then
+            echo -e "${YELLOW}  → ${p}: tgz が配信されていないためスキップ (yaml は変更しない)${RESET}"
+        else
+            echo -e "${GREEN}  → ${p}: OK${RESET}"
+            pairs+=("${p}=${hex}")
+        fi
+    done
+    [ ${#pairs[@]} -gt 0 ] || { echo -e "${RED}エラー: 計算できた tgz がありません${RESET}" >&2; exit 1; }
+
+    echo -e "${BLUE}[5/6] $(basename "$plugins_yaml") の integrity を更新中...${RESET}"
+    python3 - "$plugins_yaml" "${pairs[@]}" <<'PYEOF'
+import base64, re, sys
+
+yaml_file, pairs = sys.argv[1], sys.argv[2:]
+content = open(yaml_file, encoding="utf-8").read()
+for pair in pairs:
+    name, hexdigest = pair.split("=", 1)
+    value = "sha512-" + base64.b64encode(bytes.fromhex(hexdigest)).decode()
+    assert len(value) == 95, (name, len(value))
+    pat = re.compile(r"(internal-plugin-" + re.escape(name) + r"-dynamic[^\n]*\n(?:[^\n]*\n){0,3}?\s*integrity:)\s*'[^']*'")
+    content, n = pat.subn(lambda m: m.group(1) + f" '{value}'", content)
+    if n != 1:
+        sys.exit(f"{name}: integrity の行が見つからない/複数 ({n})")
+    print(f"  {name}: {value[:24]}...")
+open(yaml_file, "w", encoding="utf-8").write(content)
+PYEOF
+
+    echo -e "${BLUE}[6/6] ConfigMap を適用して RHDH を再起動中...${RESET}"
+    oc apply -f "$plugins_yaml" -n "$RHDH_NAMESPACE"
+    oc rollout restart deployment/backstage-developer-hub -n "$RHDH_NAMESPACE"
+    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=600s
+
+    echo -e "${GREEN}update-plugin-21 完了。${RESET}"
+    echo -e "${YELLOW}ブラウザは強制再読み込み (Cmd+Shift+R) してください。integrity の差分はコミットしてください:${RESET}"
+    echo "  git diff --stat openshift/dynamic-plugins-rhdh-2.1.yaml"
+}
+
 cleanup() {
 
     echo -e "${BLUE}クリーンナップ開始...${RESET}"
@@ -1681,6 +1795,7 @@ case "$1" in
     customimage-21)   customimage_21    ;;
     resetcustombuild) resetcustombuild  ;;
     update-plugin)    update_plugin     ;;
+    update-plugin-21) update_plugin_21  ;;
     target-token)     target_token "$@" ;;
     system-token)     system_token      ;;
     cleanup)          cleanup           ;;
