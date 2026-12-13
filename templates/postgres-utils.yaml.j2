@@ -163,6 +163,9 @@ spec:
         image: image-registry.openshift-image-registry.svc:5000/{{ target_project }}/postgres-utilites:latest
         imagePullPolicy: IfNotPresent
         name: postgres-utilites
+        # イメージの CMD は `sleep 10000` (約 2 時間 47 分) で終了し、正常終了のまま再起動を繰り返して
+        # CrashLoopBackOff に見える。常駐させる (2026-12-13 に A/B で `oc patch` により同じ修正を適用済み)。
+        command: ["sleep", "infinity"]
         livenessProbe:
           exec:
             command: ["sh", "-c", "pg_isready -h $PGHOSTNAME"]

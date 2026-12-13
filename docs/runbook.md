@@ -235,11 +235,21 @@ Pipeline は `quarkusdroneshop-cicd` プロジェクトに投入されます。�
 | アプリが `Registry API URL ... not well-formed` で CrashLoop | `droneshop-config` の URL が空のままデプロイされた。`./droneshop.sh up --only config` → `up --only cicd --apps <app>` |
 | PipelineRun が Running のまま進まない (`invalid list of done tasks`) | 同名 PipelineRun の再作成で古い TaskRun が残った。`cicd` ステージは両方を削除してから作り直します |
 | Sandbox を作り直した | `clusters.env` の API/トークンを更新 → `./droneshop.sh up` |
+| ノード再起動のあと、Postgres の Pod が作り直せない (SCC が `fsGroup: 26` を拒否 / 3 サイトで同時に停止) | PGO (Crunchy Postgres Operator) が起動直後に OpenShift を誤判定した。`oc -n quarkusdroneshop-demo rollout restart deploy/pgo` で復旧。確認は `oc -n quarkusdroneshop-demo logs deploy/pgo \| grep "connected to Kubernetes"` が `openshift=true` になっていること (下の「7. 既知の前提・制約」参照) |
+| RHDH のログインが `Unknown auth provider 'oidc'` で失敗する | 2.1 稼働中の `dynamic-plugins-rhdh` ConfigMap を **1.10 版** (`openshift/dynamic-plugins-rhdh.yaml`) で上書きした。`openshift/dynamic-plugins-rhdh-2.1.yaml` を `oc apply` して RHDH を再起動。プラグインの再ビルドは `./script/developer-hub.sh update-plugin-21` (旧 `update-plugin` は 2.1 では停止します) |
 
 ## 7. 既知の前提・制約
 
 - **OpenShift バージョン**: A/B/C は **OCP 4.21** で作成してください。OCP 4.22 では AMQ Streams の Kafka が
   `describeMetadataQuorum` のタイムアウトで NotReady のままになります (4.21.44 では同じ版で Ready を確認済み)。
+
+- **ノード再起動後は PGO を再起動する**: Crunchy PGO は OpenShift かどうかを **起動時に 1 回だけ**判定します
+  (`connected to Kubernetes ... openshift=true`)。ノード再起動の直後に PGO が起動すると誤判定することがあり、
+  Postgres の StatefulSet 雛形に `fsGroup: 26` が入って SCC に拒否され、Pod を作り直せなくなります
+  (2026-12-12 に A/B/C の 3 サイトで同時に発生。直接の証拠は残っておらず、原因は推定)。
+  サンドボックスのノードを再起動した後は `oc -n quarkusdroneshop-demo rollout restart deploy/pgo` を実行し、
+  上記ログで `openshift=true` を確認してください。Flink の TaskManager も同じ再起動で落ちるため、
+  `oc -n quarkusdroneshop-demo get pod | grep flink` で復帰を確認します (Kubernetes HA でジョブは自動復旧)。
 
 - **Keycloak**: `dataproducts` は各クラスタの `keycloak` namespace を前提とします。既存コードからの推測で
   A/B/C/DH 全てに `keycloak` ステージを実行します。A/B/C に不要なら `KEYCLOAK_SITES="DH"` にしてください。
