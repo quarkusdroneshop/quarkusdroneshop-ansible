@@ -66,10 +66,19 @@ for tbl in ("sales_trends_5m", "sales_trends_daily"):
 BSITE = "dataproducts-trino-bsite.iceberg.dataproducts"
 for tbl, job in (("customer_events_history", "customer-360"),
                  ("inventory_turnover", "inventory-analytics"),
-                 ("stockout_risk", "inventory-analytics")):
+                 ("stockout_risk", "inventory-analytics"),
+                 ("component_stock_events", "inventory-event"),
+                 ("component_stock_current", "inventory-event")):
     TESTS.append(row_count(
         f"bsite-{tbl.replace('_', '-')}-has-data", f"{BSITE}.{tbl}", 1,
         f"{tbl} が 1 行以上あること ({job} の Flink ジョブが Iceberg へ書けている)"))
+# A サイト: order-events の Flink ジョブが Iceberg へ書く設計のテーブル (履歴 + 最新状態)。
+# サービス名は B/C と同じ命名 (dataproducts-trino-<site>) を想定。取り込み後に FQN を要確認。
+ASITE = "dataproducts-trino-asite.iceberg.dataproducts"
+for tbl in ("order_events_history", "order_events_current"):
+    TESTS.append(row_count(
+        f"asite-{tbl.replace('_', '-')}-has-data", f"{ASITE}.{tbl}", 1,
+        f"{tbl} が 1 行以上あること (order-events の Flink ジョブが Iceberg へ書けている)"))
 TESTS += [
     # 実 DB の lineitems は id(uuid)/order_id/item/... で、itemid 列は無い。
     # OpenMetadata のメタデータが古いと id が見つからず 400 になるため、
