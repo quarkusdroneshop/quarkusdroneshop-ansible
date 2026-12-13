@@ -1689,7 +1689,7 @@ update_plugin_21() {
     }
     [ -f "$plugins_yaml" ] || { echo -e "${RED}エラー: $plugins_yaml がありません${RESET}" >&2; exit 1; }
 
-    local plugins="test-report data-catalog menu-links kafka-topic-request-scaffolder-actions skupper-console"
+    local plugins="test-report data-catalog menu-links kafka-topic-request-scaffolder-actions skupper-console coding-spec-field"
 
     echo -e "${BLUE}[1/6] プラグインをローカルでビルド中 (Node 24)...${RESET}"
     (
