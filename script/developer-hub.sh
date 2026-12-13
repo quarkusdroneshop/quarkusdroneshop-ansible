@@ -1700,6 +1700,11 @@ update_plugin_21() {
         echo "node: $(node --version) / yarn: $(cd "$dh_dir" && yarn --version)"
         cd "$dh_dir"
         yarn install --immutable
+        # coding-spec-field は、yarn build (backstage-cli package build) の前に、型定義 (dist-types) が要る。
+        # turbo の tsc は、プラグイン内に出力するため、ここで、build が読む場所 (dist-types/plugins/...) に出す。
+        rm -rf dist-types/plugins/coding-spec-field
+        npx tsc -p plugins/coding-spec-field/tsconfig.json --declaration --emitDeclarationOnly --noEmit false \
+            --outDir dist-types/plugins/coding-spec-field --skipLibCheck
         yarn build
         for p in $plugins; do
             echo "--- plugin export: $p"

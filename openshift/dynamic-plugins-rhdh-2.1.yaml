@@ -86,17 +86,17 @@ data:
       # Test Report プラグイン（内部HTTPサーバーからtgz配信）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-test-report-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-IQc55nnbb5wVzytapzY4VK/6342EdM3gACeCfcN/nGNNVnBTs9e+107d0FtLUlE8UBcO2xc36KjvBr01oRsGzg=='
+        integrity: 'sha512-gxCnXMZ8loLucPaEPuuDk4FDC+1MkyNFSsrz/5CQCgxfpHxyskUwfQ89BzDi182PUxO9Cpzrykt6koDv9HdAuw=='
         # RHDH 2.1(NFS): mountPoints/entityTabs は不要。プラグインが ./alpha で entity-content を登録する
       # データカタログ プラグイン（OpenMetadata Explore へのリンク）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-data-catalog-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-pwd5CcSbOFvxMx5efQa4tG0JsGa7pTKRTLveVB3LnGdcFjJfJ7vYnJukeRGUW2xypSVQjSl65ndQdH6pj2cNtg=='
+        integrity: 'sha512-dbn3RodpjqOa7udPeprZuPVrQH84rmu2W97THeCG9H6Fm6fMzqAJ+oD3CWirxuQRirFbNo9D31nIYGtK+tYf6w=='
         # RHDH 2.1(NFS): mountPoints/entityTabs は不要。プラグインが ./alpha で entity-content を登録する
       # サイドバーのカスタムメニュー(旧 menuItems の NFS 版)。DataProduct/データカタログ/データプロダクト/システム/テスト
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-menu-links-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-CYlvgKxHxx3MFHOaH+7Qz/oZ9lOdGBFKM5EXdOoY72K2N/IVP2k1xYqKJq0xNEA951TT7dWCqZKV+TEc541Uzg=='
+        integrity: 'sha512-Y6m+xr/SnuCLwiBlFREYelnaxyESDz5p4XyMvdjDZr/hq0AlSoX4m0RW88uy5e3+tqGkczQXU37Yt5eOWLVYJw=='
 
       # Kafka トピック作成依頼 Scaffolder アクション（存在しなければAI Agentが新規作成）
       # Software Template (kafka-topic-request-template.yaml) の kafka:topic:request ステップから呼ばれる。
@@ -105,14 +105,14 @@ data:
       # (存在しないtgzを参照したままRHDHを起動させない)。
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-kafka-topic-request-scaffolder-actions-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-genQdLRVrO5uxZ45Gm/TGdkLsHwR/tCGkOj5FiGsp0bsQSbz2mt8dKDnOqj71gKgmkDAVkqDQHaG2ZogzFiHjA=='
+        integrity: 'sha512-EaIjFWtxX63N9MR6ebVZRFZy+HLzgBUmDPc9OhWD/K+xKJXcdxgT9O5Em7u2NdQOD6KNPFePO9wBil3aGS8MPQ=='
 
       # Coding Agent の仕様入力欄 (ウィザードの ui:field: CodingSpecField)。
       # integrity は update-plugin-21 が、配信される tgz から計算して書き換える。
       # tgz を配信する前に apply しないこと (404 で RHDH が起動しなくなる)。
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-coding-spec-field-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-VulEL85rUZR0rQ8GArbaOdfh0Ls54mE4vghLf4gXNpApB589uuFp9B0JUb50Jc1gZvHlFPyRHgXsFas8DkV9Ew=='
+        integrity: 'sha512-/EMQOBtzQqHqiFr3G7IVLN582mNOYqqeEwXNQBvorc1S1eJ0AkO3L/7yVrHVPKR+vfCd4Xzb+p8vgdZgVsswWw=='
 
       # Skupper ネットワークコンソール プラグイン（Skupper Network Observer を iframe 埋め込み）
       # NOTE: integrity は script/developer-hub.sh update-plugin で実ビルド後に自動更新される。
