@@ -864,8 +864,9 @@ skupper_console() {
         | oc apply -f - -n "$TARGET_NAMESPACE"
 
     echo -e "${BLUE}Pod の起動を待っています...${RESET}"
+    # Prometheus は別 Deployment ではなく、skupper-network-observer Pod 内のサイドカー
+    # (network-observer が 127.0.0.1:9090 で参照する) のため、待つのはこの Deployment だけでよい
     oc rollout status deployment/skupper-network-observer -n "$TARGET_NAMESPACE" --timeout=120s
-    oc rollout status deployment/skupper-prometheus -n "$TARGET_NAMESPACE" --timeout=120s
 
     # skupper-network-observer-tls は skupper-local-ca (サイトごとに固有の内部CA) が発行する
     # 自己署名証明書のため、Route(reencrypt)に destinationCACertificate を明示しないと
