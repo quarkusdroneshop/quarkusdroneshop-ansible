@@ -295,7 +295,7 @@ pipeline_deploy() {
     if [ -n "${PIPELINE_APPS:-}" ]; then
         local app
         if [ "$PIPELINE_APPS" = "all" ]; then
-            PIPELINE_APPS="qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui customermocker"
+            PIPELINE_APPS="qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui homecustomer-ui customermocker"
         fi
         for app in $PIPELINE_APPS; do
             _pipeline_apply_app "$app"
@@ -303,18 +303,18 @@ pipeline_deploy() {
     else
         OPTIONS=(
             "qdca10" "qdca10pro" "counter" "web" "inventory"
-            "homeofficebackend" "homeoffice-ui" "customermocker"
+            "homeofficebackend" "homeoffice-ui" "homecustomer-ui" "customermocker"
             "all" "cancel"
         )
         PS3="実行したい Pipeline を選択してください（番号）: "
 
         select opt in "${OPTIONS[@]}"; do
             case $opt in
-                "qdca10"|"qdca10pro"|"counter"|"web"|"inventory"|"homeofficebackend"|"homeoffice-ui"|"customermocker")
+                "qdca10"|"qdca10pro"|"counter"|"web"|"inventory"|"homeofficebackend"|"homeoffice-ui"|"homecustomer-ui"|"customermocker")
                     _pipeline_apply_app "$opt"
                     ;;
                 "all")
-                    for d in qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui customermocker; do
+                    for d in qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui homecustomer-ui customermocker; do
                         _pipeline_apply_app "$d"
                     done
                     ;;

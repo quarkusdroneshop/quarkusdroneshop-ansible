@@ -7,7 +7,7 @@
 set -uo pipefail
 NS="${NAMESPACE:-quarkusdroneshop-demo}"
 # Deployment 名:カタログのコンポーネント名の末尾
-MAP="counter:counter web:web inventory:inventory qdca10:qdca10 qdca10pro:qdca10pro homeoffice-backend:homeoffice homeoffice-ui:homeoffice-ui"
+MAP="counter:counter web:web inventory:inventory qdca10:qdca10 qdca10pro:qdca10pro homeoffice-backend:homeoffice homeoffice-ui:homeoffice-ui homecustomer-ui:homecustomer-ui"
 for pair in $MAP; do
   d="${pair%%:*}"; v="quarkusdroneshop-${pair##*:}"
   oc -n "$NS" get deploy "$d" >/dev/null 2>&1 || continue

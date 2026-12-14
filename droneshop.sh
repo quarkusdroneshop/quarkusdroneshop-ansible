@@ -91,7 +91,7 @@ fi
 : "${SITES:=A B C DH}"
 : "${APPS_A:=web counter}"
 : "${APPS_B:=qdca10 qdca10pro inventory}"
-: "${APPS_C:=homeofficebackend homeoffice-ui}"
+: "${APPS_C:=homeofficebackend homeoffice-ui homecustomer-ui}"
 : "${APPS_DH:=}"
 : "${KEYCLOAK_SITES:=A B C DH}"
 : "${ENABLE_AIAGENT:=1}"

@@ -224,7 +224,7 @@ data:
             filters:
               branch: main
               repository: >-
-                ^(quarkusdroneshop-web|quarkusdroneshop-counter|quarkusdroneshop-homeoffice|quarkusdroneshop-homeoffice-ui|quarkusdroneshop-inventory|quarkusdroneshop-qdca10|quarkusdroneshop-qdca10pro|quarkusdroneshop-reward)$
+                ^(quarkusdroneshop-web|quarkusdroneshop-counter|quarkusdroneshop-homeoffice|quarkusdroneshop-homeoffice-ui|quarkusdroneshop-homecustomer-ui|quarkusdroneshop-inventory|quarkusdroneshop-qdca10|quarkusdroneshop-qdca10pro|quarkusdroneshop-reward)$
             schedule:
               frequency: { minutes: 30 }
               timeout: { minutes: 3 }

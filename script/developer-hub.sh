@@ -273,7 +273,7 @@ deploy() {
     local _app_repo _catalog_info _old_domain_pattern
     _old_domain_pattern='ocp\.[a-z0-9]+\.sandbox[0-9]+\.opentlc\.com'
     for _app_repo in quarkusdroneshop-web quarkusdroneshop-counter quarkusdroneshop-homeoffice \
-        quarkusdroneshop-homeoffice-ui quarkusdroneshop-inventory quarkusdroneshop-qdca10 \
+        quarkusdroneshop-homeoffice-ui quarkusdroneshop-homecustomer-ui quarkusdroneshop-inventory quarkusdroneshop-qdca10 \
         quarkusdroneshop-qdca10pro quarkusdroneshop-reward; do
         _catalog_info="$REPO_ROOT/../${_app_repo}/catalog-info.yaml"
         [ -f "$_catalog_info" ] || continue
