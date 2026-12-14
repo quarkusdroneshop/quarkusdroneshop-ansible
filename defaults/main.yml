@@ -45,8 +45,10 @@ original_secret: postgres
 postgres_password: postgres
 # Patroni に永続スロットとして登録する論理レプリケーションスロット名 (Debezium 用)。
 # 登録しないと、DB の再起動のたびに Patroni がスロットを削除し、Debezium コネクタが止まる。
-# 例 (B サイト): postgres_logical_slots: [inventory_outbox_slot_v6]
-postgres_logical_slots: []
+# 既定は B サイトの inventory (Debezium) 用スロット。A/C には Debezium が無いので、このスロットは使われない (空のスロットが 1 つ作られるだけ)。
+# 渡し忘れで B の設定が消えないよう、既定で入れている。不要なら -e 'postgres_logical_slots=[]' で空にできる。
+postgres_logical_slots:
+  - inventory_outbox_slot_v6
 postgres_hostname: "droneshopdb-primary.{{ project_namespace }}.svc"
 pgsql_url: 'jdbc:postgresql://droneshopdb:5432/droneshopdb?currentSchema=droneshop'
 
