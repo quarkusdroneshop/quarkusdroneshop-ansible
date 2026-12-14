@@ -46,11 +46,6 @@ postgres_password: postgres
 postgres_hostname: "droneshopdb-primary.{{ project_namespace }}.svc"
 pgsql_url: 'jdbc:postgresql://droneshopdb:5432/droneshopdb?currentSchema=droneshop'
 
-# pgAdmin Database values 
-pgadmin_setup_email: nmushino@redhat.com
-pgadmin_default_password: postgres
-pgadmin_setup_password: postgres
-
 # Apicurio Registry information
 registry_channel: 2.x
 registry_starting_csv: service-registry-operator.v2.6.13-r2-0.1763986602.p

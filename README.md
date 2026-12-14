@@ -244,7 +244,6 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `version_QDCA10` | `5.0.0-SNAPSHOT` | qdca10 コンテナタグ |
 | `version_QDCA10Pro` | `5.0.0-SNAPSHOT` | qdca10pro コンテナタグ |
 | `version_inventory` | `5.0.0-SNAPSHOT` | inventory コンテナタグ |
-| `pgadmin_setup_email` | `nmushino@redhat.com` | pgAdmin ログイン Email |
 
 ---
 
@@ -284,7 +283,6 @@ Web フロント:   http://quarkusdroneshop-web-quarkusdroneshop-demo.apps.<DOMA
 Dashboard:      http://homeoffice-ui-quarkusdroneshop-demo.apps.<DOMAIN>/
 GraphQL UI:     https://homeoffice-backend-quarkusdroneshop-demo.apps.<DOMAIN>/q/graphql-ui
 OpenMetadata:   http://openmetadata-openmetadata.apps.<DOMAIN>/
-pgAdmin:        quarkusdroneshop プロジェクトの pgadmin4 Route
 ```
 
 ### 手動で注文を投入する

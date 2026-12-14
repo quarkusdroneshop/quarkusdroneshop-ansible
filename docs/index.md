@@ -241,12 +241,6 @@ HTTPアクセスであること、Pod起動するまでに5分ぐらいかかる
 デフォルトのログインユーザは下記を参考にしてください。
 https://docs.open-metadata.org/latest/deployment/security/basic-auth
 
-### pgadminのログイン
-「quarkusdroneshop」プロジェクトにある「pgadmin4」Routeからログインします。
-Ansibleの定義ファイルにある下記を参考にログインしてください。
-* ユーザ：{{ pgadmin_setup_email }}
-* パスワード：{{ pgadmin_default_password }}
-
 ### 環境削除
 環境のリセットは下記コマンドで実施します。
 
