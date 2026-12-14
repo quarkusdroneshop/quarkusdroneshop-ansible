@@ -48,6 +48,14 @@ EOF
 
     # GPU ノード (MachineSet) を増減するための最小権限。GPU_MACHINESETS (カンマ区切り) を指定したときだけ付与する。
     # モデルの PVC は EBS で AZ 固定のため、PVC と同じ AZ の MachineSet だけを指定すること。
+    # 対象は、GPU_MACHINESETS と、orchestrator の GPU_TARGETS (MachineSet:Deployment の並び) に出てくる MachineSet の和集合。
+    local targets_ms
+    targets_ms="$(oc get deploy ai-agent-orchestrator -n "$NS" -o json | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+env = {e["name"]: e.get("value", "") for e in d["spec"]["template"]["spec"]["containers"][0].get("env", [])}
+print(",".join(p.split(":")[0].strip() for p in env.get("GPU_TARGETS", "").split(",") if p.strip()))')"
+    GPU_MACHINESETS="$(printf '%s,%s' "${GPU_MACHINESETS:-}" "$targets_ms" | tr ',' '\n' | sed '/^ *$/d' | awk '!seen[$0]++' | paste -sd, -)"
     if [ -n "${GPU_MACHINESETS:-}" ]; then
         local ms_names
         ms_names="$(echo "$GPU_MACHINESETS" | tr -d ' ' | sed 's/[^,][^,]*/"&"/g; s/,/, /g')"
@@ -91,6 +99,8 @@ env += [{"name": "WATCHER_USE_LLM", "value": os.environ["USE_LLM"]},
         {"name": "VLLM_NAMESPACE", "value": os.environ["MODEL_NS"]},
         {"name": "VLLM_DEPLOYMENT", "value": os.environ["MODEL_DEPLOY"]},
         {"name": "GPU_MACHINESETS", "value": os.environ.get("GPU_MACHINESETS", "")}]
+# 確保先 (MachineSet:Deployment を、先頭から試す順) と、再試行の設定は、orchestrator と同じ値にする (ensure Job が使う)
+env += [e for e in c.get("env", []) if e["name"] in ("GPU_TARGETS", "ENSURE_HOURS", "ENSURE_MAX_HOURS", "ENSURE_RETRY_MINUTES", "ENSURE_MAX_ATTEMPTS")]
 seen, out = set(), []
 for e in reversed(env):
     if e["name"] not in seen:
