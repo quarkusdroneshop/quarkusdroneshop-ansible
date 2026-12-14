@@ -40,3 +40,13 @@ spec:
       postgresql:
         parameters:
           shared_preload_libraries: "pg_stat_statements"
+{% if postgres_logical_slots | length > 0 %}
+      # Debezium などの論理レプリケーションスロット。Patroni に登録しないと、DB の再起動時に「不明なスロット」として削除される
+      slots:
+{% for slot in postgres_logical_slots %}
+        {{ slot }}:
+          type: logical
+          database: droneshopdb
+          plugin: pgoutput
+{% endfor %}
+{% endif %}

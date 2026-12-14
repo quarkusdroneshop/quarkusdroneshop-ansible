@@ -43,6 +43,10 @@ postgres_version: 17
 pgsql_username: droneshopadmin
 original_secret: postgres
 postgres_password: postgres
+# Patroni に永続スロットとして登録する論理レプリケーションスロット名 (Debezium 用)。
+# 登録しないと、DB の再起動のたびに Patroni がスロットを削除し、Debezium コネクタが止まる。
+# 例 (B サイト): postgres_logical_slots: [inventory_outbox_slot_v6]
+postgres_logical_slots: []
 postgres_hostname: "droneshopdb-primary.{{ project_namespace }}.svc"
 pgsql_url: 'jdbc:postgresql://droneshopdb:5432/droneshopdb?currentSchema=droneshop'
 
