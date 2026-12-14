@@ -1721,7 +1721,7 @@ dataproducts_debezium_setup() {
     # inventory パイプラインの再実行のたびに呼ばれても再構築しないよう、
     # 既にコネクタが存在する場合はスキップする (再作成したい場合は先に
     # 'oc delete kafkaconnector/kafkaconnect dataproducts-connect ...' すること)。
-    if oc get kafkaconnector inventory-outbox-connector-v5 -n "$NAMESPACE" &>/dev/null; then
+    if oc get kafkaconnector inventory-outbox-connector-v6 -n "$NAMESPACE" &>/dev/null; then
         echo -e "${YELLOW}Debezium Kafka Connect は既にセットアップ済みのためスキップします${RESET}"
         return 0
     fi
@@ -1796,7 +1796,7 @@ inventory_restock_all_items() {
     # Debezium の publication から外れ、以降の Outbox イベントが Kafka に流れなくなる。
     # publication はコネクタ起動時にしか作り直されないので、restock の前にコネクタを
     # 再起動して新しいテーブルを publication に入れ直す。
-    local connector=inventory-outbox-connector-v5
+    local connector=inventory-outbox-connector-v6
     if oc get kafkaconnector "$connector" -n "$NAMESPACE" &>/dev/null; then
         echo -e "${BLUE}Debezium コネクタ (${connector}) を再起動して publication を更新中...${RESET}"
         oc annotate kafkaconnector "$connector" strimzi.io/restart-task=0 --overwrite -n "$NAMESPACE"   # publication を作り直すのはタスク起動時 (restart=true はコネクタ本体のみで不足)
