@@ -267,7 +267,15 @@ want = set(topics) | {"shop-%ssite.%s" % (s, t) for t in topics for s in "abc"} 
 hits, after = [], ""
 while True:
     st, body = call("GET", "/api/v1/topics?limit=100" + ("&after=" + urllib.parse.quote(after) if after else ""))
-    if st != 200: print("  OpenMetadata に接続できません (HTTP %s)。トークンを確認してください" % st); sys.exit(0)
+    if st != 200:
+        print("  OpenMetadata に接続できません (HTTP %s)。" % st)
+        if st in (401, 403):
+            print("  OM_TOKEN が期限切れか、権限がありません。次のどちらかで取り直してください:")
+            print("    A. ログイン: read -s PW; export OM_TOKEN=$(curl -sk -X POST \"$OM_HOST/api/v1/users/login\" -H 'Content-Type: application/json' \\")
+            print("         -d \"{\\\"email\\\":\\\"admin@open-metadata.org\\\",\\\"password\\\":\\\"$(printf '%s' \"$PW\" | base64)\\\"}\" | python3 -c 'import sys,json;print(json.load(sys.stdin).get(\"accessToken\",\"\"))'); unset PW")
+            print("    B. bot のトークン (長期有効): OpenMetadata の Settings > Bots > ingestion-bot からコピーし、read -s OM_TOKEN; export OM_TOKEN")
+            print("  取り直したら、この段階だけやり直せます: ./script/delete-reward.sh --apply --skip git,rhdh,topics,console,openshift")
+        sys.exit(0)
     d = json.loads(body); hits += [t for t in d.get("data", []) if t.get("name") in want]
     after = d.get("paging", {}).get("after") or ""
     if not after: break
