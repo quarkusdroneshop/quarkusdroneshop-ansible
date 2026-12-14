@@ -14,6 +14,23 @@ rules:
   - apiGroups: ["apps"]
     resources: ["statefulsets"]
     verbs: ["get", "list", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    verbs: ["get", "patch", "update"]
+  # pgo の再起動 (rollout restart = Deployment の patch) と、pgo のログ読み取り (oc logs deploy/pgo)
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # 異常が続いた回数と、最後に pgo を再起動した時刻の記録用
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -57,6 +74,9 @@ spec:
                 - |
                   set -euo pipefail
                   NAMESPACE="{{ project_namespace }}"
+                  STATE_CM="droneshopdb-watchdog-state"
+                  FAIL_THRESHOLD=2        # 異常が連続して見えた回数 (5 分おきなので、約 10 分)
+                  COOLDOWN_SEC=1800       # pgo を再起動したあと、次の再起動まで空ける秒数 (再起動の繰り返し防止)
 
                   echo "Checking droneshopdb StatefulSets in namespace: ${NAMESPACE}"
 
@@ -70,16 +90,74 @@ spec:
                     exit 0
                   fi
 
+                  # 1) replicas が 0 なら 1 に戻す (従来の動き)
+                  UNHEALTHY=""
                   for STS in ${STS_NAMES}; do
-                    REPLICAS=$(oc get statefulset "${STS}" -n "${NAMESPACE}" \
-                      -o jsonpath='{.spec.replicas}')
-                    echo "StatefulSet ${STS}: replicas=${REPLICAS}"
+                    REPLICAS=$(oc get statefulset "${STS}" -n "${NAMESPACE}" -o jsonpath='{.spec.replicas}')
+                    READY=$(oc get statefulset "${STS}" -n "${NAMESPACE}" -o jsonpath='{.status.readyReplicas}')
+                    READY=${READY:-0}
+                    echo "StatefulSet ${STS}: replicas=${REPLICAS} ready=${READY}"
 
                     if [ "${REPLICAS}" -eq 0 ]; then
                       echo "Scaling up ${STS} to 1 replica..."
                       oc scale statefulset "${STS}" -n "${NAMESPACE}" --replicas=1
                       echo "Scale command issued for ${STS}."
-                    else
-                      echo "${STS} is already running (replicas=${REPLICAS}). No action needed."
+                    elif [ "${READY}" -lt "${REPLICAS}" ]; then
+                      UNHEALTHY="${UNHEALTHY} ${STS}"      # replicas はあるのに Pod が Ready にならない (Pod が作れない場合を含む)
                     fi
                   done
+
+                  # 2) 状態の記録 (ConfigMap) を読む
+                  oc get configmap "${STATE_CM}" -n "${NAMESPACE}" >/dev/null 2>&1 || \
+                    oc create configmap "${STATE_CM}" -n "${NAMESPACE}" --from-literal=failures=0 --from-literal=last_restart=0 >/dev/null
+                  FAILURES=$(oc get configmap "${STATE_CM}" -n "${NAMESPACE}" -o jsonpath='{.data.failures}')
+                  LAST_RESTART=$(oc get configmap "${STATE_CM}" -n "${NAMESPACE}" -o jsonpath='{.data.last_restart}')
+                  FAILURES=${FAILURES:-0}
+                  LAST_RESTART=${LAST_RESTART:-0}
+                  NOW=$(date +%s)
+
+                  save_state() {
+                    oc patch configmap "${STATE_CM}" -n "${NAMESPACE}" --type merge \
+                      -p "{\"data\":{\"failures\":\"$1\",\"last_restart\":\"$2\"}}" >/dev/null
+                  }
+
+                  if [ -z "${UNHEALTHY}" ]; then
+                    echo "All StatefulSets are ready. No action needed."
+                    [ "${FAILURES}" != "0" ] && save_state 0 "${LAST_RESTART}"
+                    exit 0
+                  fi
+
+                  FAILURES=$((FAILURES + 1))
+                  echo "Not ready:${UNHEALTHY} (consecutive failures: ${FAILURES}/${FAIL_THRESHOLD})"
+                  save_state "${FAILURES}" "${LAST_RESTART}"
+
+                  if [ "${FAILURES}" -lt "${FAIL_THRESHOLD}" ]; then
+                    echo "Waiting for the next check before taking action."
+                    exit 0
+                  fi
+
+                  SINCE=$((NOW - LAST_RESTART))
+                  if [ "${SINCE}" -lt "${COOLDOWN_SEC}" ]; then
+                    echo "pgo was restarted ${SINCE}s ago (cooldown ${COOLDOWN_SEC}s). Not restarting again."
+                    exit 0
+                  fi
+
+                  # 3) 原因が「pgo が OpenShift を判定できず、OpenShift に合わない雛形 (fsGroup) を入れた」ときだけ、pgo を再起動する
+                  #    (ノード再起動の直後に pgo が openshift=false と判定する事故。再起動で判定し直して復旧する)
+                  CAUSE=""
+                  for STS in ${UNHEALTHY}; do
+                    FSG=$(oc get statefulset "${STS}" -n "${NAMESPACE}" -o jsonpath='{.spec.template.spec.securityContext.fsGroup}')
+                    if [ -n "${FSG}" ]; then CAUSE="${CAUSE} ${STS}(fsGroup=${FSG})"; fi
+                  done
+                  PGO_OPENSHIFT=$(oc logs deploy/pgo -n "${NAMESPACE}" 2>/dev/null | grep "connected to Kubernetes" | tail -1 | grep -oE 'openshift=[a-z]+' || true)
+                  if [ "${PGO_OPENSHIFT}" = "openshift=false" ]; then CAUSE="${CAUSE} pgo:openshift=false"; fi
+
+                  if [ -z "${CAUSE}" ]; then
+                    echo "Cause is not the known pgo/OpenShift detection problem (no fsGroup, pgo reports '${PGO_OPENSHIFT}'). Not restarting pgo."
+                    exit 0
+                  fi
+
+                  echo "Known cause detected:${CAUSE}. Restarting deployment/pgo..."
+                  oc rollout restart deployment/pgo -n "${NAMESPACE}"
+                  save_state 0 "${NOW}"
+                  echo "pgo restart issued at ${NOW}."
