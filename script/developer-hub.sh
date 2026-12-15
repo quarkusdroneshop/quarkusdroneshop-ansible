@@ -1267,6 +1267,9 @@ _ensure_github_token() {
     if [ -n "${GITHUB_TOKEN:-}" ]; then
         NEW_TOKEN="$GITHUB_TOKEN"
         echo -e "${YELLOW}環境変数 GITHUB_TOKEN を使用します${RESET}"
+    elif [ "${ASSUME_YES:-}" = "1" ]; then
+        echo -e "${RED}ERROR: GITHUB_TOKEN が未設定です。clusters.env の GITHUB_TOKEN か、gh auth login を設定して、再実行してください (非対話実行のため、入力は求めません)${RESET}" >&2
+        return 1
     else
         read -rsp "GitHub Token を入力してください (repo, workflow スコープが必要 / ghp_...): " NEW_TOKEN
         echo ""

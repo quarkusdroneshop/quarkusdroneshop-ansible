@@ -493,6 +493,10 @@ mm2_tokens() {
 }
 
 _mm2_tokens_interactive() {
+    if [ "${ASSUME_YES:-}" = "1" ]; then
+        echo -e "${YELLOW}非対話実行のため、kubeconfig が無いサイトの MM2 トークンは、設定しません。clusters.env に A/B/C を設定して、./droneshop.sh secrets apply を実行してください${RESET}"
+        return 0
+    fi
     _sync_repo
 
     echo -e "${BLUE}A/B/Cサイトの Kafka書き込み用トークンを設定します(不要なサイトは空Enterでスキップ)${RESET}"
