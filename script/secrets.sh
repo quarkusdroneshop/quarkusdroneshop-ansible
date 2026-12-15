@@ -147,8 +147,17 @@ EOF
 }
 
 site_token_to_file() { # <site> <type> <file> : 長期トークンを作り (あれば再利用)、ファイルに書く。値は出さない
-    local site="$1" type="$2" file="$3" sa tn i t; sa="$(sa_name "$type")"; tn="${sa}-longlived-token"
-    if [ -n "$OPT_ROTATE" ]; then O "$site" delete secret "$tn" -n "$SITE_NS" --ignore-not-found >/dev/null; fi
+    local site="$1" type="$2" file="$3" sa tn i t cur; sa="$(sa_name "$type")"; tn="${sa}-longlived-token"
+    # 既にこのサービスアカウント用のトークン Secret があれば、名前が違っても、それを使う (増やさない)
+    cur="$(O "$site" get secret -n "$SITE_NS" -o json 2>/dev/null | python3 -c '
+import sys, json
+sa = sys.argv[1]
+for i in json.load(sys.stdin).get("items", []):
+    if i.get("type") == "kubernetes.io/service-account-token" and (i["metadata"].get("annotations") or {}).get("kubernetes.io/service-account.name") == sa:
+        print(i["metadata"]["name"]); break
+' "$sa" 2>/dev/null || true)"
+    [ -n "$cur" ] && tn="$cur"
+    if [ -n "$OPT_ROTATE" ]; then O "$site" delete secret "$tn" -n "$SITE_NS" --ignore-not-found >/dev/null; tn="${sa}-longlived-token"; fi
     O "$site" apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Secret
