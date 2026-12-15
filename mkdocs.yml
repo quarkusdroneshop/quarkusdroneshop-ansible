@@ -6,3 +6,5 @@ nav:
   - Connectivity Link: connectivity-link.md
 plugins:
   - techdocs-core
+extra_css:
+  - stylesheets/github.css
