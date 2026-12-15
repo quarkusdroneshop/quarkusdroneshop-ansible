@@ -9,13 +9,13 @@ spec:
   instances: 1
   db:
     vendor: postgres
-    host: keycloakdb-primary.keycloak.svc
+    host: keycloak-pgsql
     database: keycloak
     usernameSecret:
-      name: keycloakdb-pguser-keycloak
+      name: keycloak-pgsql-user
       key: user
     passwordSecret:
-      name: keycloakdb-pguser-keycloak
+      name: keycloak-pgsql-user
       key: password
   hostname:
     hostname: sso.apps.${DOMAIN_NAME}

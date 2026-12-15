@@ -1,0 +1,60 @@
+# Keycloak 用の PostgreSQL (A/B/C/DH の keycloak namespace で、実際に使っている構成)。
+# Crunchy の PostgresCluster (旧案: openshift/keycloak-db.yaml) ではなく、素の Deployment + PVC + Service。
+# Secret keycloak-pgsql-user (キー: user, password, dbname, host, port) は、script/developer-hub.sh の
+# keycloak() が、無いときだけ乱数で作る (このファイルには、値を書かない)。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: keycloak-pgsql-data
+  namespace: keycloak
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak-pgsql
+  namespace: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: keycloak-pgsql}
+  template:
+    metadata:
+      labels: {app: keycloak-pgsql}
+    spec:
+      containers:
+        - name: postgresql
+          image: registry.redhat.io/rhel9/postgresql-16:1-1754433677
+          ports:
+            - {containerPort: 5432, protocol: TCP}
+          env:
+            - {name: POSTGRESQL_USER, valueFrom: {secretKeyRef: {name: keycloak-pgsql-user, key: user}}}
+            - {name: POSTGRESQL_PASSWORD, valueFrom: {secretKeyRef: {name: keycloak-pgsql-user, key: password}}}
+            - {name: POSTGRESQL_DATABASE, valueFrom: {secretKeyRef: {name: keycloak-pgsql-user, key: dbname}}}
+          resources:
+            limits: {cpu: "1", memory: 1Gi}
+            requests: {cpu: 250m, memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: 5432}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - {name: pgsql-storage, mountPath: /var/lib/pgsql/data}
+      volumes:
+        - name: pgsql-storage
+          persistentVolumeClaim: {claimName: keycloak-pgsql-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-pgsql
+  namespace: keycloak
+spec:
+  selector: {app: keycloak-pgsql}
+  ports:
+    - {name: data, port: 5432, protocol: TCP, targetPort: 5432}

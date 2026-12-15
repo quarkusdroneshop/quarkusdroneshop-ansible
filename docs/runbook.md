@@ -296,3 +296,7 @@ Pipeline は `quarkusdroneshop-cicd` プロジェクトに投入されます。�
 
 - ai-agent-platform の Secret を作ると、orchestrator を再起動する (環境変数は、起動時に読まれるため)。`NO_RESTART=1` で止められる。
 - 対象外: `datamesh-console-kafka` (Console の Deployment が参照していない)、`anthropic-api-key` (参照元が見つかっていない)、cert-manager の ClusterIssuer と AWS/ZeroSSL の認証 (クラスターの作成側が入れたもの)。
+
+## Keycloak の DB
+
+A/B/C/DH の `keycloak` namespace では、素の PostgreSQL (`openshift/keycloak-pgsql.yaml`: Deployment `keycloak-pgsql` + PVC + Service) を使う。Secret `keycloak-pgsql-user` は、`developer-hub.sh keycloak` が、無いときだけ乱数で作る (既にあるものは、上書きしない)。Crunchy の PostgresCluster (`openshift/keycloak-db.yaml`) は、SCC (fsGroup) の問題が出やすいため、使わない旧案。

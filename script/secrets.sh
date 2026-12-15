@@ -272,7 +272,7 @@ run_handler() { # <handler> <arg>
 }
 
 # ---------------------------------------------------------------- 本体
-n_ok=0; n_made=0; n_missing=0; n_skip=0; n_fail=0; changed_agent=0
+n_ok=0; n_made=0; n_missing=0; n_skip=0; n_fail=0; changed_agent=0; changed_console=0
 say "Secret の ${MODE}$( [ "$DRY_RUN" = 1 ] && echo ' (dry-run)') — 値は表示しません"
 while IFS='|' read -r kind site ns name keys handler arg; do
     [ -n "$OPT_SITES" ] && ! in_list "$site" "$OPT_SITES" && continue
@@ -301,7 +301,7 @@ while IFS='|' read -r kind site ns name keys handler arg; do
     printf '  → %-62s [%s] %s: 作成します\n' "$label" "$kind" "$state"
     CUR_NAME="$name"; run_handler "$handler" "$arg"; rc=$?
     case "$rc" in
-        0) n_made=$((n_made+1)); [ "$ns" = "$AGENT_NS" ] && changed_agent=1; [ "$DRY_RUN" = 1 ] || printf '    作成しました\n' ;;
+        0) n_made=$((n_made+1)); [ "$ns" = "$AGENT_NS" ] && changed_agent=1; [ "$ns" = "$CONSOLE_NS" ] && changed_console=1; [ "$DRY_RUN" = 1 ] || printf '    作成しました\n' ;;
         3) n_skip=$((n_skip+1)) ;;
         *) n_fail=$((n_fail+1)); warn "    失敗: $label (rc=$rc)" ;;
     esac
@@ -313,6 +313,12 @@ if [ "$MODE" = apply ] && [ "$DRY_RUN" = 0 ] && [ "$changed_agent" = 1 ] && [ "$
     if O DH get deploy ai-agent-orchestrator -n "$AGENT_NS" >/dev/null 2>&1; then
         say "ai-agent-platform の Secret を作ったので、orchestrator を再起動します (環境変数は、起動時に読まれるため)"
         O DH rollout restart deploy/ai-agent-orchestrator -n "$AGENT_NS" >/dev/null && ok "  再起動を指示しました"
+    fi
+fi
+if [ "$MODE" = apply ] && [ "$DRY_RUN" = 0 ] && [ "$changed_console" = 1 ] && [ "${NO_RESTART:-0}" != 1 ]; then
+    if O DH get deploy datamesh-console -n "$CONSOLE_NS" >/dev/null 2>&1; then
+        say "datamesh-console の Secret を作ったので、Console を再起動します (環境変数は、起動時に読まれるため)"
+        O DH rollout restart deploy/datamesh-console -n "$CONSOLE_NS" >/dev/null && ok "  再起動を指示しました"
     fi
 fi
 [ "$n_fail" = 0 ] && [ "$n_missing" = 0 ]

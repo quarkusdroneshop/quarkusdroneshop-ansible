@@ -783,20 +783,24 @@ _ensure_keycloak_operator() {
         echo -e "${GREEN}  → crunchy-postgres-operator インストール完了 (${pg_csv_name})${RESET}"
     fi
 
-    echo -e "${BLUE}[DB] keycloakdb (PostgresCluster) 確認中...${RESET}"
-    if ! oc get postgrescluster keycloakdb -n keycloak &>/dev/null; then
-        oc apply -f "$REPO_ROOT/openshift/keycloak-db.yaml"
+    # Keycloak の DB: 素の PostgreSQL (Deployment keycloak-pgsql)。A/B/C/DH の実際の構成と同じ。
+    # (Crunchy の PostgresCluster は、SCC (fsGroup) の問題が出やすいため、Keycloak では使わない。openshift/keycloak-db.yaml は旧案)
+    echo -e "${BLUE}[DB] keycloak-pgsql 確認中...${RESET}"
+    if ! oc get secret keycloak-pgsql-user -n keycloak &>/dev/null; then
+        # 無いときだけ、乱数で作る (既にあるものは、上書きしない)。値は、一時ファイル経由で渡し、表示しない
+        local _kd; _kd="$(mktemp -d)"
+        printf '%s' "keycloak" > "$_kd/user"; printf '%s' "keycloak" > "$_kd/dbname"
+        printf '%s' "keycloak-pgsql.keycloak.svc" > "$_kd/host"; printf '%s' "5432" > "$_kd/port"
+        openssl rand -hex 8 | tr -d '\n' > "$_kd/password"
+        oc create secret generic keycloak-pgsql-user -n keycloak \
+            --from-file=user="$_kd/user" --from-file=password="$_kd/password" --from-file=dbname="$_kd/dbname" \
+            --from-file=host="$_kd/host" --from-file=port="$_kd/port" >/dev/null
+        rm -rf "$_kd"
+        echo -e "${GREEN}  → Secret keycloak-pgsql-user を作成しました (乱数)${RESET}"
     fi
-    # droneshopdb (openshift/postgres-cluster.yaml) と同じ既知の問題への対処:
-    # Pod の securityContext (fsGroup: 26 固定) が namespace の動的 SCC 範囲と
-    # 一致せず "unable to validate against any security context constraint" になるため
-    oc adm policy add-scc-to-user anyuid -z keycloakdb-instance -n keycloak &>/dev/null || true
-    oc adm policy add-scc-to-user anyuid -z keycloakdb-pgbackrest -n keycloak &>/dev/null || true
-    oc adm policy add-scc-to-user anyuid -z keycloakdb-repohost -n keycloak &>/dev/null || true
-
-    echo -e "${BLUE}[DB] keycloakdb-pguser-keycloak Secret の準備を待っています...${RESET}"
-    until oc get secret keycloakdb-pguser-keycloak -n keycloak &>/dev/null; do sleep 5; done
-    echo -e "${GREEN}  → keycloakdb 準備完了${RESET}"
+    oc apply -f "$REPO_ROOT/openshift/keycloak-pgsql.yaml"
+    oc rollout status deploy/keycloak-pgsql -n keycloak --timeout=300s
+    echo -e "${GREEN}  → keycloak-pgsql 準備完了${RESET}"
 
     # PostgreSQL 15+ ではデフォルトで public スキーマの CREATE 権限が
     # DB owner(postgres)にしか無く、Crunchy の users[].databases はDB owner化までは

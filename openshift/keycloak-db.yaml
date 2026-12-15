@@ -1,3 +1,5 @@
+# 旧案 (未使用): Keycloak の DB は、実際には openshift/keycloak-pgsql.yaml (素の PostgreSQL) を使う。
+# Crunchy の PostgresCluster は、SCC (fsGroup) の問題が出やすいため、Keycloak では使わなくなった。
 # NOTE: droneshopdb (openshift/postgres-cluster.yaml) 同様、SCC 付与を忘れないこと。
 # scripts/developer-hub.sh の _ensure_keycloak_operator() が apply 直前に自動実行する:
 #   oc adm policy add-scc-to-user anyuid -z keycloakdb-instance -n keycloak

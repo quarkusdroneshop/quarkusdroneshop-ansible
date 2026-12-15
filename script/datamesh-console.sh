@@ -72,7 +72,7 @@ _ensure_routes() { # kubeconfig
 # 認証系は、指定が無ければ Keycloak / orchestrator の Route から決め、AUTH_ENFORCE は既存値を保つ (新規は true)。
 preserve_live_env() {
     local ns="$1" k cur kh oh
-    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL OIDC_ISSUER ORCHESTRATOR_URL AUTH_ENFORCE; do
+    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL TRINO_TOKEN_URL TRINO_CLIENT_ID OIDC_ISSUER ORCHESTRATOR_URL AUTH_ENFORCE; do
         [ -z "${!k:-}" ] || continue
         cur="$(oc get deploy "$APP" -n "$ns" -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$k\")].value}" 2>/dev/null || true)"
         if [ -n "$cur" ]; then export "$k=$cur"; echo -e "${YELLOW}  ${k}: 検出できなかったため、現行の値を引き継ぎます${RESET}"; fi
@@ -89,7 +89,7 @@ preserve_live_env() {
 }
 
 discover_live_env() {
-    local ns="$1" s var kc host flink="" apic="" first_flink="" first_apic="" lake="" trino="" minio="" first_lake="" first_trino="" first_minio=""
+    local ns="$1" s var kc host flink="" apic="" first_flink="" first_apic="" lake="" trino="" minio="" first_lake="" first_trino="" first_minio="" tok_url="" tok_cid="" sk_ui=""
     for s in A B C; do
         var="SITE_KUBECONFIG_$s"; kc="${!var:-}"
         [ -n "$kc" ] && [ -f "$kc" ] || continue
@@ -99,6 +99,14 @@ discover_live_env() {
         h="$(_route_host "$kc" dataproducts-trino || true)";         [ -z "$h" ] || { trino="${trino:+$trino,}https://$h"; first_trino="${first_trino:-https://$h}"; }
         h="$(_route_host "$kc" dataproducts-minio || true)";         [ -z "$h" ] || minio="${minio:+$minio,}https://$h"
         h="$(_route_host "$kc" dataproducts-minio-console || true)"; [ -z "$h" ] || first_minio="${first_minio:-https://$h}"
+        # Trino の OIDC (サービスアカウント): サイトの Keycloak のトークン URL とクライアント ID (サイトの順にカンマ区切り)
+        h="$(_route_host "$kc" keycloak || true)"
+        if [ -n "$h" ]; then
+            tok_url="${tok_url:+$tok_url,}https://$h/realms/${TRINO_KC_REALM:-sso}/protocol/openid-connect/token"
+            tok_cid="${tok_cid:+$tok_cid,}${TRINO_KC_CLIENT:-datamesh-console-trino}"
+        fi
+        # Skupper コンソール (Network Observer) は、最初のサイトのものを使う
+        h="$(_route_host "$kc" skupper-network-observer || true)"; [ -z "$h" ] || sk_ui="${sk_ui:-https://$h}"
         host="$(_route_host "$kc" dataproducts-flink-console || true)"
         if [ -n "$host" ]; then flink="${flink:+$flink,}https://$host"; first_flink="${first_flink:-https://$host}"; fi
         host="$(_site_get "$kc" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[0].host}{"\n"}{end}' | grep apicurioregistry | head -1 || true)"
@@ -137,6 +145,15 @@ discover_live_env() {
     [ -n "${APICURIO_URL:-}" ] || { [ -z "$apic" ] || export APICURIO_URL="$apic"; }
     [ -n "${FLINK_UI_URL:-}" ] || { [ -z "$first_flink" ] || export FLINK_UI_URL="$first_flink"; }
     [ -n "${APICURIO_UI_URL:-}" ] || { [ -z "$first_apic" ] || export APICURIO_UI_URL="$first_apic"; }
+    [ -n "${TRINO_TOKEN_URL:-}" ] || { [ -z "$tok_url" ] || export TRINO_TOKEN_URL="$tok_url"; }
+    [ -n "${TRINO_CLIENT_ID:-}" ] || { [ -z "$tok_cid" ] || export TRINO_CLIENT_ID="$tok_cid"; }
+    [ -n "${SKUPPER_UI_URL:-}" ] || { [ -z "$sk_ui" ] || export SKUPPER_UI_URL="$sk_ui"; }
+    # Console が Skupper の状態を読む場所 (DH の RHDH 側の Skupper)。サイト名は、Site CR から探す
+    : "${SKUPPER_NAMESPACE:=quarkusdroneshop-rhdh}"; export SKUPPER_NAMESPACE
+    if [ -z "${SKUPPER_SITE:-}" ]; then
+        SKUPPER_SITE="$(oc get site -n "$SKUPPER_NAMESPACE" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+        export SKUPPER_SITE="${SKUPPER_SITE:-skupper-rhdh}"
+    fi
     host="$(_route_host "" backstage-developer-hub)"
     [ -z "$host" ] || [ -n "${DEVELOPERHUB_UI_URL:-}" ] || export DEVELOPERHUB_UI_URL="https://$host"
     echo -e "${GREEN}  FLINK_URL=${FLINK_URL:-(未検出)}${RESET}"
@@ -233,10 +250,26 @@ EOF
 
     # Deployment / Service / Route
     local live_env=""
-    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL; do
+    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL TRINO_TOKEN_URL TRINO_CLIENT_ID; do
         if [ -n "${!k:-}" ]; then live_env="${live_env}
             - {name: ${k}, value: \"${!k}\"}"; fi
     done
+    # Console が Skupper の Site を読む権限 (SKUPPER_NAMESPACE の namespace が無ければ、飛ばす)
+    if oc get ns "$SKUPPER_NAMESPACE" >/dev/null 2>&1; then
+        oc apply -n "$SKUPPER_NAMESPACE" -f - <<EOF >/dev/null
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: datamesh-console-skupper-read}
+rules:
+  - {apiGroups: [skupper.io], resources: [sites], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: datamesh-console-skupper-read}
+subjects: [{kind: ServiceAccount, name: default, namespace: ${NS}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: datamesh-console-skupper-read}
+EOF
+    fi
     # 実行時に登録したアプリ (POST /api/apps) を Pod 再起動後も残すための PVC
     oc apply -n "$NS" -f - <<EOF
 apiVersion: v1
@@ -282,7 +315,9 @@ spec:
             # トピック追加/削除の承認時に、登録を依頼する orchestrator
             - {name: ORCHESTRATOR_URL, value: "${ORCHESTRATOR_URL:-}"}
             - name: APPS_API_TOKEN
-              valueFrom: {secretKeyRef: {name: datamesh-console-apps, key: token, optional: true}}${live_env}
+              valueFrom: {secretKeyRef: {name: datamesh-console-apps, key: token, optional: true}}
+            - name: TRINO_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: datamesh-console-trino-auth, key: TRINO_CLIENT_SECRET, optional: true}}${live_env}
           volumeMounts:
             - {name: data, mountPath: /data}
           readinessProbe: {httpGet: {path: /, port: 8080}, initialDelaySeconds: 3, periodSeconds: 10}

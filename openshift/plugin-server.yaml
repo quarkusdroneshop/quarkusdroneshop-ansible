@@ -82,3 +82,21 @@ spec:
   ports:
     - port: 8080
       targetPort: 8080
+---
+# RHDH (backstage-developer-hub) から plugin-proxy-server への通信を許可する。
+# RHDH オペレーターの NetworkPolicy (backstage-netpol-*-default-deny) が、既定で egress を拒否するため。
+# これが無いと、install-dynamic-plugins の initContainer が plugin-proxy-server に届かず、起動できない。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backstage-to-plugin-proxy
+spec:
+  podSelector:
+    matchLabels: {rhdh.redhat.com/app: backstage-developer-hub}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: plugin-proxy-server}
+      ports:
+        - {protocol: TCP, port: 8080}
