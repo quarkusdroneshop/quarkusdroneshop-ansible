@@ -9,6 +9,7 @@
 #   ./droneshop.sh stop       [opts]      アプリを replicas=0 に (クラスタ/オペレーターは残す)
 #   ./droneshop.sh start      [opts]      stop したアプリを元の replicas に戻す
 #   ./droneshop.sh status     [opts]      各クラスタの状態確認
+#   ./droneshop.sh secrets    check|apply  必要な Secret の確認 (check) / 足りないものだけ作成 (apply)。--rotate NAME で作り直し
 #   ./droneshop.sh login      [opts]      各クラスタへ oc login (サイト別 kubeconfig に保存)
 #   ./droneshop.sh doctor                 前提ツール・設定・ログイン状態の点検
 #   ./droneshop.sh stages                 ステージ一覧
@@ -55,10 +56,10 @@ die()  { printf '%s\n' "${RED}ERROR: $*${RESET}" >&2; exit 1; }
 # 引数
 # ----------------------------------------------------------------------------
 DRY_RUN=0; YES=0
-OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""
+OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""; OPT_ROTATE=""
 POSITIONAL=""
 
-usage() { sed -n '2,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -68,6 +69,7 @@ while [ $# -gt 0 ]; do
         --skip)    OPT_SKIP="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --from)    OPT_FROM="${2:-}"; shift 2 ;;
         --user)    OPT_USER="${2:-admin}"; shift 2 ;;
+        --rotate)  OPT_ROTATE="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --apps)    OPT_APPS="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --config)  CONFIG_FILE="${2:-}"; shift 2 ;;
         -n|--dry-run) DRY_RUN=1; shift ;;
@@ -390,6 +392,7 @@ do_stage() {
             done
             # shellcheck disable=SC2086
             in_site "$site" env $_x "$SCRIPTS/datamesh-console.sh" deploy ;;
+        secrets)       run_secrets apply ;;
         aiagent)
             if [ "$ENABLE_AIAGENT" != 1 ]; then warn "  ENABLE_AIAGENT!=1 のためスキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
@@ -478,9 +481,20 @@ scale_apps() {
 }
 
 # ----------------------------------------------------------------------------
+# Secret の確認/作成 (script/secrets.sh)。全サイトの kubeconfig を渡し、secrets.sh が各クラスターを直接読む
+run_secrets() {
+    local mode="$1" s args=() envs=()
+    for s in $ALL_SITES; do envs+=("SITE_KUBECONFIG_$s=$(site_kc "$s")"); done
+    [ -n "$OPT_SITES" ] && args+=(--site "$(echo "$OPT_SITES" | tr ' ' ',')")
+    [ -n "$OPT_ONLY" ] && [ "$CMD" = secrets ] && args+=(--only "$(echo "$OPT_ONLY" | tr ' ' ',')")
+    [ -n "$OPT_ROTATE" ] && args+=(--rotate "$(echo "$OPT_ROTATE" | tr ' ' ',')")
+    [ "$DRY_RUN" = 1 ] && args+=(--dry-run)
+    env "${envs[@]}" "$SCRIPTS/secrets.sh" "$mode" ${args[@]+"${args[@]}"}
+}
+
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH"
+PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH"
 PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
@@ -712,6 +726,7 @@ case "$CMD" in
     login)
         for s in $(selected_sites); do site_login "$s" || exit 1; done ;;
     init)    cmd_init ;;
+    secrets) case "${POSITIONAL:-check}" in check|apply) run_secrets "${POSITIONAL:-check}" ;; *) die "secrets の対象は check|apply です" ;; esac ;;
     doctor)  cmd_doctor ;;
     stages)  cmd_stages ;;
     ""|-h|--help|help) usage ;;

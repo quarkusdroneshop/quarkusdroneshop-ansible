@@ -273,3 +273,26 @@ Pipeline は `quarkusdroneshop-cicd` プロジェクトに投入されます。�
 | `SKUPPER_PHASE=issue\|link` | Skupper deploy を前半 (発行) / 後半 (結合) に分ける |
 | `SKUPPER_NAMESPACE=<ns>` | Skupper の対象 namespace を指定 |
 | `PIPELINE_APPS="web counter"` / `all` | `pipeline deploy` のメニューを省略 |
+
+## Secret の確認と自動作成 (`droneshop.sh secrets`)
+
+クラスターを作り直しても、必要な Secret を自動で用意する。値は、画面にもログにも出さない (名前とキー名と、有無だけ)。
+
+```bash
+./droneshop.sh secrets check                       # 読み取りのみ。あるか・キーが揃っているか
+./droneshop.sh secrets apply --dry-run             # 何を作るかだけ表示
+./droneshop.sh secrets apply                       # 足りないものだけ作る (既にあるものは上書きしない)
+./droneshop.sh secrets apply --rotate asite-mm2-pause-token   # 指定したものを、作り直す
+```
+
+`up` の最後のステージ `secrets` でも、同じ `apply` が走る。
+
+| 区分 | Secret | 作り方 |
+|---|---|---|
+| 導出 | `{a,b,c}site-{mm2-pause,k8s-view,db-reader}-token` (DH `ai-agent-platform`) | 各サイトの kubeconfig で、サービスアカウントと namespace 内だけの権限を作り、長期トークンを取る。サイトのパスワードは不要 |
+| 導出 | `approval-flow-endpoint` (A/B/C `quarkusdroneshop-cicd`) | URL は DH の Console の Route、トークンは `datamesh-console-apps` |
+| 導出 | `datamesh-console-trino-auth` (DH `datamesh-console`) | A/B/C の Keycloak (レルム `sso`、クライアント `datamesh-console-trino`) から取り、サイトの順に、カンマでつなぐ |
+| 外部 | `coding-github-token`、`coding-anthropic-key` (DH `ai-agent-platform`) | `.droneshop/secrets.env` (雛形: `secrets.env.example`)。未設定なら飛ばす |
+
+- ai-agent-platform の Secret を作ると、orchestrator を再起動する (環境変数は、起動時に読まれるため)。`NO_RESTART=1` で止められる。
+- 対象外: `datamesh-console-kafka` (Console の Deployment が参照していない)、`anthropic-api-key` (参照元が見つかっていない)、cert-manager の ClusterIssuer と AWS/ZeroSSL の認証 (クラスターの作成側が入れたもの)。
