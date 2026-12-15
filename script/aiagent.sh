@@ -14,7 +14,7 @@
 #   ./script/aiagent.sh deploy-latest   - ai-agent-cicd パイプラインの最新ビルドイメージのみ反映
 #   ./script/aiagent.sh vllm            - vLLM モデルサービングをデプロイ
 #   ./script/aiagent.sh keycloak        - Keycloak レルム/クライアント/初期ユーザーの作成
-#   ./script/aiagent.sh mm2-tokens      - A/B/CサイトのKafka書き込み用トークンを設定
+#   ./script/aiagent.sh mm2-tokens      - A/B/CサイトのKafka書き込み用トークンを設定 (kubeconfig があれば、パスワード入力なし)
 #   ./script/aiagent.sh status          - 全コンポーネントの状態確認
 #   ./script/aiagent.sh logs            - AI Agent の最新ログを表示
 #   ./script/aiagent.sh cleanup         - AI Agent Platform を削除
@@ -69,7 +69,7 @@ usage() {
     echo "  $0 build-agent   ローカルの datamesh-ai-agent-platform から orchestrator イメージを OpenShift 上でビルドして反映"
     echo "                    (LLM_API_BASE_URL/LLM_MODEL/LLM_API_KEY を指定すると外部 LLM API (DeepSeek 等) を使う)"
     echo "  $0 keycloak      Keycloak レルム/クライアント(business-api, chat-ui=Datamesh Console のログイン用)/初期ユーザーの作成 (べき等)"
-    echo "  $0 mm2-tokens    A/B/CサイトのKafka書き込み用トークンを対話入力し、ai-agent-platformに反映"
+    echo "  $0 mm2-tokens    A/B/CサイトのKafka書き込み用トークンを ai-agent-platform に反映 (サイトの kubeconfig があれば自動。無いサイトだけ対話入力)"
     echo "  $0 deploy        AI Agent Platform を dev 環境にデプロイ"
     echo "  $0 deploy-prod   AI Agent Platform を prod 環境にデプロイ (確認あり)"
     echo "  $0 deploy-latest ai-agent-cicd パイプラインの最新ビルドイメージのみを反映"
@@ -464,13 +464,42 @@ _mm2_login_and_provision() {
     [ -n "$token" ] && echo "$token"
 }
 
+# 既定: サイトの kubeconfig (.droneshop/kubeconfig-<A|B|C>、または SITE_KUBECONFIG_<X>) があるサイトは、
+# secrets.sh に任せる (パスワード入力なし。足りないときだけ作る。作り直しは droneshop.sh secrets apply --rotate)。
+# kubeconfig が無い、またはログインが切れているサイトだけ、従来どおり対話入力にする。
 mm2_tokens() {
+    local state="${DRONESHOP_STATE_DIR:-$SCRIPT_DIR/../.droneshop}" letter var kc names="" manual=0 lower
+    _mm2_skip=""
+    for letter in A B C; do
+        var="SITE_KUBECONFIG_$letter"; kc="${!var:-$state/kubeconfig-$letter}"
+        lower="$(echo "$letter" | tr 'A-C' 'a-c')site"
+        if [ -f "$kc" ] && KUBECONFIG="$kc" oc whoami >/dev/null 2>&1; then
+            names="${names:+$names,}${lower}-mm2-pause-token"; _mm2_skip="$_mm2_skip $lower"
+        else
+            manual=1
+        fi
+    done
+    if [ -n "$names" ]; then
+        # DH (この Secret を置くクラスター) は、現在の接続先を使う。SITE_KUBECONFIG_DH があればそれを優先
+        local dh="${SITE_KUBECONFIG_DH:-$state/kubeconfig-DH}"
+        [ -f "$dh" ] || dh="${KUBECONFIG:-$HOME/.kube/config}"
+        echo -e "${BLUE}kubeconfig のあるサイトは、パスワード入力なしで反映します: ${names}${RESET}"
+        SITE_KUBECONFIG_DH="$dh" "$SCRIPT_DIR/secrets.sh" apply --only "$names" || return 1
+    fi
+    if [ "$manual" = 1 ]; then
+        echo -e "${YELLOW}kubeconfig が無い (またはログイン切れの) サイトがあります。そのサイトだけ、従来の対話入力で設定します${RESET}"
+        _mm2_tokens_interactive
+    fi
+}
+
+_mm2_tokens_interactive() {
     _sync_repo
 
     echo -e "${BLUE}A/B/Cサイトの Kafka書き込み用トークンを設定します(不要なサイトは空Enterでスキップ)${RESET}"
 
     local site prefix server_var token_var server token ctx
     for site in asite bsite csite; do
+        case " ${_mm2_skip:-} " in *" $site "*) continue ;; esac   # kubeconfig で反映済みのサイトは、聞かない
         prefix="$(echo "$site" | tr '[:lower:]' '[:upper:]')"
         server_var="${prefix}_MM2_API_SERVER"
         token_var="${prefix}_MM2_TOKEN"
