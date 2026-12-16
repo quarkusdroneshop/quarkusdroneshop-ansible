@@ -16,6 +16,9 @@
 #   KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh            # 作成/更新して反映
 #   DRY_RUN=1 KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh  # 差分だけ表示
 #   HOSTS="a.elb.amazonaws.com b.elb.amazonaws.com" ...         # サイトの kubeconfig が無いとき、ホスト名を直接指定
+#   INSTALL_CRON=1 KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh
+#                                                               # 反映に加えて、定期更新の CronJob (kafka-egress-refresh、毎時) を入れる。
+#                                                               # ELB のホスト名は ConfigMap に持つので、CronJob は各サイトの kubeconfig が要らない。
 #
 # 必要: oc, python3, dig(または getent)。各サイトの kubeconfig は SITE_KUBECONFIG_A/B/C
 #       (既定: .droneshop/kubeconfig-A/B/C)。HOSTS を指定すれば不要。
@@ -78,3 +81,66 @@ print(json.dumps({
                          "ports": [{"port": 9094, "protocol": "TCP"}]}]}}))
 PY
 echo "NetworkPolicy ${NP} を反映しました"
+
+# ---- 定期更新 (CronJob) ----
+# ELB の IP は、数日で変わる。ホスト名 (Kafka の advertisedHost) は変わらないので、DH の中で、DNS を解決し直して、
+# NetworkPolicy の IP を更新する。ホスト名は ConfigMap に持つ。
+if [ "${INSTALL_CRON:-0}" = 1 ]; then
+    CJ_NAME="${CRON_NAME:-kafka-egress-refresh}"
+    IMAGE="$(oc -n "$NS" get deploy ai-agent-orchestrator -o jsonpath='{.spec.template.spec.containers[0].image}')"
+    HOSTS_LIST="$(echo $hosts | tr ' ' '\n' | sort -u | grep -v '^$' | tr '\n' ' ')"
+    HOSTS_LIST="$HOSTS_LIST" CJ_NAME="$CJ_NAME" NSN="$NS" NPN="$NP" IMAGE="$IMAGE" SCHEDULE="${CRON_SCHEDULE:-17 * * * *}" python3 - <<'PY' | oc apply -f -
+import json, os
+ns, name, np_ = os.environ["NSN"], os.environ["CJ_NAME"], os.environ["NPN"]
+SCRIPT = r'''import json, os, socket, ssl, sys, urllib.request
+SA = "/var/run/secrets/kubernetes.io/serviceaccount/"
+ns, np_ = open(SA + "namespace").read().strip(), os.environ["POLICY"]
+hosts = open("/config/hosts").read().split()
+ips, bad = set(), []
+for h in hosts:
+    try:
+        ips |= {r[4][0] for r in socket.getaddrinfo(h, 9094, socket.AF_INET, socket.SOCK_STREAM)}
+    except OSError as e:
+        bad.append("%s (%s)" % (h, e))
+if bad or not ips:
+    # 一部でも解決できないときは更新しない (DNS の一時的な失敗で、許可する IP を、減らさないため)
+    print("解決できないホストがあるため、更新しません:", bad); sys.exit(1)
+url = "https://kubernetes.default.svc/apis/networking.k8s.io/v1/namespaces/%s/networkpolicies/%s" % (ns, np_)
+ctx = ssl.create_default_context(cafile=SA + "ca.crt")
+tok = open(SA + "token").read().strip()
+def call(method, body=None, ctype="application/json"):
+    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None,
+                                 headers={"Authorization": "Bearer " + tok, "Content-Type": ctype})
+    return json.load(urllib.request.urlopen(req, context=ctx, timeout=20))
+cur = call("GET")
+old = {t["ipBlock"]["cidr"] for e in cur["spec"].get("egress", []) for t in e.get("to", []) if "ipBlock" in t}
+new = {ip + "/32" for ip in ips}
+print("追加:", sorted(new - old)); print("削除:", sorted(old - new))
+if new != old:
+    call("PATCH", {"spec": {"egress": [{"to": [{"ipBlock": {"cidr": c}} for c in sorted(new)], "ports": [{"port": 9094, "protocol": "TCP"}]}]}},
+         "application/merge-patch+json")
+    print("NetworkPolicy を更新しました")
+'''
+objs = [
+ {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": ns},
+  "data": {"hosts": "\n".join(os.environ["HOSTS_LIST"].split()) + "\n", "refresh.py": SCRIPT}},
+ {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": name, "namespace": ns}},
+ {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": name, "namespace": ns},
+  "rules": [{"apiGroups": ["networking.k8s.io"], "resources": ["networkpolicies"], "resourceNames": [np_], "verbs": ["get", "patch"]}]},
+ {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": name, "namespace": ns},
+  "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name},
+  "subjects": [{"kind": "ServiceAccount", "name": name, "namespace": ns}]},
+ {"apiVersion": "batch/v1", "kind": "CronJob", "metadata": {"name": name, "namespace": ns},
+  "spec": {"schedule": os.environ["SCHEDULE"], "concurrencyPolicy": "Forbid", "successfulJobsHistoryLimit": 1, "failedJobsHistoryLimit": 2,
+           "jobTemplate": {"spec": {"backoffLimit": 1, "activeDeadlineSeconds": 300, "template": {"metadata": {"labels": {"app": name}}, "spec": {
+             "restartPolicy": "Never", "serviceAccountName": name,
+             "containers": [{"name": "refresh", "image": os.environ["IMAGE"], "imagePullPolicy": "IfNotPresent",
+                             "command": ["python", "/config/refresh.py"], "env": [{"name": "POLICY", "value": np_}],
+                             "volumeMounts": [{"name": "config", "mountPath": "/config", "readOnly": True}],
+                             "resources": {"requests": {"cpu": "20m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}}}],
+             "volumes": [{"name": "config", "configMap": {"name": name}}]}}}}}},
+]
+print(json.dumps({"apiVersion": "v1", "kind": "List", "items": objs}))
+PY
+    echo "CronJob ${CJ_NAME} (schedule: ${CRON_SCHEDULE:-17 * * * *}) を入れました"
+fi

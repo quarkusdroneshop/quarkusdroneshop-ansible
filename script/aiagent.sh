@@ -1107,6 +1107,17 @@ deploy() {
     fi
     echo -e "${GREEN}  → Kustomize (${OVERLAY}) を適用しました${RESET}"
 
+    # A/B/C の Kafka (AWS ELB) への 9094 の許可 (NetworkPolicy ai-agent-kafka-egress) は、ELB の IP が数日で変わるため
+    # git に書かず、script/refresh-kafka-egress.sh が管理する。今の IP を反映し、定期更新の CronJob も入れる。
+    # サイトの kubeconfig が無いなど、失敗しても、デプロイは止めない (後で単独で実行できる)。
+    if [ -x "${SCRIPT_DIR}/refresh-kafka-egress.sh" ]; then
+        if INSTALL_CRON=1 AI_AGENT_NAMESPACE="${AI_AGENT_NAMESPACE}" "${SCRIPT_DIR}/refresh-kafka-egress.sh" >/dev/null 2>&1; then
+            echo -e "${GREEN}  → Kafka (9094) の送信許可を更新し、定期更新 (kafka-egress-refresh) を入れました${RESET}"
+        else
+            echo -e "${YELLOW}  Kafka (9094) の送信許可の更新に失敗しました。後で ./script/refresh-kafka-egress.sh を実行してください${RESET}"
+        fi
+    fi
+
     # kustomize は mcp-server 等を quay.io の :latest に戻すことがある。内部レジストリに
     # :dev イメージ (build-agent / Tekton が作る) があるものは、そちらを参照させる
     local _c
