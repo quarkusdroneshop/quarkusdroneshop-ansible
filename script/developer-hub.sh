@@ -1090,6 +1090,11 @@ pipeline() {
     local NAMESPACE="${3:-quarkusdroneshop-cicd}"
     local GIT_OWNER="${4:-quarkusdroneshop}"
     local PIPELINE_FILE="$REPO_ROOT/../tekton-pipelines/${APP_NAME}/pipeline/deploy-pipeline.yaml"
+    # アプリのリポジトリの中に Pipeline があれば、そちらを優先する (無ければ tekton-pipelines の定義)
+    local REPO_PIPELINE_FILE="$REPO_ROOT/../${APP_NAME}/pipeline/${APP_NAME}/pipeline/deploy-pipeline.yaml"
+    if [ -f "$REPO_PIPELINE_FILE" ]; then
+        PIPELINE_FILE="$REPO_PIPELINE_FILE"
+    fi
 
     echo -e "${BLUE}Pipeline セットアップ: ${APP_NAME} in ${NAMESPACE}${RESET}"
 

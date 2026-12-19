@@ -262,6 +262,26 @@ pipeline_deploy() {
 
     cd "$REPO_ROOT/../tekton-pipelines"
 
+    # アプリの Pipeline の定義を出力する。
+    # アプリのリポジトリに pipeline/quarkusdroneshop-<app>/ があれば、それを使う (共通の Task は
+    # tekton-pipelines/common-functions を、先に出力する)。無ければ、従来どおり tekton-pipelines の定義を使う。
+    _pipeline_manifest() {
+        local app="$1" repo dir
+        case "$app" in
+            homeofficebackend) repo="quarkusdroneshop-homeoffice" ;;
+            *)                 repo="quarkusdroneshop-$app" ;;
+        esac
+        dir="$REPO_ROOT/../$repo/pipeline/quarkusdroneshop-$app"
+        if [ -f "$dir/kustomization.yaml" ]; then
+            echo "  $app: リポジトリ内の Pipeline を使います ($repo/pipeline/quarkusdroneshop-$app)" >&2
+            kustomize build common-functions
+            echo "---"
+            kustomize build "$dir"
+        else
+            kustomize build "quarkusdroneshop-$app"
+        fi
+    }
+
     # 1アプリ分の PipelineRun 再作成 + kustomize 適用
     _pipeline_apply_app() {
         local app="$1"
@@ -271,14 +291,14 @@ pipeline_deploy() {
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
         oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
         oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
-        kustomize build "quarkusdroneshop-$app" | oc apply -f -
+        _pipeline_manifest "$app" | oc apply -f -
         # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
         # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
         sleep 8
         if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
             echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
             oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
-            kustomize build "quarkusdroneshop-$app" | oc apply -f -
+            _pipeline_manifest "$app" | oc apply -f -
         fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン
