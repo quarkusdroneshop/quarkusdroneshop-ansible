@@ -16,6 +16,9 @@
 #   KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh            # 作成/更新して反映
 #   DRY_RUN=1 KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh  # 差分だけ表示
 #   HOSTS="a.elb.amazonaws.com b.elb.amazonaws.com" ...         # サイトの kubeconfig が無いとき、ホスト名を直接指定
+#   Kafka 以外 (例: A/B/C のレジストリの Route、HTTP の 80) も、同じ仕組みで許可できる:
+#     KAFKA_EGRESS_POLICY=ai-agent-registry-egress EGRESS_PORT=80 CRON_NAME=registry-egress-refresh \
+#     HOSTS="<Route のホスト名 ...>" INSTALL_CRON=1 KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh
 #   INSTALL_CRON=1 KUBECONFIG=<DH> ./script/refresh-kafka-egress.sh
 #                                                               # 反映に加えて、定期更新の CronJob (kafka-egress-refresh、毎時) を入れる。
 #                                                               # ELB のホスト名は ConfigMap に持つので、CronJob は各サイトの kubeconfig が要らない。
@@ -29,6 +32,7 @@ NS="${AI_AGENT_NAMESPACE:-ai-agent-platform}"
 NP="${KAFKA_EGRESS_POLICY:-ai-agent-kafka-egress}"
 BASE_NP="${NETWORKPOLICY:-ai-agent-policy}"      # podSelector を揃える元
 export DR="${DRY_RUN:-0}"
+PORT="${EGRESS_PORT:-9094}"      # 許可するポート (Kafka: 9094。レジストリの Route (HTTP): 80)
 
 hosts="${HOSTS:-}"
 if [ -z "$hosts" ]; then
@@ -69,16 +73,16 @@ print("追加: ", sorted(new-old)); print("削除: ", sorted(old-new))
 PY
 [ "$DR" = 1 ] && exit 0
 
-IPS="$ips" SEL="$sel" NSN="$NS" NPN="$NP" python3 - <<'PY' | oc apply -f -
+IPS="$ips" SEL="$sel" NSN="$NS" NPN="$NP" PORT="$PORT" python3 - <<'PY' | oc apply -f -
 import json, os
 print(json.dumps({
     "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
     "metadata": {"name": os.environ["NPN"], "namespace": os.environ["NSN"],
                  "labels": {"app.kubernetes.io/managed-by": "refresh-kafka-egress.sh"},
-                 "annotations": {"note": "A/B/C の Kafka (AWS ELB) への 9094 egress。IP は script/refresh-kafka-egress.sh が更新する。git には書かない"}},
+                 "annotations": {"note": "A/B/C への egress (Kafka の 9094 など。ポートは EGRESS_PORT)。IP は script/refresh-kafka-egress.sh が更新する。git には書かない"}},
     "spec": {"podSelector": json.loads(os.environ["SEL"]), "policyTypes": ["Egress"],
              "egress": [{"to": [{"ipBlock": {"cidr": ip + "/32"}} for ip in sorted(os.environ["IPS"].split())],
-                         "ports": [{"port": 9094, "protocol": "TCP"}]}]}}))
+                         "ports": [{"port": int(os.environ["PORT"]), "protocol": "TCP"}]}]}}))
 PY
 echo "NetworkPolicy ${NP} を反映しました"
 
@@ -89,7 +93,7 @@ if [ "${INSTALL_CRON:-0}" = 1 ]; then
     CJ_NAME="${CRON_NAME:-kafka-egress-refresh}"
     IMAGE="$(oc -n "$NS" get deploy ai-agent-orchestrator -o jsonpath='{.spec.template.spec.containers[0].image}')"
     HOSTS_LIST="$(echo $hosts | tr ' ' '\n' | sort -u | grep -v '^$' | tr '\n' ' ')"
-    HOSTS_LIST="$HOSTS_LIST" CJ_NAME="$CJ_NAME" NSN="$NS" NPN="$NP" IMAGE="$IMAGE" SCHEDULE="${CRON_SCHEDULE:-17 * * * *}" python3 - <<'PY' | oc apply -f -
+    HOSTS_LIST="$HOSTS_LIST" CJ_NAME="$CJ_NAME" EGRESS_PORT="$PORT" NSN="$NS" NPN="$NP" IMAGE="$IMAGE" SCHEDULE="${CRON_SCHEDULE:-17 * * * *}" python3 - <<'PY' | oc apply -f -
 import json, os
 ns, name, np_ = os.environ["NSN"], os.environ["CJ_NAME"], os.environ["NPN"]
 SCRIPT = r'''import json, os, socket, ssl, sys, urllib.request
@@ -99,7 +103,7 @@ hosts = open("/config/hosts").read().split()
 ips, bad = set(), []
 for h in hosts:
     try:
-        ips |= {r[4][0] for r in socket.getaddrinfo(h, 9094, socket.AF_INET, socket.SOCK_STREAM)}
+        ips |= {r[4][0] for r in socket.getaddrinfo(h, int(os.environ["PORT"]), socket.AF_INET, socket.SOCK_STREAM)}
     except OSError as e:
         bad.append("%s (%s)" % (h, e))
 if bad or not ips:
@@ -117,7 +121,7 @@ old = {t["ipBlock"]["cidr"] for e in cur["spec"].get("egress", []) for t in e.ge
 new = {ip + "/32" for ip in ips}
 print("追加:", sorted(new - old)); print("削除:", sorted(old - new))
 if new != old:
-    call("PATCH", {"spec": {"egress": [{"to": [{"ipBlock": {"cidr": c}} for c in sorted(new)], "ports": [{"port": 9094, "protocol": "TCP"}]}]}},
+    call("PATCH", {"spec": {"egress": [{"to": [{"ipBlock": {"cidr": c}} for c in sorted(new)], "ports": [{"port": int(os.environ["PORT"]), "protocol": "TCP"}]}]}},
          "application/merge-patch+json")
     print("NetworkPolicy を更新しました")
 '''
@@ -135,7 +139,7 @@ objs = [
            "jobTemplate": {"spec": {"backoffLimit": 1, "activeDeadlineSeconds": 300, "template": {"metadata": {"labels": {"app": name}}, "spec": {
              "restartPolicy": "Never", "serviceAccountName": name,
              "containers": [{"name": "refresh", "image": os.environ["IMAGE"], "imagePullPolicy": "IfNotPresent",
-                             "command": ["python", "/config/refresh.py"], "env": [{"name": "POLICY", "value": np_}],
+                             "command": ["python", "/config/refresh.py"], "env": [{"name": "POLICY", "value": np_}, {"name": "PORT", "value": os.environ["EGRESS_PORT"]}],
                              "volumeMounts": [{"name": "config", "mountPath": "/config", "readOnly": True}],
                              "resources": {"requests": {"cpu": "20m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}}}],
              "volumes": [{"name": "config", "configMap": {"name": name}}]}}}}}},
