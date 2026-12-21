@@ -339,6 +339,8 @@ do_stage() {
     case "$stage" in
         # ---------------- up ----------------
         login)         site_login "$site" ;;
+        # Prometheus の保持を絞る (既定 15 日・上限なしだと、単一ノードで DiskPressure になる)。他のステージより前に入れる
+        monitoring)    in_site "$site" "$SCRIPTS/monitoring-retention.sh" ;;
         rhdh-setup)    in_site "$site" "$SCRIPTS/developer-hub.sh" setup ;;
         keycloak)
             # Keycloak 本体があっても rhdh レルム/クライアント/ユーザーが無いことがあるため、
@@ -502,7 +504,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
+PLAN_UP="login:ALL monitoring:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
 PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"

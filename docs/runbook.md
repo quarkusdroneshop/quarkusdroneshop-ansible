@@ -124,19 +124,20 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | # | ステージ | 対象 | 実体 |
 |---|---|---|---|
 | 1 | `login` | 全サイト | `oc login` |
-| 2 | `rhdh-setup` | DH | `developer-hub.sh setup` |
-| 3 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
-| 4 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Skupper Operator / Tekton / Flink・MinIO・Trino) |
-| 5 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
-| 6 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
-| 7 | `skupper-dh` | DH | A/B/C へリンク |
-| 8 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
-| 9 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
-| 10 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
-| 11 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
-| 12 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
-| 13 | `openmetadata` | DH | `openmetadata.sh deploy` |
-| 14 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
+| 2 | `monitoring` | 全サイト | `monitoring-retention.sh` (Prometheus の保持を 3 日・5GB に絞る。既存の `cluster-monitoring-config` は他の設定を残してマージ。冪等。Pod が作り直され、メトリクス履歴は消える) |
+| 3 | `rhdh-setup` | DH | `developer-hub.sh setup` |
+| 4 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
+| 5 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Skupper Operator / Tekton / Flink・MinIO・Trino) |
+| 6 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
+| 7 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
+| 8 | `skupper-dh` | DH | A/B/C へリンク |
+| 9 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
+| 10 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
+| 11 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
+| 12 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
+| 13 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
+| 14 | `openmetadata` | DH | `openmetadata.sh deploy` |
+| 15 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
 
 `config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
 焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`
