@@ -86,17 +86,17 @@ data:
       # Test Report プラグイン（内部HTTPサーバーからtgz配信）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-test-report-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-9oSYJ+oTOqZS/tPCa/x8/30tAifmA7FIXftz19QfvO1WNDzqzsWMH1tPHQuczesQJT7JRSGN9rOKfDCl3Hukdg=='
+        integrity: 'sha512-/U7sqXFleHwkR47MD7TBa/pZdvYnhfqW9Ve+HShVHsPVPW5V48yEe1mvHesK+le5LJiUf09joyZqvFXtPPmB+Q=='
         # RHDH 2.1(NFS): mountPoints/entityTabs は不要。プラグインが ./alpha で entity-content を登録する
       # データカタログ プラグイン（OpenMetadata Explore へのリンク）
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-data-catalog-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-CutlfGCWLZI1tO6ToYhahXVYe1mmRihCFfIbvexWlSybnx6Jt2jFR7BwVKKP7C7B5sB1baZeW4YnaztfO2cpNQ=='
+        integrity: 'sha512-6H1yLDdBjqusLdYGj06hFTbgiu9HZFXSPWjvFV8ZXi+tsZEPsGl2ah3fTbHx9MEP9BjUcu2VUMEpi5ZqNq6kuw=='
         # RHDH 2.1(NFS): mountPoints/entityTabs は不要。プラグインが ./alpha で entity-content を登録する
       # サイドバーのカスタムメニュー(旧 menuItems の NFS 版)。DataProduct/データカタログ/データプロダクト/システム/テスト
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-menu-links-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-c2bQLVJLolaoKhzCgSxRUfRJF98gW2q00VmqwCQorSLRTmCcOa4yooKYjFQVOHhTkuaKCyDG7TEKu/XDQPzoWw=='
+        integrity: 'sha512-oYDlk/rmoUyfvsdwpdY+pOWGmZdXRIAxhT6D5s5TgNfwSVcOwlo4dPWh6eFPc7GoiLtqcgLhcRc/BCptbeVCBg=='
 
       # Kafka トピック作成依頼 Scaffolder アクション（存在しなければAI Agentが新規作成）
       # Software Template (kafka-topic-request-template.yaml) の kafka:topic:request ステップから呼ばれる。
@@ -112,7 +112,7 @@ data:
       # tgz を配信する前に apply しないこと (404 で RHDH が起動しなくなる)。
       - package: 'http://plugin-proxy-server.quarkusdroneshop-rhdh.svc.cluster.local:8080/internal-plugin-coding-spec-field-dynamic-0.1.0.tgz'
         enabled: true
-        integrity: 'sha512-RImPqeYlYXcXQNHC8tgYthugvEno0YxZbtwYWq+00lj3ewhELqchNBt6CW6mqGgzP74GGd2y8dVVPrDS7a8q/w=='
+        integrity: 'sha512-i32PqhY+pDtStJNAsHNCtaDbkA5tXHdGJvql08wIztPJeO8sz/MdkkikeUkrvkrXuZHWe1ragsUlO0/Hh4GTBw=='
 
       # Skupper ネットワークコンソール プラグイン（Skupper Network Observer を iframe 埋め込み）
       # NOTE: integrity は script/developer-hub.sh update-plugin で実ビルド後に自動更新される。
