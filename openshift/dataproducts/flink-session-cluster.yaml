@@ -58,7 +58,9 @@ spec:
   serviceAccount: flink
   jobManager:
     resource:
-      memory: "1024m"
+      # 1GB では、JVM の外 (S3・Netty などのネイティブメモリ) を含めた実使用が、上限に張り付いて、
+      # OOMKilled を繰り返した (A サイトで再起動 18 回)。2GB に上げる。
+      memory: "2048m"
       cpu: 1
   taskManager:
     resource:
