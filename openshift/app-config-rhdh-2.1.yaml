@@ -365,14 +365,6 @@ data:
           Cookie:
             $env: "${ARGOCD_AUTH_TOKEN}"
 
-      # Datamesh Console の受け口 (スキャフォールドが、新しいアプリを「承認待ち」で届ける)
-      '/datamesh-console':
-        target: "${DATAMESH_CONSOLE_URL}"
-        changeOrigin: true
-        secure: false
-        headers:
-          X-Console-Token: "${DATAMESH_CONSOLE_API_TOKEN}"
-
       '/kubernetes-api':
         target: "${K8S_CLUSTER_URL}"
         changeOrigin: true
