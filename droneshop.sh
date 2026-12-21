@@ -351,6 +351,12 @@ do_stage() {
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         config) sync_site_config "$site" && { [ "$site" = C ] && heal_homeoffice_env "$site"; true; } ;;
+        gitops-setup)
+            # A・B・C で、アプリを Argo CD で配備できる状態にする (Operator・ラベル・品質ゲートの RBAC)。
+            # アプリの Application は、cicd ステージ (pipeline deploy) が、Pipeline の適用の前に作る。
+            apps="$(site_apps "$site")"
+            if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
+            in_site "$site" "$SCRIPTS/gitops.sh" setup ;;
         cicd)
             apps="$(site_apps "$site")"
             if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
@@ -418,6 +424,7 @@ do_stage() {
         openmetadata-down)  in_site "$site" "$SCRIPTS/openmetadata.sh" cleanup ;;
         rhdh-down)          in_site "$site" "$SCRIPTS/developer-hub.sh" cleanup ;;
         dataproducts-down)  in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts cleanup ;;
+        gitops-setup-down)  apps="$(site_apps "$site")"; in_site "$site" env GITOPS_APPS="$apps" "$SCRIPTS/gitops.sh" setup-down ;;
         cicd-down)          in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline cleanup ;;
         skupper-down)
             if [ "$site" = DH ]; then
@@ -495,8 +502,8 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
-PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
+PLAN_UP="login:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
+PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
 
@@ -716,11 +723,11 @@ case "$CMD" in
     redeploy)
         ensure_logins
         case "${POSITIONAL:-apps}" in
-            apps)         run_plan "config:A,B,C cicd:A,B,C" ;;
+            apps)         run_plan "config:A,B,C gitops-setup:A,B,C cicd:A,B,C" ;;
             dataproducts) run_plan "dataproducts:A,B,C" ;;
             skupper)      run_plan "skupper-retoken:A,B,C,DH" ;;
             rhdh)         run_plan "rhdh-update:DH" ;;
-            all)          run_plan "skupper-retoken:A,B,C,DH config:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
+            all)          run_plan "skupper-retoken:A,B,C,DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
             *) die "redeploy の対象は apps|dataproducts|skupper|rhdh|all です" ;;
         esac ;;
     status)  ensure_logins; cmd_status ;;

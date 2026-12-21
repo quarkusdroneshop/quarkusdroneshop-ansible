@@ -282,10 +282,35 @@ pipeline_deploy() {
         fi
     }
 
+    # アプリの Argo CD Application を作る (無いときだけ)。
+    # Pipeline の最後の argocd-release が、この Application を更新・Sync するため、Pipeline の適用 (PipelineRun の
+    # 起動を含む) より前に必要。アプリのリポジトリに argocd/application.yaml が無いアプリ (customermocker など) は、
+    # 何もしない。Argo CD が無いときは、警告だけ出す (gitops-setup ステージが先に必要)。
+    _argocd_application_apply() {
+        local app="$1" repo f name
+        case "$app" in
+            homeofficebackend) repo="quarkusdroneshop-homeoffice" ;;
+            *)                 repo="quarkusdroneshop-$app" ;;
+        esac
+        f="$REPO_ROOT/../$repo/argocd/application.yaml"
+        [ -f "$f" ] || return 0
+        if ! oc get crd applications.argoproj.io >/dev/null 2>&1; then
+            echo -e "${YELLOW}  $app: Argo CD が無いため、Application を作れません (gitops-setup ステージが先に必要です)${RESET}" >&2
+            return 0
+        fi
+        name="$(awk '/^  name:/{print $2; exit}' "$f")"
+        if oc get application.argoproj.io "$name" -n openshift-gitops >/dev/null 2>&1; then
+            echo "  $app: Application $name は既にあります (変更しません)"
+        else
+            oc apply -f "$f" >/dev/null && echo "  $app: Application $name を作りました"
+        fi
+    }
+
     # 1アプリ分の PipelineRun 再作成 + kustomize 適用
     _pipeline_apply_app() {
         local app="$1"
         echo "実行中: $app"
+        _argocd_application_apply "$app"
         local prname="build-and-push-quarkusdroneshop-$app"
         # 同名 PipelineRun を消すとき、古い TaskRun が残ると Tekton が
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ

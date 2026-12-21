@@ -23,6 +23,12 @@
       when: not delete_deployment | bool
       tags: always
         
+    - name: OpenShift GitOps (Argo CD) installation
+      include_tasks: gitops-install.yml
+      when: not delete_deployment | bool
+      tags:
+        - gitops
+
     - name: AMQ Streams installation
       include_tasks: amq-streams-install.yml
       when: not delete_deployment | bool

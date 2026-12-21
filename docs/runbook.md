@@ -131,15 +131,27 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | 6 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
 | 7 | `skupper-dh` | DH | A/B/C へリンク |
 | 8 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
-| 9 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ) |
-| 10 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
-| 11 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
-| 12 | `openmetadata` | DH | `openmetadata.sh deploy` |
-| 13 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
+| 9 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
+| 10 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
+| 11 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
+| 12 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
+| 13 | `openmetadata` | DH | `openmetadata.sh deploy` |
+| 14 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
 
 `config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
 焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`
 で起動に失敗します。
+
+`gitops-setup` は `cicd` の前に必須です。各アプリの Pipeline は最後に `argocd-release` で、品質ゲートの結果を Argo CD の
+Application に反映します (通れば自動で Sync、通らなければ人が Sync)。そのため、Operator・Namespace のラベル・RBAC を
+`gitops-setup` が先に用意し、`pipeline deploy` が Pipeline を適用する前に、アプリの Application (`<アプリのリポジトリ>/argocd/application.yaml`、
+既にあれば変更しない) を作ります。`pipeline deploy` は PipelineRun も同時に起動するので、Application が後だと `argocd-release` が失敗します。
+新しいクラスターでは、本番の Deployment は、最初の Sync で Git の定義から作られます (`oc new-app` で作った Deployment の引き継ぎは要りません)。
+最初の PipelineRun で品質ゲートが通らなかったときは、Application が OutOfSync のままなので、人が Argo CD の画面で Sync してください。
+DH の `gitops` ステージ (最後) は、DH の Application (`datamesh-console` など) 用で、そのまま残っています。
+Ansible だけで構築する場合は、`tasks/gitops-install.yml` (タグ `gitops`) が Operator とラベルまでを入れます。RBAC と Application は、シェル側です。
+`down` では、`gitops-setup-down` がアプリの Application を消します (Operator は残します)。確認: `./tests/test_gitops_provision.sh`
+(偽の `oc` を使い、実クラスターには触れません。新規構築で通ることは、次回の構築まで確認できていません)。
 
 Skupper を `issue` と `link` の 2 段階に分けているのは、トークン発行が全サイトで済んでから結合するためです
 (従来は先に実行したサイトが、まだ無い他サイトのトークンを redeem して失敗していました)。

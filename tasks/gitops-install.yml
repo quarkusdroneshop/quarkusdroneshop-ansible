@@ -1,0 +1,39 @@
+---
+# OpenShift GitOps (Argo CD) の導入。アプリを Argo CD で配備し、品質ゲートで自動リリースするための土台。
+#   - Operator (Subscription)
+#   - アプリの Namespace に argocd.argoproj.io/managed-by=openshift-gitops を付ける
+# 品質ゲート用の RBAC (Role quality-gate-release) と、アプリの Application は、
+# シェル側 (script/gitops.sh setup、ocpdeploy.sh pipeline deploy) が作る。
+- name: Install OpenShift GitOps Operator
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'openshift-gitops-sub.yaml.j2') }}"
+  when: not delete_deployment | bool
+  tags:
+    - gitops
+
+- name: Wait for the Argo CD CRD
+  kubernetes.core.k8s_info:
+    api_version: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    name: applications.argoproj.io
+  register: argocd_crd
+  until: argocd_crd.resources | length > 0
+  retries: 60
+  delay: 10
+  when: not delete_deployment | bool
+  tags:
+    - gitops
+
+- name: Allow Argo CD to deploy into {{ project_namespace }}
+  kubernetes.core.k8s:
+    state: patched
+    kind: Namespace
+    name: "{{ project_namespace }}"
+    definition:
+      metadata:
+        labels:
+          argocd.argoproj.io/managed-by: openshift-gitops
+  when: not delete_deployment | bool
+  tags:
+    - gitops
