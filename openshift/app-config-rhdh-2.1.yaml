@@ -325,14 +325,36 @@ data:
       b-cluster: ${CLUSTER_DOMAIN_B}
       c-cluster: ${CLUSTER_DOMAIN_C}
 
+    # Argo CD (A・B・C・DH に、それぞれある)。インスタンス名は、アプリの catalog-info.yaml の argocd/instance-name と一致させる。
+    # 認証は、アクセストークン (読み取り専用のアカウント)。トークンは secrets-rhdh.yaml の ARGOCD_TOKEN_A / _B / _C / _DH に入れる。
+    # DH だけ、既存のユーザー名とパスワード (ARGOCD_USERNAME / ARGOCD_PASSWORD) で接続する。
     argocd:
       appLocatorMethods:
         - type: config
           instances:
-            - name: main
+            - name: a-cluster
+              url: "https://openshift-gitops-server-openshift-gitops.${CLUSTER_DOMAIN_A}"
+              token: "${ARGOCD_TOKEN_A}"
+            - name: b-cluster
+              url: "https://openshift-gitops-server-openshift-gitops.${CLUSTER_DOMAIN_B}"
+              token: "${ARGOCD_TOKEN_B}"
+            - name: c-cluster
+              url: "https://openshift-gitops-server-openshift-gitops.${CLUSTER_DOMAIN_C}"
+              token: "${ARGOCD_TOKEN_C}"
+            - name: dh-cluster
               url: "${ARGOCD_INSTANCE_URL}"
               username: "${ARGOCD_USERNAME}"
               password: "${ARGOCD_PASSWORD}"
+
+    # スキャフォールドの環境値。テンプレートから ${{ environment.parameters.* }} / ${{ environment.secrets.* }} で読む。
+    #   apiChangeHookUrl:       変更検知 (api-change-detection) の EventListener の Route の URL (Webhook の宛先)
+    #   apiChangeWebhookSecret: Webhook の署名シークレット (tekton-pipelines の webhook-secret と同じ値)
+    scaffolder:
+      defaultEnvironment:
+        parameters:
+          apiChangeHookUrl: "${API_CHANGE_HOOK_URL}"
+        secrets:
+          apiChangeWebhookSecret: "${API_CHANGE_WEBHOOK_SECRET}"
 
     proxy:
       '/argocd/api':
@@ -342,6 +364,14 @@ data:
         headers:
           Cookie:
             $env: "${ARGOCD_AUTH_TOKEN}"
+
+      # Datamesh Console の受け口 (スキャフォールドが、新しいアプリを「承認待ち」で届ける)
+      '/datamesh-console':
+        target: "${DATAMESH_CONSOLE_URL}"
+        changeOrigin: true
+        secure: false
+        headers:
+          X-Console-Token: "${DATAMESH_CONSOLE_API_TOKEN}"
 
       '/kubernetes-api':
         target: "${K8S_CLUSTER_URL}"
