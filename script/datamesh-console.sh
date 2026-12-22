@@ -190,6 +190,7 @@ PY
 
 deploy() {
     echo -e "${BLUE}Datamesh Console をデプロイします (namespace: ${NS})${RESET}"
+    source "${SCRIPT_DIR}/lib/node-disk-guard.sh"; node_disk_guard || exit 1   # ビルドで DiskPressure にならないか、先に確認する
     oc get project "$NS" &>/dev/null || oc new-project "$NS" >/dev/null
 
     local apps_domain om_url py_tag
