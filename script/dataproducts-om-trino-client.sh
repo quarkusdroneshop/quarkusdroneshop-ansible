@@ -153,11 +153,13 @@ HUBOC=(oc --kubeconfig "${HUB_KUBECONFIG}" -n "${HUB_NAMESPACE}")
 "${HUBOC[@]}" get secret openmetadata-trino-oidc >/dev/null 2>&1 || "${HUBOC[@]}" create secret generic openmetadata-trino-oidc >/dev/null
 "${HUBOC[@]}" get configmap trino-token-config >/dev/null 2>&1 || "${HUBOC[@]}" create configmap trino-token-config >/dev/null
 
-# 秘密は、引数に出さず、標準入力の JSON パッチで渡す。
+# 秘密は、引数に出さず、標準入力の JSON パッチで渡す (KEY は、パッチを作る python3 に渡す)。
+PATCH_KEY="${PREFIX}_CLIENT_SECRET"
+export PATCH_KEY
 python3 -c '
 import json, os
-print(json.dumps({"stringData": {os.environ["KEY"]: open(os.environ["SECRET_FILE"]).read()}}))' \
-    | KEY="${PREFIX}_CLIENT_SECRET" "${HUBOC[@]}" patch secret openmetadata-trino-oidc --type merge --patch-file /dev/stdin >/dev/null
+print(json.dumps({"stringData": {os.environ["PATCH_KEY"]: open(os.environ["SECRET_FILE"]).read()}}))' \
+    | "${HUBOC[@]}" patch secret openmetadata-trino-oidc --type merge --patch-file /dev/stdin >/dev/null
 "${HUBOC[@]}" patch configmap trino-token-config --type merge \
     -p "{\"data\":{\"${PREFIX}_ISSUER\":\"${ISSUER}\",\"${PREFIX}_HOSTPORT\":\"${TRINO_HOST}:443\"}}" >/dev/null
 
