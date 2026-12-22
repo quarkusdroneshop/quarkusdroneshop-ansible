@@ -349,6 +349,8 @@ do_stage() {
         platform)
             ensure_source_env
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" setup ;;
+        # Apicurio の全体の互換性ルール (BACKWARD)。ルールが無いと、古いデータを読めないスキーマが登録できてしまう。届かなければ警告だけ
+        registry-rules) in_site "$site" "$SCRIPTS/apicurio-compat-rule.sh" ;;
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
@@ -504,7 +506,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL monitoring:ALL rhdh-setup:DH keycloak:KC platform:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
+PLAN_UP="login:ALL monitoring:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
 PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"

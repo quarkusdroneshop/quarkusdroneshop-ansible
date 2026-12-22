@@ -128,16 +128,17 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | 3 | `rhdh-setup` | DH | `developer-hub.sh setup` |
 | 4 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
 | 5 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Skupper Operator / Tekton / Flink・MinIO・Trino) |
-| 6 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
-| 7 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
-| 8 | `skupper-dh` | DH | A/B/C へリンク |
-| 9 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
-| 10 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
-| 11 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
-| 12 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
-| 13 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
-| 14 | `openmetadata` | DH | `openmetadata.sh deploy` |
-| 15 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
+| 6 | `registry-rules` | A,B,C | `apicurio-compat-rule.sh` (Apicurio の全体の互換性ルールを `BACKWARD` にする。すでにルールがあれば変更しない。互換でないスキーマを自動登録するアプリは、登録に失敗するようになる) |
+| 7 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
+| 8 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
+| 9 | `skupper-dh` | DH | A/B/C へリンク |
+| 10 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
+| 11 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
+| 12 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
+| 13 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
+| 14 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
+| 15 | `openmetadata` | DH | `openmetadata.sh deploy` |
+| 16 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
 
 `config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
 焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`
