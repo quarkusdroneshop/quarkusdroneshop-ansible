@@ -271,14 +271,19 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: datamesh-consol
 EOF
     fi
     # 実行時に登録したアプリ (POST /api/apps) を Pod 再起動後も残すための PVC
-    oc apply -n "$NS" -f - <<EOF
+    # 容量は datamesh-console/deploy/pvc.yaml (1Gi) に合わせる。作成後は小さくできないため、
+    # 要求を小さくすると、既にある PVC への oc apply が拒否され、以降の適用が止まる。
+    # 既にある PVC は、変更しない (無いときだけ作る)。
+    if ! oc get pvc "${APP}-data" -n "$NS" >/dev/null 2>&1; then
+        oc apply -n "$NS" -f - <<EOF
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata: {name: ${APP}-data}
 spec:
   accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 100Mi}}
+  resources: {requests: {storage: 1Gi}}
 EOF
+    fi
     oc apply -n "$NS" -f - <<EOF
 apiVersion: apps/v1
 kind: Deployment
