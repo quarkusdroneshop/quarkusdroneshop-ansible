@@ -92,12 +92,25 @@ data:
           dynamicPlugins:
             frontend:
               backstage-community.plugin-redhat-argocd:
+                # 公開されている部品は ArgocdDeploymentLifecycle / ArgocdDeploymentSummary (2.3.0 の src/index.ts)。
+                # 同梱の app-config.dynamic.yaml の ArgocdPage は、実体に無い (指定するとタブが出ない)。
                 mountPoints:
                   - mountPoint: entity.page.cd/cards
-                    importName: ArgocdPage
+                    importName: ArgocdDeploymentLifecycle
                     config:
                       layout:
                         gridColumn: "1 / -1"
+                      if:
+                        anyOf:
+                          - hasAnnotation: argocd/app-name
+                          - hasAnnotation: argocd/app-selector
+                  - mountPoint: entity.page.overview/cards
+                    importName: ArgocdDeploymentSummary
+                    config:
+                      layout:
+                        gridColumnEnd:
+                          lg: "span 8"
+                          xs: "span 12"
                       if:
                         anyOf:
                           - hasAnnotation: argocd/app-name
