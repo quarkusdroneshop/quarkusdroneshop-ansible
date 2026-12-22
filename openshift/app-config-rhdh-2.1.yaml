@@ -361,10 +361,12 @@ data:
           apiChangeWebhookSecret: "${API_CHANGE_WEBHOOK_SECRET}"
 
     proxy:
-      # Datamesh Console (同じクラスタ内のサービス)。topic-onboarding-template.yaml が、依頼を出すのに使う。
+      # Datamesh Console。topic-onboarding-template.yaml が、依頼を出すのに使う。
       # Console の /api/topic-onboarding は、提案を作るだけ (承認は Console で、人が行う)。
+      # 宛先は、公開 URL (443)。RHDH の Pod は、NetworkPolicy で、Console の Service (8080) へ出られない
+      # (許可は DNS・443/6443・DB・Redis・plugin-proxy だけ)。ポリシーを足さずに、許可済みの経路を使う。
       '/datamesh-console':
-        target: "http://datamesh-console.datamesh-console.svc.cluster.local:8080"
+        target: "${DATAMESH_CONSOLE_URL}"
         changeOrigin: true
 
       '/argocd/api':
