@@ -288,7 +288,7 @@ pipeline_deploy() {
 
     # アプリの Argo CD Application を作る (無いときだけ)。
     # Pipeline の最後の argocd-release が、この Application を更新・Sync するため、Pipeline の適用 (PipelineRun の
-    # 起動を含む) より前に必要。アプリのリポジトリに argocd/application.yaml が無いアプリ (customermocker など) は、
+    # 起動を含む) より前に必要。アプリのリポジトリに argocd/application.yaml が無いアプリ (以前は customermocker など。定義は削除済み) は、
     # 何もしない。Argo CD が無いときは、警告だけ出す (gitops-setup ステージが先に必要)。
     _argocd_application_apply() {
         local app="$1" repo f name
@@ -344,7 +344,7 @@ pipeline_deploy() {
     if [ -n "${PIPELINE_APPS:-}" ]; then
         local app
         if [ "$PIPELINE_APPS" = "all" ]; then
-            PIPELINE_APPS="qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui homecustomer-ui customermocker"
+            PIPELINE_APPS="qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui homecustomer-ui"
         fi
         for app in $PIPELINE_APPS; do
             _pipeline_apply_app "$app"
@@ -352,18 +352,18 @@ pipeline_deploy() {
     else
         OPTIONS=(
             "qdca10" "qdca10pro" "counter" "web" "inventory"
-            "homeofficebackend" "homeoffice-ui" "homecustomer-ui" "customermocker"
+            "homeofficebackend" "homeoffice-ui" "homecustomer-ui"
             "all" "cancel"
         )
         PS3="実行したい Pipeline を選択してください（番号）: "
 
         select opt in "${OPTIONS[@]}"; do
             case $opt in
-                "qdca10"|"qdca10pro"|"counter"|"web"|"inventory"|"homeofficebackend"|"homeoffice-ui"|"homecustomer-ui"|"customermocker")
+                "qdca10"|"qdca10pro"|"counter"|"web"|"inventory"|"homeofficebackend"|"homeoffice-ui"|"homecustomer-ui")
                     _pipeline_apply_app "$opt"
                     ;;
                 "all")
-                    for d in qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui homecustomer-ui customermocker; do
+                    for d in qdca10 qdca10pro counter web inventory homeofficebackend homeoffice-ui homecustomer-ui; do
                         _pipeline_apply_app "$d"
                     done
                     ;;
