@@ -28,15 +28,8 @@ curl -X POST \
   }'
 sleep 5
 
-curl -X POST \
-  http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.${CLUSTER_DOMAIN_NAME}/apis/ccompat/v7/subjects/web-updates/versions \
-  -H "Content-Type: application/vnd.schemaregistry.v1+json" \
-  -d '{
-    "schema": "{\"type\":\"record\",\"name\":\"web_updates\",\"namespace\":\"quarkusdroneshop_demo\",\"fields\":[{\"name\":\"orderId\",\"type\":\"string\"},{\"name\":\"itemId\",\"type\":\"string\"},{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"item\",\"type\":\"string\"},{\"name\":\"status\",\"type\":\"string\"},{\"name\":\"madeBy\",\"type\":[\"null\",\"string\"],\"default\":null}]}",
-    "schemaType": "AVRO"
-  }'
-sleep 5
-
+# web-updates は、項目名を lineItemId / timestamp に変えた版だけを登録する。
+# (以前は旧版 (itemId, status) も登録していたが、互換性ルール BACKWARD があると、2 回目が 409 で拒否されて記録と実態がずれる)
 curl -X POST \
   http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.${CLUSTER_DOMAIN_NAME}/apis/ccompat/v7/subjects/web-updates/versions \
   -H "Content-Type: application/vnd.schemaregistry.v1+json" \
