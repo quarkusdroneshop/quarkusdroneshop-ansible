@@ -4,7 +4,7 @@
 #   - サービスアカウント付きのクライアント (ブラウザログインなし) を作る。既にあれば再利用する。
 #   - アクセストークンの `aud` に `trino-coordinator` を加える Audience Mapper を付ける
 #     (Trino は、クライアント ID の `trino-coordinator` を `aud` に持つトークンだけを受け入れる)。
-#   - アクセストークンの有効期間を 24 時間にする (更新は、ハブの CronJob が 12 時間ごとに行う)。
+#   - アクセストークンの有効期間を 24 時間にする (更新は、ハブの CronJob が 6 時間ごとに行う)。
 #   - トークンを実際に (scope=openid 付きで) 取り、Trino の HTTPS の Route に `SELECT 1` を送って、200 を確かめる。
 #   - 取り込みの接続情報を、ハブのクラスタに書く:
 #       Secret    openmetadata-trino-oidc (ai-agent-platform) の <SITE>SITE_CLIENT_SECRET
