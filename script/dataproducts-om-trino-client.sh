@@ -5,7 +5,7 @@
 #   - アクセストークンの `aud` に `trino-coordinator` を加える Audience Mapper を付ける
 #     (Trino は、クライアント ID の `trino-coordinator` を `aud` に持つトークンだけを受け入れる)。
 #   - アクセストークンの有効期間を 24 時間にする (更新は、ハブの CronJob が 12 時間ごとに行う)。
-#   - トークンを実際に取り、Trino の HTTPS の Route に `SELECT 1` を送って、200 を確かめる。
+#   - トークンを実際に (scope=openid 付きで) 取り、Trino の HTTPS の Route に `SELECT 1` を送って、200 を確かめる。
 #   - 取り込みの接続情報を、ハブのクラスタに書く:
 #       Secret    openmetadata-trino-oidc (ai-agent-platform) の <SITE>SITE_CLIENT_SECRET
 #       ConfigMap trino-token-config      (ai-agent-platform) の <SITE>SITE_ISSUER / <SITE>SITE_HOSTPORT
@@ -124,7 +124,8 @@ open(os.environ["SECRET_FILE"], "w").write(secret)
 
 # 実際にトークンを取り、中身 (aud・有効期間) を確かめ、Trino に SELECT 1 を送る。
 st, t = call("POST", os.environ["ISSUER"] + "/protocol/openid-connect/token",
-             form=dict(grant_type="client_credentials", client_id=cid, client_secret=secret))
+             form=dict(grant_type="client_credentials", client_id=cid, client_secret=secret,
+                       scope="openid"))   # Trino は userinfo でトークンを検証し、openid スコープを要求する
 if st != 200:
     sys.exit("クライアントのトークンを取得できません (HTTP %s)" % st)
 at = t["access_token"]
