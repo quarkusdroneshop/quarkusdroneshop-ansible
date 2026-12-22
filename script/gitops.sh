@@ -7,6 +7,8 @@
 #                            1. Operator を入れる (無いときだけ)
 #                            2. アプリの Namespace に、argocd.argoproj.io/managed-by=openshift-gitops を付ける
 #                            3. 品質ゲート用の RBAC (Role quality-gate-release) を作る
+#                            4. Argo CD の画面に admin で入ったとき、Application が見えるようにする
+#                               (CR の spec.rbac に g, admin, role:admin を足す。ensure_argocd_admin)
 #                          アプリの Application は、ocpdeploy.sh pipeline deploy が、Pipeline の適用の前に作る。
 #   gitops.sh setup-down   A・B・C: GITOPS_APPS のアプリの Application を消す (Operator は残す)
 #
@@ -16,6 +18,7 @@
 #     DEMO_NS=quarkusdroneshop-demo      アプリの Namespace
 #     RBAC_FILE=<path>                   品質ゲート用 RBAC (既定: アプリのリポジトリの argocd/rbac.yaml。8 つとも同じ内容)
 #     GITOPS_APPS="web counter ..."      setup-down で消すアプリ
+#     ARGOCD_ADMIN_USER=admin            Argo CD の管理者にする OpenShift のユーザー名 (画面に OpenShift で入るユーザー)
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -23,6 +26,8 @@ WORKSPACE="${WORKSPACE_DIR:-$(cd "$REPO_ROOT/.." && pwd)}"
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; RED='\033[0;31m'; RESET='\033[0m'
 DEMO_NS="${DEMO_NS:-quarkusdroneshop-demo}"
 GITOPS_NS="openshift-gitops"
+ARGOCD_CR="openshift-gitops"
+ARGOCD_ADMIN_USER="${ARGOCD_ADMIN_USER:-admin}"
 OPERATOR_MANIFEST="$REPO_ROOT/openshift/openshift-gitops.yaml"
 APPS=(
   "$WORKSPACE/datamesh-console/deploy/argocd/datamesh-console.yaml"
@@ -52,8 +57,45 @@ install_operator() {
     oc rollout status deploy/openshift-gitops-server -n "$GITOPS_NS" --timeout=300s >/dev/null 2>&1 || true
 }
 
+# Argo CD の画面に OpenShift (dex) で入ったユーザーが、Application を見られるようにする。
+# 権限は、OpenShift のグループ (cluster-admins) か、ユーザー名で決まる。既定の権限は空のため、
+# グループに入っていないユーザー (例: C の admin。グループが無い) は、ログインできても何も見えない。
+# 既にあるものは変えない。Operator の標準の権限 (cluster-admins) は、残す。
+ensure_argocd_admin() {
+    local i policy scopes line="g, ${ARGOCD_ADMIN_USER}, role:admin"
+    local tries="${ARGOCD_WAIT_TRIES:-24}"
+    for i in $(seq 1 "$tries"); do
+        oc get argocd "$ARGOCD_CR" -n "$GITOPS_NS" >/dev/null 2>&1 && break
+        [ "$i" -lt "$tries" ] && sleep 5
+    done
+    if ! oc get argocd "$ARGOCD_CR" -n "$GITOPS_NS" >/dev/null 2>&1; then
+        echo -e "${YELLOW}  ⚠ Argo CD (CR $ARGOCD_CR) がまだありません。管理者の権限は、後で gitops.sh setup を再実行してください${RESET}"
+        return 0
+    fi
+    policy="$(oc get argocd "$ARGOCD_CR" -n "$GITOPS_NS" -o jsonpath='{.spec.rbac.policy}' 2>/dev/null || true)"
+    scopes="$(oc get argocd "$ARGOCD_CR" -n "$GITOPS_NS" -o jsonpath='{.spec.rbac.scopes}' 2>/dev/null || true)"
+    if printf '%s\n' "$policy" | grep -qxF -- "$line" && printf '%s' "$scopes" | grep -q 'email'; then
+        echo -e "${GREEN}  → Argo CD の管理者 ($ARGOCD_ADMIN_USER) は設定済みです${RESET}"
+        return 0
+    fi
+    local patch
+    patch="$(printf '%s' "$policy" | LINE="$line" python3 -I -c '
+import sys,json,os
+p=sys.stdin.read()
+if not p.strip():
+    # spec.rbac.policy を設定すると、Operator の標準の権限が使われなくなる。標準の 2 行を残す
+    p="g, system:cluster-admins, role:admin\ng, cluster-admins, role:admin\n"
+lines=[l for l in p.split("\n") if l.strip()]
+if os.environ["LINE"] not in lines:
+    lines.append(os.environ["LINE"])
+print(json.dumps({"spec":{"rbac":{"policy":"\n".join(lines)+"\n","scopes":"[groups, email]"}}}))')" || return 1
+    oc patch argocd "$ARGOCD_CR" -n "$GITOPS_NS" --type=merge -p "$patch" >/dev/null || return 1
+    echo -e "${GREEN}  → Argo CD の管理者に $ARGOCD_ADMIN_USER を足しました (画面は、入り直すと見えます)${RESET}"
+}
+
 apply() {
     install_operator || return 1
+    ensure_argocd_admin || return 1
     local f name
     for f in "${APPS[@]}"; do
         if [ ! -f "$f" ]; then echo -e "${YELLOW}  ⚠ $f がありません。スキップ (WORKSPACE_DIR=$WORKSPACE)${RESET}"; continue; fi
@@ -77,6 +119,7 @@ find_rbac() {
 
 setup() {
     install_operator || return 1
+    ensure_argocd_admin || return 1
 
     # Namespace に、Argo CD が配備してよいことを示す。付くと、Argo CD が、その Namespace に Role を作る
     if ! oc get ns "$DEMO_NS" >/dev/null 2>&1; then

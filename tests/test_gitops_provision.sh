@@ -27,7 +27,11 @@ echo "$*" >> "$ST/calls"
 a="$*"
 case "$a" in
   "get crd applications.argoproj.io"*)  [ -f "$ST/crd" ] ;;
-  "apply -f "*openshift-gitops.yaml*)   touch "$ST/crd" "$ST/ns-openshift-gitops" ;;
+  "apply -f "*openshift-gitops.yaml*)   touch "$ST/crd" "$ST/ns-openshift-gitops" "$ST/argocd" ;;
+  "get argocd "*"jsonpath={.spec.rbac.policy}"*) cat "$ST/argocd-policy" 2>/dev/null; true ;;
+  "get argocd "*"jsonpath={.spec.rbac.scopes}"*) cat "$ST/argocd-scopes" 2>/dev/null; true ;;
+  "get argocd "*)                       [ -f "$ST/argocd" ] ;;
+  "patch argocd "*)                     python3 -I -c 'import sys,json;r=json.loads(sys.argv[1])["spec"]["rbac"];open(sys.argv[2]+"/argocd-policy","w").write(r["policy"]);open(sys.argv[2]+"/argocd-scopes","w").write(r["scopes"])' "${@: -1}" "$ST" ;;
   "apply -f "*)                         : ;;
   "rollout status"*)                    : ;;
   "get ns "*"-o jsonpath"*)             cat "$ST/label-$3" 2>/dev/null; true ;;
@@ -53,7 +57,7 @@ mkws() {
 }
 run_gitops() { # run_gitops <状態ディレクトリ> <引数...>
     local st="$1"; shift
-    ST="$st" PATH="$WORK/bin:$PATH" WORKSPACE_DIR="$WORK/ws" "$ROOT/script/gitops.sh" "$@"
+    ST="$st" ARGOCD_WAIT_TRIES=1 PATH="$WORK/bin:$PATH" WORKSPACE_DIR="$WORK/ws" "$ROOT/script/gitops.sh" "$@"
 }
 
 echo "== gitops.sh setup: 新しいクラスター (Operator なし)"
@@ -86,10 +90,31 @@ run_gitops "$ST4" setup >"$WORK/o4" 2>&1; rc=$?
 check "警告を出して、終了コード 0" test "$rc" = 0
 check "警告の文面がある" has "$WORK/o4" "見つかりません"
 
+echo "== gitops.sh setup: Argo CD の管理者 (画面に入ったとき Application が見える)"
+check "新しいクラスター: 管理者 admin を足した" has "$ST1/argocd-policy" "g, admin, role:admin"
+check "新しいクラスター: Operator の標準の権限 (cluster-admins) を残した" has "$ST1/argocd-policy" "g, cluster-admins, role:admin"
+check "新しいクラスター: scopes に email がある" has "$ST1/argocd-scopes" "email"
+ST9="$WORK/s9"; mkdir -p "$ST9"; touch "$ST9/crd" "$ST9/argocd" "$ST9/ns-quarkusdroneshop-demo" "$ST9/role"; echo openshift-gitops > "$ST9/label-quarkusdroneshop-demo"
+printf 'g, system:cluster-admins, role:admin\ng, backstage, role:readonly\n' > "$ST9/argocd-policy"; printf '[groups]' > "$ST9/argocd-scopes"
+run_gitops "$ST9" setup >/dev/null 2>&1
+check "既存の権限: 管理者を足した" has "$ST9/argocd-policy" "g, admin, role:admin"
+check "既存の権限: backstage の読み取り権限を残した" has "$ST9/argocd-policy" "g, backstage, role:readonly"
+check "既存の権限: system:cluster-admins を残した" has "$ST9/argocd-policy" "g, system:cluster-admins, role:admin"
+: > "$ST9/calls"; run_gitops "$ST9" setup >/dev/null 2>&1
+check "2 回目: 再度は、更新しない (冪等)" hasnt "$ST9/calls" "patch argocd"
+check "admin の行は、1 行だけ" test "$(grep -c '^g, admin, role:admin$' "$ST9/argocd-policy")" = 1
+ST10="$WORK/s10"; mkdir -p "$ST10"; touch "$ST10/crd" "$ST10/argocd" "$ST10/ns-quarkusdroneshop-demo" "$ST10/role"; echo openshift-gitops > "$ST10/label-quarkusdroneshop-demo"
+ARGOCD_ADMIN_USER=alice run_gitops "$ST10" setup >/dev/null 2>&1
+check "ARGOCD_ADMIN_USER で、ユーザー名を変えられる" has "$ST10/argocd-policy" "g, alice, role:admin"
+ST11="$WORK/s11"; mkdir -p "$ST11"; touch "$ST11/crd" "$ST11/ns-quarkusdroneshop-demo" "$ST11/role"; echo openshift-gitops > "$ST11/label-quarkusdroneshop-demo"
+run_gitops "$ST11" setup >"$WORK/o11" 2>&1; rc=$?
+check "Argo CD の CR が無いとき: 警告だけで、失敗しない" test "$rc" = 0
+check "Argo CD の CR が無いとき: 警告の文面がある" has "$WORK/o11" "まだありません"
+
 echo "== gitops.sh setup-down"
 mkws >/dev/null
 ST5="$WORK/s5"; mkdir -p "$ST5"; touch "$ST5/crd" "$ST5/app-quarkusdroneshop-web" "$ST5/app-quarkusdroneshop-homeoffice-backend"
-ST="$ST5" PATH="$WORK/bin:$PATH" WORKSPACE_DIR="$WORK/ws" GITOPS_APPS="web homeofficebackend customermocker" "$ROOT/script/gitops.sh" setup-down >"$WORK/o5" 2>&1; rc=$?
+ST="$ST5" ARGOCD_WAIT_TRIES=1 PATH="$WORK/bin:$PATH" WORKSPACE_DIR="$WORK/ws" GITOPS_APPS="web homeofficebackend customermocker" "$ROOT/script/gitops.sh" setup-down >"$WORK/o5" 2>&1; rc=$?
 check "終了コード 0" test "$rc" = 0
 check "web の Application を消した" test ! -f "$ST5/app-quarkusdroneshop-web"
 check "homeofficebackend は、homeoffice リポジトリの名前で消した" test ! -f "$ST5/app-quarkusdroneshop-homeoffice-backend"
