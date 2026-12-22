@@ -369,6 +369,19 @@ data:
         target: "${DATAMESH_CONSOLE_URL}"
         changeOrigin: true
 
+      # データプロダクトのリポジトリへ、依頼の内容をコミットするための窓口 (テンプレート topic-onboarding-template が使う)。
+      # 宛先は、このリポジトリのAPIだけ。トークン (GITHUB_TOKEN) は、ここ (サーバー側) にあり、テンプレートには出ない。
+      # 注意: Developer Hub にログインした人は、このパスを直接呼べる。main への直接の書き込みは、
+      #       GitHub のブランチ保護 (main を保護) で防ぐこと。
+      '/github-dataproducts':
+        target: "https://api.github.com/repos/nmushino/datamesh-dataproducts/"
+        changeOrigin: true
+        allowedMethods: ['GET', 'POST', 'PUT']
+        headers:
+          Authorization: "Bearer ${GITHUB_TOKEN}"
+          Accept: "application/vnd.github+json"
+          X-GitHub-Api-Version: "2022-11-28"
+
       '/argocd/api':
         target: "${ARGOCD_INSTANCE_URL}/api/v1/"
         changeOrigin: true
