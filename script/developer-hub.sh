@@ -181,7 +181,7 @@ deploy() {
 
     echo -e "${BLUE}デプロイの開始...${RESET}"
 
-    # 自クラスタードメインを自動検出してsecrets-rhdh.yamlとtemplate.yamlのデフォルトを更新
+    # 自クラスタードメインを自動検出してsecrets-rhdh.yamlとapplication-request-template.yamlのデフォルトを更新
     local CLUSTER_API_URL
     CLUSTER_API_URL=$(oc whoami --show-server)
     local CLUSTER_DOMAIN
@@ -253,15 +253,15 @@ deploy() {
     done
     [ "$_mismatch" -eq 0 ] && echo -e "${GREEN}  → secrets-rhdh.yaml のドメイン置換を確認しました${RESET}"
 
-    # template.yaml の clusterDomain デフォルト値を更新
-    local TEMPLATE_YAML="$REPO_ROOT/../developerhub-skeleton/template.yaml"
+    # application-request-template.yaml の clusterDomain デフォルト値を更新
+    local TEMPLATE_YAML="$REPO_ROOT/../developerhub-skeleton/application-request-template.yaml"
     if [ -f "$TEMPLATE_YAML" ]; then
         sed -i.bak \
             "s|default: apps\.ocp\.[^[:space:]]*\.opentlc\.com|default: ${APPS_DOMAIN}|" \
             "$TEMPLATE_YAML"
         rm -f "${TEMPLATE_YAML}.bak"
-        echo -e "${BLUE}template.yaml の clusterDomain を ${APPS_DOMAIN} に更新しました${RESET}"
-        (cd "$(dirname "$TEMPLATE_YAML")" && git add template.yaml && \
+        echo -e "${BLUE}application-request-template.yaml の clusterDomain を ${APPS_DOMAIN} に更新しました${RESET}"
+        (cd "$(dirname "$TEMPLATE_YAML")" && git add application-request-template.yaml && \
             git commit -m "Auto-update clusterDomain=${APPS_DOMAIN}" && \
             git push origin main) || true
     fi
