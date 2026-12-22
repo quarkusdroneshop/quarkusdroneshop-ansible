@@ -374,7 +374,7 @@ data:
       # 注意: Developer Hub にログインした人は、このパスを直接呼べる。main への直接の書き込みは、
       #       GitHub のブランチ保護 (main を保護) で防ぐこと。
       '/github-dataproducts':
-        target: "https://api.github.com/repos/nmushino/datamesh-dataproducts/"
+        target: "https://api.github.com/repos/quarkusdroneshop/datamesh-dataproducts/"
         changeOrigin: true
         allowedMethods: ['GET', 'POST', 'PUT']
         headers:
