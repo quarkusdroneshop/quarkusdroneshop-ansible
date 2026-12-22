@@ -229,6 +229,10 @@ data:
         - type: url
           target: https://github.com/quarkusdroneshop/developerhub-skeleton/blob/main/kafka-topic-request-template.yaml
 
+        # 既存の Kafka Topic をデータプロダクトにする依頼 (Datamesh Console の「承認待ちの提案」になる)
+        - type: url
+          target: https://github.com/quarkusdroneshop/developerhub-skeleton/blob/main/topic-onboarding-template.yaml
+
       ui:
         create:
           enabled: true
@@ -357,6 +361,12 @@ data:
           apiChangeWebhookSecret: "${API_CHANGE_WEBHOOK_SECRET}"
 
     proxy:
+      # Datamesh Console (同じクラスタ内のサービス)。topic-onboarding-template.yaml が、依頼を出すのに使う。
+      # Console の /api/topic-onboarding は、提案を作るだけ (承認は Console で、人が行う)。
+      '/datamesh-console':
+        target: "http://datamesh-console.datamesh-console.svc.cluster.local:8080"
+        changeOrigin: true
+
       '/argocd/api':
         target: "${ARGOCD_INSTANCE_URL}/api/v1/"
         changeOrigin: true
