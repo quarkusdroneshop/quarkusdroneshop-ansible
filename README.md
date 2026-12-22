@@ -80,6 +80,8 @@ AMQ Streams・Crunchy PostgreSQL Operator をインストールし、`quarkusdro
 ./script/ocpdeploy.sh setup
 ```
 
+最初に、Prometheus の保持を 3 日・5GB に絞ります (`script/monitoring-retention.sh`。既定の 15 日・上限なしだと、単一ノードで DiskPressure になるため)。`droneshop.sh up` では `monitoring` ステージが同じことを先に行います。値は `RETENTION` / `RETENTION_SIZE` で変えられます。
+
 ### 3. Data Mesh ネットワーク構築
 
 各サイトで実行してください。サイト種別 (`A` / `B` / `C` / `DH`) を選択するメニューが表示されます。  
