@@ -59,6 +59,7 @@ tekton-pipelines/  datamesh-dataproducts/  developerhub-skeleton/  datamesh-ai-a
   kubeconfig のパスだけが入ります。セッションが切れたら `./droneshop.sh login` で再入力します。
 - サイトの登録のあと、続けて、次の 2 つを確認します (どちらも任意)。
   - **ディスク拡張**: 目標サイズ (GiB) を聞きます。サイズを入れると、サイトごとに **Access Key ID** と **Secret Access Key** (非表示) を聞き、AWS 標準の認証情報ファイル (`~/.aws/credentials`、権限 0600。`AWS_SHARED_CREDENTIALS_FILE` があればそちら) の、プロファイル `droneshop-<asite|bsite|csite|dhsite>` に保存します。Access Key ID が空なら、既存のプロファイル名を聞きます (それも空なら、そのサイトは飛ばす)。`aws sts get-caller-identity --profile <名前>` で接続を確かめ、アカウントを表示します。`clusters.env` に書くのは、`DISK_SIZE_GB` と `SITE_<X>_AWS_PROFILE` (プロファイル名) だけで、**キーは書きません**。サイズが空なら、広げません。
+  - **接続先の取り違え防止**: 各サイトの接続先 (API URL) は、`.droneshop/expected-servers` に記録され、違うクラスターを指すと、処理が止まります。`init` でログインしたとき、記録と違えば、「新しく作り直したクラスターですか」と聞きます。y ならそのサイトの記録だけを更新し、N (既定) なら変えません。`up` の途中で止まったときも、端末なら、同じことを画面で聞きます (端末が無い実行では、止まって、`ACCEPT_CLUSTER_CHANGE=1` の案内を出します)。
   - **AI Agent の LLM の接続先** (`aiagent` ステージに必須): 1) GPU を確保して Qwen4 を動かす (`ENABLE_GPU=1` と `ENSURE_HOURS` を書く)、2) 外部の LLM API (`LLM_API_BASE_URL` と `LLM_MODEL` を `clusters.env` に、`LLM_API_KEY` を `.droneshop/secrets.env` (権限 600) に書く。キーは `clusters.env` に書かず、画面にも出さない)、3) 後で決める (変えない)。2 → 1 のように選び直すと、古い接続先は消えます。`ENABLE_AIAGENT=0` のときは、聞きません。
   - **GitHub の認証**: `GITHUB_TOKEN` の環境変数か、`gh auth login` 済みかを確かめるだけです。**トークンは、聞かず、保存しません。**
 - 再実行すると既存の `clusters.env` を `clusters.env.bak` に退避し、`SITE_*` 以外の設定 (`APPS_*` など) は引き継ぎます。

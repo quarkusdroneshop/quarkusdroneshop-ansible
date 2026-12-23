@@ -14,9 +14,22 @@
 #   EXPECT_API_SERVER=https://api...:6443   記録を使わず、この接続先だけを許す (CI などの固定用)
 #   ACCEPT_CLUSTER_CHANGE=1                 接続先が変わったことを承知で、新しい接続先を記録し直す
 #                                           (sandbox を入れ替えたときなど)
+#   CLUSTER_GUARD_PROMPT=0                  端末があっても、接続先の変更を、画面で聞かない (既定は、端末なら聞く)
 #   CLUSTER_GUARD=off                       確認をしない (非推奨)
 #   CLUSTER_GUARD_DIR=<dir>                 記録の置き場所 (既定: <repo>/.droneshop。Git の管理外)
 # =============================================================================
+
+# 記録の置き場 / kubeconfig の鍵 (絶対パス) / 記録の読み書き。droneshop.sh の init も使う
+cluster_guard_dir() { echo "${CLUSTER_GUARD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.droneshop}"; }
+cluster_guard_key() { local k="${1%%:*}"; echo "$(cd "$(dirname "$k")" 2>/dev/null && pwd)/$(basename "$k")"; }
+cluster_guard_get() { # <kubeconfig>  → 記録済みの接続先 (無ければ空)
+    awk -F'\t' -v k="$(cluster_guard_key "$1")" '$1==k {v=$2} END {print v}' "$(cluster_guard_dir)/expected-servers" 2>/dev/null || true
+}
+cluster_guard_set() { # <kubeconfig> <server>  → 記録し直す
+    local dir store key tmp; dir="$(cluster_guard_dir)"; store="$dir/expected-servers"; key="$(cluster_guard_key "$1")"
+    mkdir -p "$dir" 2>/dev/null || return 1
+    tmp="$(mktemp)"; { awk -F'\t' -v k="$key" '$1!=k' "$store" 2>/dev/null || true; printf '%s\t%s\n' "$key" "$2"; } > "$tmp" && mv "$tmp" "$store"
+}
 
 cluster_guard() {
     [ "${CLUSTER_GUARD:-on}" = off ] && return 0
@@ -52,12 +65,26 @@ cluster_guard() {
         echo "接続先の変更を受け入れました: ${expected} → ${server}"
         return 0
     fi
+    # 端末で実行しているときは、画面で聞く (新しく作り直したクラスターなら、y)。既定は、N (止める)
+    if [ -t 0 ] && [ "${CLUSTER_GUARD_PROMPT:-1}" != 0 ]; then
+        {
+            echo "接続先のクラスターが、前回と違います。"
+            echo "  kubeconfig: ${key}"
+            echo "  記録済み  : ${expected}"
+            echo "  いまの接続先: ${server}"
+        } >&2
+        local ans=""
+        read -rp "新しく作り直したクラスターですか (y: 記録を更新して続ける / N: 止める) [y/N]: " ans >&2
+        case "$ans" in
+            y|Y|yes|YES) _cg_record; echo "接続先の変更を受け入れました: ${expected} → ${server}"; return 0 ;;
+        esac
+    fi
     {
         echo "エラー: 接続先のクラスターが、前回と違います。別のクラスターへの誤操作を防ぐため、止めました。"
         echo "  kubeconfig: ${key}"
         echo "  記録済み  : ${expected}"
         echo "  いまの接続先: ${server}"
-        echo "  元のクラスターに戻すか (oc login)、意図した変更なら ACCEPT_CLUSTER_CHANGE=1 を付けて再実行してください。"
+        echo "  元のクラスターに戻すか (oc login)、作り直したクラスターなら ./droneshop.sh init で、そのサイトを登録し直してください (または ACCEPT_CLUSTER_CHANGE=1 を付けて再実行)。"
     } >&2
     exit 1
 }

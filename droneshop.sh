@@ -37,6 +37,8 @@ set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$ROOT_DIR/script"
+# shellcheck source=script/lib/cluster-guard.sh
+source "$SCRIPTS/lib/cluster-guard.sh"   # 関数の定義だけ (init が、接続先の記録を読み書きする)
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 LOG_DIR="$STATE_DIR/logs"
 CONFIG_FILE="${DRONESHOP_CONFIG:-$ROOT_DIR/clusters.env}"
@@ -861,6 +863,23 @@ LLM_MODEL=${model}
     esac
 }
 
+# init: ログインした接続先が、記録 (.droneshop/expected-servers) と違うとき、新規 (作り直した) か既存かを聞く。
+# 新規なら、そのサイトの記録だけを更新する (以降、up で止まらない)。既存 (N) なら、記録を変えない (ガードが止め続ける)
+init_confirm_cluster() { # <site> <kubeconfig>
+    local site="$1" kcf="$2" server exp ans=""
+    server="$(KUBECONFIG="$kcf" oc whoami --show-server 2>/dev/null)" || return 0
+    [ -n "$server" ] || return 0
+    exp="$(CLUSTER_GUARD_DIR="${CLUSTER_GUARD_DIR:-$STATE_DIR}" cluster_guard_get "$kcf")"
+    [ -n "$exp" ] && [ "${exp%/}" != "${server%/}" ] || return 0
+    warn "  $site: 前回 (記録) と、別のクラスターです"
+    echo "    記録済み: $exp"; echo "    いま    : $server"
+    read -rp "    新しく作り直したクラスターですか (y: 記録を更新 / N: 記録を変えない) [y/N]: " ans
+    case "$ans" in
+        y|Y|yes|YES) CLUSTER_GUARD_DIR="${CLUSTER_GUARD_DIR:-$STATE_DIR}" cluster_guard_set "$kcf" "$server" && ok "    $site: 新しいクラスターとして記録しました" ;;
+        *) warn "    記録は変えません。up の途中で、ガードが止まります (そのとき、画面で聞きます)" ;;
+    esac
+}
+
 cmd_init() {
     local site label api choice kc user cur_server cfg_sites="" lines="" tmp
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
@@ -914,6 +933,7 @@ cmd_init() {
         esac
         chmod 600 "$kc" 2>/dev/null || true
         ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami)@${api})"
+        init_confirm_cluster "$site" "$kc"
         cfg_sites="$cfg_sites $site"
         lines="${lines}SITE_${site}_API=${api}
 SITE_${site}_KUBECONFIG=${kc}

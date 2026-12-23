@@ -529,7 +529,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_init_aws.sh` | `init` の AWS キーと GitHub 認証の確認 |
 | `test_site_detect.sh` | サイトの自動判定 |
 | `test_semaphore_up.sh` | `SEMAPHORE=1` の起動 |
-| `test_gpu_ec2_vllm.sh` / `test_gpu_acquire.sh` / `test_gpu_stage.sh` / `test_init_llm.sh` | APAC の EC2 の確保・終了、米国 → APAC の順の確保、IAM ユーザーの作成、`up` の `gpu` ステージと `down` の `gpu-down` |
+| `test_gpu_ec2_vllm.sh` / `test_gpu_acquire.sh` / `test_gpu_stage.sh` / `test_init_llm.sh` / `test_cluster_guard.sh` / `test_node_disk_expand.sh` | APAC の EC2 の確保・終了、米国 → APAC の順の確保、IAM ユーザーの作成、`up` の `gpu` ステージと `down` の `gpu-down` |
 
 `test_gitops_provision.sh` には、既知の失敗が 1 件あります (「品質ゲートの RBAC は、8 つのリポジトリで同一」)。
 
