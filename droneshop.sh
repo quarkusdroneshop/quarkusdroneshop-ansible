@@ -988,31 +988,26 @@ ensure_logins() {
     done
 }
 
-# SEMAPHORE=1 のとき、up の最初に Semaphore UI (Docker) を起動して、画面の URL を表示する。
-# 画面から見られるだけで、各ステージは、これまでどおり、このシェルが直接実行する。起動に失敗しても、up は続ける (警告だけ)
-# semaphore/.env が無ければ、ランダムな値で作る (権限 0600)。あれば、何も変えない。値 (特にパスワード) は、画面に出さない
-gen_semaphore_env() { # dir
-    local f="$1/.env" pw
-    command -v openssl >/dev/null 2>&1 || { warn "  openssl が無いため、semaphore/.env を作れません。semaphore/.env.example をコピーして、値を入れてください。Semaphore は起動しません"; return 1; }
+# RUNDECK=1 のとき、up の最初に Rundeck (Community。Docker) を起動して、画面の URL を表示する。
+# 画面から、ジョブとして実行できる。ステージは、これまでどおり、このシェルが実行することもできる。起動に失敗しても、up は続ける (警告だけ)
+# rundeck/.env と rundeck/realm.properties が無ければ、ランダムなパスワードで作る。あれば、何も変えない。パスワードは、画面に出さない
+gen_rundeck_env() { # dir
+    local pw
+    command -v openssl >/dev/null 2>&1 || { warn "  openssl が無いため、rundeck/.env を作れません。Rundeck は起動しません"; return 1; }
     pw="$(openssl rand -base64 24 | tr -d '/+=\n' | cut -c1-24)"
-    ( umask 077
-      {
-        echo "SEMAPHORE_ADMIN=admin"
-        echo "SEMAPHORE_ADMIN_NAME=Admin"
-        echo "SEMAPHORE_ADMIN_EMAIL=admin@localhost"
-        echo "SEMAPHORE_ADMIN_PASSWORD=$pw"
-        echo "SEMAPHORE_ACCESS_KEY_ENCRYPTION=$(openssl rand -base64 32)"
-        echo "SEMAPHORE_COOKIE_HASH=$(openssl rand -base64 32)"
-        echo "SEMAPHORE_COOKIE_ENCRYPTION=$(openssl rand -base64 32)"
-      } > "$f" ) || { warn "  semaphore/.env を作れませんでした。Semaphore は起動しません"; return 1; }
-    say "  semaphore/.env を作りました (管理者 admin。パスワードは、semaphore/.env の SEMAPHORE_ADMIN_PASSWORD にあります。ここには出しません)"
+    ( umask 077; { echo "RUNDECK_ADMIN=admin"; echo "RUNDECK_ADMIN_PASSWORD=$pw"; } > "$1/.env" ) \
+        || { warn "  rundeck/.env を作れませんでした。Rundeck は起動しません"; return 1; }
+    # コンテナの Rundeck が読めるよう、realm.properties は、0644 (ホストの利用者だけの Mac を想定。.gitignore 済み)
+    ( umask 022; printf 'admin: %s,user,admin,architect,deploy,build\n' "$pw" > "$1/realm.properties" ) \
+        || { warn "  rundeck/realm.properties を作れませんでした。Rundeck は起動しません"; return 1; }
+    say "  rundeck/.env と realm.properties を作りました (管理者 admin。パスワードは、rundeck/.env の RUNDECK_ADMIN_PASSWORD にあります。ここには出しません)"
 }
 
-start_semaphore() {
-    local dir="$ROOT_DIR/semaphore" compose=()
-    if [ ! -f "$dir/.env" ]; then
-        if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] semaphore/.env を、ランダムな値で作る (権限 0600)"
-        else gen_semaphore_env "$dir" || return 0; fi
+start_rundeck() {
+    local dir="$ROOT_DIR/rundeck" compose=()
+    if [ ! -f "$dir/.env" ] || [ ! -f "$dir/realm.properties" ]; then
+        if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] rundeck/.env と realm.properties を、ランダムなパスワードで作る"
+        else gen_rundeck_env "$dir" || return 0; fi
     fi
     # docker compose (プラグイン) → docker-compose → Docker Desktop が持つ Compose の順に、実際に動くものを選ぶ。
     # (Docker Desktop では、docker-compose が壊れたリンクで、docker compose も使えないことがある)
@@ -1020,20 +1015,20 @@ start_semaphore() {
     if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then compose=(docker compose)
     elif command -v docker-compose >/dev/null 2>&1 && docker-compose version >/dev/null 2>&1; then compose=(docker-compose)
     elif [ -x "$desktop" ] && "$desktop" version >/dev/null 2>&1; then compose=("$desktop")
-    else warn "  動く docker compose が見つかりません。Semaphore は起動しません (docker compose / docker-compose / Docker Desktop の Compose を探しました)"; return 0; fi
-    if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] (cd semaphore && ${compose[*]} up -d --build)"; return 0; fi
-    say "Semaphore UI を起動します (docker)"
+    else warn "  動く docker compose が見つかりません。Rundeck は起動しません (docker compose / docker-compose / Docker Desktop の Compose を探しました)"; return 0; fi
+    if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] (cd rundeck && ${compose[*]} up -d --build)"; return 0; fi
+    say "Rundeck を起動します (docker)"
     if ( cd "$dir" && "${compose[@]}" up -d --build ); then
-        say "  Semaphore: http://localhost:3000  (停止: cd semaphore && ${compose[*]} down)"
+        say "  Rundeck: http://localhost:4440  (ジョブの登録: ./script/rundeck-setup.sh。停止: cd rundeck && ${compose[*]} down)"
     else
-        warn "  Semaphore の起動に失敗しました。up は続けます"
+        warn "  Rundeck の起動に失敗しました。up は続けます"
     fi
 }
 
 case "$CMD" in
     up)
         say "droneshop up  sites=[$(selected_sites)]$([ "$DRY_RUN" = 1 ] && echo ' (dry-run)')"
-        [ "${SEMAPHORE:-0}" = 1 ] && start_semaphore
+        [ "${RUNDECK:-0}" = 1 ] && start_rundeck
         ensure_logins
         run_plan "$PLAN_UP" ;;
     down)

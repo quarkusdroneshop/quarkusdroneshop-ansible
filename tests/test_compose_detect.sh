@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Semaphore の起動 (SEMAPHORE=1) が、動く Compose を選ぶことを、dry-run と偽のコマンドで試す。Docker には触らない。
+# Rundeck の起動 (RUNDECK=1) が、動く Compose を選ぶことを、dry-run と偽のコマンドで試す。Docker には触らない。
 #   docker compose → docker-compose → Docker Desktop の Compose の順に、実際に動くもの (version が成功するもの) を選ぶ。
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ok=0; ng=0
@@ -9,7 +9,7 @@ mkdir "$W/bin"
 printf 'SITES="A"\nSITE_A_API=https://api.ocp.aaaaa.sandbox1.opentlc.com:6443\n' > "$W/c.env"
 mk() { printf '#!/bin/sh\n%s\n' "$2" > "$1"; chmod +x "$1"; }
 mk "$W/good" 'exit 0'
-dry() { env PATH="$W/bin:$PATH" SEMAPHORE=1 "$@" "$ROOT/droneshop.sh" up --only disk --dry-run --config "$W/c.env" 2>&1; }
+dry() { env PATH="$W/bin:$PATH" RUNDECK=1 "$@" "$ROOT/droneshop.sh" up --only disk --dry-run --config "$W/c.env" 2>&1; }
 
 # docker compose は使えない (プラグイン無し)。docker-compose は壊れている
 mk "$W/bin/docker" 'exit 1'

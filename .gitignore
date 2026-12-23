@@ -25,5 +25,6 @@ skupper-tokens/
 clusters.env.bak
 script/tmp-datamesh-ai-agent-platform/
 
-# Semaphore (Docker) の秘密の設定
-semaphore/.env
+# Rundeck (Docker) の秘密の設定 (rundeck/.gitignore にも書いてある)
+rundeck/.env
+rundeck/realm.properties

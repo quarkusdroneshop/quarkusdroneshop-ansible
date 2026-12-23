@@ -1,0 +1,149 @@
+[
+  {
+    "name": "up: ステージを選んで実行",
+    "group": "droneshop",
+    "description": "droneshop.sh up を、1 ステージだけ実行する (dry-run で、何も実行せず、計画だけ確認できる)。platform は、コンテナの中では動かない",
+    "loglevel": "INFO",
+    "executionEnabled": true,
+    "scheduleEnabled": true,
+    "nodeFilterEditable": false,
+    "sequence": {
+      "keepgoing": false,
+      "strategy": "node-first",
+      "commands": [
+        {
+          "exec": "cd /repo && ./droneshop.sh up --only \"${option.stage}\" $([ \"${option.mode}\" = \"dry-run\" ] && echo --dry-run)"
+        }
+      ]
+    },
+    "options": [
+      {
+        "name": "stage",
+        "description": "ステージ",
+        "required": true,
+        "enforced": true,
+        "values": [
+          "login",
+          "disk",
+          "monitoring",
+          "operators",
+          "rhdh-setup",
+          "keycloak",
+          "platform",
+          "registry-rules",
+          "skupper-issue",
+          "skupper-link",
+          "skupper-dh",
+          "config",
+          "gitops-setup",
+          "cicd",
+          "dataproducts",
+          "rhdh-deploy",
+          "openmetadata",
+          "console",
+          "gpu",
+          "aiagent",
+          "secrets",
+          "gitops"
+        ]
+      },
+      {
+        "name": "mode",
+        "description": "dry-run: 何も実行しない",
+        "required": true,
+        "enforced": true,
+        "values": [
+          "dry-run",
+          "実行"
+        ],
+        "value": "dry-run"
+      }
+    ]
+  },
+  {
+    "name": "Operator の導入 (Ansible)",
+    "group": "droneshop",
+    "description": "playbooks/operators.yml を、サイトを選んで実行する",
+    "loglevel": "INFO",
+    "executionEnabled": true,
+    "scheduleEnabled": true,
+    "nodeFilterEditable": false,
+    "sequence": {
+      "keepgoing": false,
+      "strategy": "node-first",
+      "commands": [
+        {
+          "exec": "cd /repo && KUBECONFIG=/repo/.droneshop/kubeconfig-${option.site} ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False ansible-playbook playbooks/operators.yml -e site=${option.site}"
+        }
+      ]
+    },
+    "options": [
+      {
+        "name": "site",
+        "description": "サイト",
+        "required": true,
+        "enforced": true,
+        "values": [
+          "A",
+          "B",
+          "C",
+          "DH"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "up: 全体の dry-run",
+    "group": "droneshop",
+    "description": "up の計画を、全ステージ分、表示する (何も実行しない)",
+    "loglevel": "INFO",
+    "executionEnabled": true,
+    "scheduleEnabled": true,
+    "nodeFilterEditable": false,
+    "sequence": {
+      "keepgoing": false,
+      "strategy": "node-first",
+      "commands": [
+        {
+          "exec": "cd /repo && ./droneshop.sh up --dry-run"
+        }
+      ]
+    }
+  },
+  {
+    "name": "doctor: 前提とログインの確認",
+    "group": "droneshop",
+    "description": "ツール・設定・各クラスターへのログインを確認する",
+    "loglevel": "INFO",
+    "executionEnabled": true,
+    "scheduleEnabled": true,
+    "nodeFilterEditable": false,
+    "sequence": {
+      "keepgoing": false,
+      "strategy": "node-first",
+      "commands": [
+        {
+          "exec": "cd /repo && ./droneshop.sh doctor"
+        }
+      ]
+    }
+  },
+  {
+    "name": "status: 各サイトの状態",
+    "group": "droneshop",
+    "description": "各サイトの状態を表示する",
+    "loglevel": "INFO",
+    "executionEnabled": true,
+    "scheduleEnabled": true,
+    "nodeFilterEditable": false,
+    "sequence": {
+      "keepgoing": false,
+      "strategy": "node-first",
+      "commands": [
+        {
+          "exec": "cd /repo && ./droneshop.sh status"
+        }
+      ]
+    }
+  }
+]
