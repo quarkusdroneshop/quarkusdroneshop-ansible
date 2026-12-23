@@ -27,4 +27,5 @@ check "あれば、変えない" grep -q "^KEEP=1$" "$ROOT/semaphore/.env"
 command rm -f "$W/calls"
 check "dry-run は、起動のコマンドを表示するだけ" bash -c "PATH='$W/bin':\$PATH SEMAPHORE=1 '$ROOT/droneshop.sh' up --only disk --dry-run --config '$W/c.env' 2>&1 | grep -q 'dry-run.*up -d --build'; [ ! -e '$W/calls' ]"
 check "実行では、docker compose up -d --build を呼ぶ" bash -c "PATH='$W/bin':\$PATH SEMAPHORE=1 '$ROOT/droneshop.sh' up --only disk --config '$W/c.env' >/dev/null 2>&1; grep -q 'docker compose up -d --build' '$W/calls'"
+check "compose.yaml は、廃止された bolt を使わず、sqlite を使う" bash -c "! grep -qE '^ *SEMAPHORE_DB_DIALECT: *bolt' '$ROOT/semaphore/compose.yaml' && grep -qE '^ *SEMAPHORE_DB_DIALECT: *sqlite' '$ROOT/semaphore/compose.yaml'"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]
