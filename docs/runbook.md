@@ -305,6 +305,26 @@ Pipeline は `quarkusdroneshop-cicd` プロジェクトに投入されます。�
 | `SKUPPER_NAMESPACE=<ns>` | Skupper の対象 namespace を指定 |
 | `PIPELINE_APPS="web counter"` / `all` | `pipeline deploy` のメニューを省略 |
 
+## 別リージョンの GPU で Qwen4 を動かす (`script/gpu-ec2-vllm.sh`)
+
+OpenShift のクラスターは、1 つのリージョンにしか置けません (別リージョンのノードは、足せません)。LLM は HTTP の API で呼ぶだけなので、GPU は、クラスターの外の、単体の EC2 に置きます。米国で GPU が取れないときに、APAC のリージョンを順に見て、空いているところで、Qwen4 (`Qwen/Qwen4-35B-A3B-FP8`) を、vLLM で動かします。
+
+```bash
+export AWS_PROFILE=droneshop-dhsite          # 明示した認証情報だけを使います (既定のプロファイルには頼りません)
+./script/gpu-ec2-vllm.sh scan                # 読み取りだけ: リージョン × タイプの、提供される AZ と vCPU の上限
+APPLY=1 ./script/gpu-ec2-vllm.sh up          # 起動 (GPU の課金が始まります)
+./script/gpu-ec2-vllm.sh status              # 状態と、LLM_API_BASE_URL (起動と、モデルのダウンロードに、数十分)
+APPLY=1 ./script/gpu-ec2-vllm.sh down        # インスタンスとセキュリティグループを消す (課金を止める)
+```
+
+- **探す順番**: リージョン (既定: 東京 → 大阪 → ソウル → シンガポール → シドニー → ムンバイ) → タイプ (既定: `g6e.12xlarge` → `p5.48xlarge`) → AZ。容量不足 (`InsufficientInstanceCapacity` など) なら、次へ進みます。取れたら、止まります。`GPU_REGIONS` / `GPU_TYPES` で変えられます。
+- **実際の空きは、`up` で起動するまで、分かりません。** `scan` が示すのは、そのタイプを提供する AZ と、vCPU の上限だけです。上限が足りないと (`g6e.12xlarge` は 48、`p5.48xlarge` は 192)、`VcpuLimitExceeded` になります。Service Quotas で、引き上げを申請してください。
+- **モデル**: `g6e.12xlarge` は L40S 48GB × 4 で、`openshift/vllm-qwen4-35b-a3b.yaml` と同じ設定です (KV キャッシュの余裕は、H100 より少ない)。H100 が要るときは、`p5.48xlarge` です。
+- **公開**: Caddy が、`https://<公開 IP>.sslip.io/v1` で、TLS を終端します。vLLM は、API キー (`--api-key`) で守ります。キーは、スクリプトが作り、`.droneshop/gpu-llm.env` (0600) にだけ書きます (画面には出しません)。`ALLOW_CIDR` で、443/80 の接続元を絞れます。
+- **作るもの**: インスタンス 1 台と、セキュリティグループ 1 つ (タグ `Project=droneshop-gpu-llm`)。`down` は、記録したものだけを消します。
+- **DH の AI Agent に渡す**: `status` に出る `LLM_API_BASE_URL`、`LLM_MODEL=qwen4-35b-a3b`、`LLM_API_KEY` (`.droneshop/gpu-llm.env` から) を、`clusters.env` か環境に設定して、`aiagent` を実行します。
+- **遅延と料金**: 米国のクラスターから呼ぶと、片道 100〜150 ms 増えます。GPU は、1 時間に数ドルから数十ドルです。使い終わったら、`down` してください。
+
 ## Secret の確認と自動作成 (`droneshop.sh secrets`)
 
 クラスターを作り直しても、必要な Secret を自動で用意する。値は、画面にもログにも出さない (名前とキー名と、有無だけ)。

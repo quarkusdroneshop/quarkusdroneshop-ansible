@@ -44,7 +44,7 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 | A・B・C の AMQ Streams / Crunchy / Apicurio の設定 | `defaults/main.yml` (`platform` ステージのロールが読む) |
 | 接続先・ディスクの目標サイズ・AWS プロファイル | `clusters.env` (`init` が作る。Git には入れない) |
 | ノードのディスク拡張 | `DISK_SIZE_GB` と `SITE_<X>_AWS_PROFILE` を指定すると、`disk` ステージが各ノードの EBS を広げる (`script/node-disk-expand.sh`) |
-| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1` |
+| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1`。別リージョンの GPU で Qwen4 を動かすなら `script/gpu-ec2-vllm.sh` ([運用手順書](docs/runbook.md)) |
 | Ansible の実行画面 (任意) | `SEMAPHORE=1 ./droneshop.sh up`、または `semaphore/` ([README](semaphore/README.md))。画面で見るためのもの |
 
 > `source.env` は、`platform` ステージが、ロールを podman で動かすときに渡す、フラグと接続情報です。Operator の設定ではありません。`droneshop.sh` が自動で作ります。
