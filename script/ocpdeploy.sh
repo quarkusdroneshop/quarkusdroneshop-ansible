@@ -253,6 +253,23 @@ pipeline_setup() {
 }
 
 # Pipelines Operator が Ready でも SA を作らないことがあった (Operator の再起動で作られた)。自動では再起動しない
+# アプリの kustomize 出力から ConfigMap droneshop-config を除く (stdin → stdout)。
+# アプリ側の写しはキーが古く、apply すると REWARD_STREAM_URL などが消え、接続先も localhost に戻る。
+# droneshop-config は openshift/droneshop-configmap.yaml だけで管理する。
+_drop_droneshop_config() {
+    LC_ALL=C awk '
+        function flush() {
+            if (doc != "" && !(cm && named)) { if (n++) print "---"; printf "%s", doc }
+            doc = ""; cm = 0; named = 0
+        }
+        /^---[ \t]*$/ { flush(); next }
+        /^kind: ConfigMap[ \t]*$/ { cm = 1 }
+        /^  name: droneshop-config[ \t]*$/ { named = 1 }
+        { doc = doc $0 "\n" }
+        END { flush() }
+    '
+}
+
 _wait_pipeline_sa() {
     local i
     for i in $(seq 1 "${PIPELINE_SA_TRIES:-60}"); do
@@ -342,14 +359,14 @@ pipeline_deploy() {
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
         oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
         oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
-        _pipeline_manifest "$app" | oc apply -f -
+        _pipeline_manifest "$app" | _drop_droneshop_config | oc apply -f -
         # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
         # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
         sleep 8
         if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
             echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
             oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
-            _pipeline_manifest "$app" | oc apply -f -
+            _pipeline_manifest "$app" | _drop_droneshop_config | oc apply -f -
         fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン
@@ -363,6 +380,11 @@ pipeline_deploy() {
 
     # PipelineRun は pipeline SA で動く。Pipelines Operator が作る前に起動すると、全部失敗する
     _wait_pipeline_sa || return 1
+
+    # アプリの写しは適用しないので、無ければ雛形から作る (あれば触らない: 接続先の書き換えを戻さない)
+    if ! oc get configmap droneshop-config -n "$NAMESPACE" >/dev/null 2>&1; then
+        oc apply -f "$REPO_ROOT/openshift/droneshop-configmap.yaml" -n "$NAMESPACE" || return 1
+    fi
 
     # 非対話: PIPELINE_APPS="web counter" (スペース区切り) または "all"
     # (droneshop.sh が site ごとのアプリ構成を渡す)
