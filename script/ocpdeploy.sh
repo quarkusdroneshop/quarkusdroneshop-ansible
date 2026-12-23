@@ -1511,6 +1511,28 @@ dataproducts_sync_cross_site_env() {
     echo -e "${GREEN}dataproducts sync-cross-site 完了${RESET}"
 }
 
+# 現在のクラスタ (DOMAIN_NAME = ocp.<id>.<sandbox>.opentlc.com) が、どのサイトか。
+# clusters.env の SITE_A/B/C_API (https://api.ocp.<id>.<sandbox>.opentlc.com:6443) と照らす。
+# SITE_DOMAIN_A/B/C (droneshop.sh が渡す) があれば、それを先に使う。クラスターを作り直しても、clusters.env を直せば追従する。
+detect_dataproducts_site() {
+    local k up api host dom
+    for k in A B C; do
+        dom=""
+        up="SITE_DOMAIN_${k}"; dom="${!up:-}"
+        dom="${dom#apps.}"
+        if [ -z "$dom" ] && [ -f "$REPO_ROOT/clusters.env" ]; then
+            api="$(sed -n "s/^SITE_${k}_API=//p" "$REPO_ROOT/clusters.env" | head -1 | tr -d "\"'")"
+            host="${api#*://}"; host="${host%%[:/]*}"
+            case "$host" in api.*) dom="${host#api.}" ;; esac
+        fi
+        if [ -n "$dom" ] && [ "$dom" = "$DOMAIN_NAME" ]; then
+            case "$k" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; esac
+            return 0
+        fi
+    done
+    return 1
+}
+
 dataproducts_deploy() {
     oc project "$NAMESPACE"
 
@@ -1535,16 +1557,11 @@ dataproducts_deploy() {
     done
 
     if [ -z "$DATAPRODUCTS_SITE" ]; then
-        case "$DOMAIN_NAME" in
-            *zgjl6.sandbox780*)  DATAPRODUCTS_SITE="asite" ;;
-            *659hh.sandbox2372*|*2cqhd.sandbox2372*) DATAPRODUCTS_SITE="bsite" ;;
-            *44gnd.sandbox850*) DATAPRODUCTS_SITE="csite" ;;
-            *)
-                echo -e "${RED}現在のクラスタ (${DOMAIN_NAME}) がどのサイトか自動判定できません。${RESET}" >&2
-                echo -e "${RED}--site asite|bsite|csite を明示的に指定してください。${RESET}" >&2
-                exit 1
-                ;;
-        esac
+        DATAPRODUCTS_SITE="$(detect_dataproducts_site)" || {
+            echo -e "${RED}現在のクラスタ (${DOMAIN_NAME}) がどのサイトか自動判定できません (clusters.env の SITE_A/B/C_API と、一致しません)。${RESET}" >&2
+            echo -e "${RED}--site asite|bsite|csite を明示的に指定してください。${RESET}" >&2
+            exit 1
+        }
         echo -e "${YELLOW}--site 未指定のため、クラスタドメインから自動判定しました${RESET}"
     fi
     export DATAPRODUCTS_SITE
