@@ -1,5 +1,72 @@
 [
   {
+    "name": "up: 全体を通しで実行",
+    "group": "droneshop",
+    "description": "droneshop.sh up を、全ステージ、通しで実行する。既定は dry-run (何も実行しない)。コンテナの中では動かないステージ (platform / skupper-*) は、既定で飛ばす。失敗したら、from に、失敗したステージを選んで、再開する",
+    "loglevel": "INFO",
+    "executionEnabled": true,
+    "scheduleEnabled": true,
+    "nodeFilterEditable": false,
+    "sequence": {
+      "keepgoing": false,
+      "strategy": "node-first",
+      "commands": [
+        {
+          "exec": "cd /repo && FROM=\"${option.from}\" && SKIP=\"${option.skip}\" && ./droneshop.sh up $([ \"${option.mode}\" = \"dry-run\" ] && echo --dry-run) $([ -n \"$FROM\" ] && echo --from \"$FROM\") $([ -n \"$SKIP\" ] && echo --skip \"$SKIP\")"
+        }
+      ]
+    },
+    "options": [
+      {
+        "name": "mode",
+        "description": "dry-run: 何も実行しない / 実行: 本番",
+        "required": true,
+        "enforced": true,
+        "values": [
+          "dry-run",
+          "実行"
+        ],
+        "value": "dry-run"
+      },
+      {
+        "name": "from",
+        "description": "このステージから再開 (空なら、最初から)",
+        "required": false,
+        "enforced": true,
+        "values": [
+          "login",
+          "disk",
+          "monitoring",
+          "operators",
+          "rhdh-setup",
+          "keycloak",
+          "platform",
+          "registry-rules",
+          "skupper-issue",
+          "skupper-link",
+          "skupper-dh",
+          "config",
+          "gitops-setup",
+          "cicd",
+          "dataproducts",
+          "rhdh-deploy",
+          "openmetadata",
+          "console",
+          "gpu",
+          "aiagent",
+          "secrets",
+          "gitops"
+        ]
+      },
+      {
+        "name": "skip",
+        "description": "飛ばすステージ (カンマ区切り)。platform と skupper-* は、コンテナの中では動かないため、手元の端末で実行する",
+        "required": false,
+        "value": "platform,skupper-issue,skupper-link,skupper-dh"
+      }
+    ]
+  },
+  {
     "name": "up: ステージを選んで実行",
     "group": "droneshop",
     "description": "droneshop.sh up を、1 ステージだけ実行する (dry-run で、何も実行せず、計画だけ確認できる)。platform は、コンテナの中では動かない",

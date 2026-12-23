@@ -111,6 +111,11 @@ valid_site() { case "$1" in A|B|C|DH) return 0 ;; *) return 1 ;; esac; }
 site_cfg()   { local v="SITE_${1}_${2}"; echo "${!v:-}"; }
 # SITE_<X>_KUBECONFIG を指定すると、既存の kubeconfig (例: ~/.kube/config) をそのまま使う
 # (パスワード/トークンを clusters.env に書かずに済む)。未指定なら .droneshop/ 配下に専用ファイルを作る
+# status 用: skupper CLI が無い環境 (Rundeck のコンテナなど) では、飛ばす (status 全体を失敗させない)
+skupper_status() { # site ns
+    if ! command -v skupper >/dev/null 2>&1; then echo "  (skupper CLI が無いため、飛ばします)"; return 0; fi
+    KUBECONFIG="$(site_kc "$1")" skupper link status -n "$2" 2>&1 | sed 's/^/  /' || true
+}
 # init が clusters.env に書く既定のパス (…/.droneshop/kubeconfig-X) は、ホストの絶対パス。Rundeck などのコンテナの中では、そのパスが無い。
 # そのときだけ、この実行の STATE_DIR にある同名のファイルを使う (ホストでは、パスがあるので、何も変わらない。~/.kube/config など別名の指定も、変えない)
 site_kc()    {
@@ -686,13 +691,13 @@ cmd_status() {
         if [ "$site" = DH ]; then
             echo "[RHDH]";        oc_site "$site" get deploy -n "$RHDH_NS" 2>&1 | sed 's/^/  /'
             echo "[OpenMetadata]"; oc_site "$site" get pods -n openmetadata --no-headers 2>/dev/null | awk '{print "  "$1" "$3}' | head -15
-            echo "[Skupper]";     KUBECONFIG="$(site_kc DH)" skupper link status -n "$RHDH_NS" 2>&1 | sed 's/^/  /'
+            echo "[Skupper]";     skupper_status DH "$RHDH_NS"
         else
             echo "[Apps]";        oc_site "$site" get deploy -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
             echo "[Kafka]";       oc_site "$site" get kafka,kafkamirrormaker2 -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
             echo "[Flink]";       oc_site "$site" get flinkdeployment -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
             echo "[Pipelines]";   oc_site "$site" get pipelinerun -n "$CICD_NS" --sort-by=.metadata.creationTimestamp 2>&1 | tail -5 | sed 's/^/  /'
-            echo "[Skupper]";     KUBECONFIG="$(site_kc "$site")" skupper link status -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
+            echo "[Skupper]";     skupper_status "$site" "$DEMO_NS"
             echo "[Not Running]"; oc_site "$site" get pods -n "$DEMO_NS" --no-headers 2>/dev/null \
                                     | awk '$3!="Running" && $3!="Completed" {print "  "$1" "$3}' | head -15
         fi

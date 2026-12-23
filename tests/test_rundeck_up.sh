@@ -26,4 +26,11 @@ import json,sys
 for j in json.load(open(sys.argv[1])):
     assert "cd /repo" in j["sequence"]["commands"][0]["exec"], j["name"]
 PY
+check "通しで実行するジョブがあり、既定は dry-run で、コンテナで動かないステージを飛ばす" python3 - "$R/jobs.json" <<'PY'
+import json,sys
+j=[x for x in json.load(open(sys.argv[1])) if "通しで" in x["name"]][0]
+o={x["name"]:x for x in j["options"]}
+assert o["mode"]["value"]=="dry-run" and "platform" in o["skip"]["value"] and "skupper-link" in o["skip"]["value"]
+assert "droneshop.sh up" in j["sequence"]["commands"][0]["exec"] and "--from" in j["sequence"]["commands"][0]["exec"]
+PY
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

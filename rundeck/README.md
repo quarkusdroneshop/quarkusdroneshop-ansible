@@ -19,6 +19,7 @@ API での登録に失敗したときは、画面の Jobs → Upload Definition 
 
 | ジョブ | 内容 |
 |---|---|
+| `up: 全体を通しで実行` | `droneshop.sh up` を全ステージ。既定は dry-run。`from` で、失敗したステージから再開。`platform` と `skupper-*` は、既定で飛ばす (コンテナの中では動かない) |
 | `up: ステージを選んで実行` | `droneshop.sh up --only <ステージ>`。`dry-run` なら、何も実行しない |
 | `Operator の導入 (Ansible)` | `playbooks/operators.yml -e site=<サイト>` |
 | `up: 全体の dry-run` | 全ステージの計画を表示 |
