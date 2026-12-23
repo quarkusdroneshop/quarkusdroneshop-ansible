@@ -12,7 +12,7 @@
       "strategy": "node-first",
       "commands": [
         {
-          "exec": "cd /repo && FROM=\"${option.from}\" && SKIP=\"${option.skip}\" && ./droneshop.sh up $([ \"${option.mode}\" = \"dry-run\" ] && echo --dry-run) $([ -n \"$FROM\" ] && echo --from \"$FROM\") $([ -n \"$SKIP\" ] && echo --skip \"$SKIP\")"
+          "exec": "cd /repo && ./script/rundeck-run.sh --mode=${option.mode} --from=${option.from} --skip=${option.skip}"
         }
       ]
     },
@@ -79,7 +79,7 @@
       "strategy": "node-first",
       "commands": [
         {
-          "exec": "cd /repo && ./droneshop.sh up --only \"${option.stage}\" $([ \"${option.mode}\" = \"dry-run\" ] && echo --dry-run)"
+          "exec": "cd /repo && ./script/rundeck-run.sh --mode=${option.mode} --only=${option.stage}"
         }
       ]
     },
