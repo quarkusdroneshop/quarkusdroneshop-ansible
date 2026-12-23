@@ -738,9 +738,29 @@ ensure_logins() {
     done
 }
 
+# SEMAPHORE=1 のとき、up の最初に Semaphore UI (Docker) を起動して、画面の URL を表示する。
+# 画面から見られるだけで、各ステージは、これまでどおり、このシェルが直接実行する。起動に失敗しても、up は続ける (警告だけ)
+start_semaphore() {
+    local dir="$ROOT_DIR/semaphore" compose=()
+    if [ ! -f "$dir/.env" ]; then
+        warn "  SEMAPHORE=1 ですが、semaphore/.env がありません。semaphore/.env.example をコピーして、値を入れてください。Semaphore は起動しません"; return 0
+    fi
+    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then compose=(docker compose)
+    elif command -v docker-compose >/dev/null 2>&1; then compose=(docker-compose)
+    else warn "  docker compose が見つかりません。Semaphore は起動しません"; return 0; fi
+    if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] (cd semaphore && ${compose[*]} up -d --build)"; return 0; fi
+    say "Semaphore UI を起動します (docker)"
+    if ( cd "$dir" && "${compose[@]}" up -d --build ); then
+        say "  Semaphore: http://localhost:3000  (停止: cd semaphore && ${compose[*]} down)"
+    else
+        warn "  Semaphore の起動に失敗しました。up は続けます"
+    fi
+}
+
 case "$CMD" in
     up)
         say "droneshop up  sites=[$(selected_sites)]$([ "$DRY_RUN" = 1 ] && echo ' (dry-run)')"
+        [ "${SEMAPHORE:-0}" = 1 ] && start_semaphore
         ensure_logins
         run_plan "$PLAN_UP" ;;
     down)
