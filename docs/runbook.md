@@ -161,6 +161,18 @@ Skupper を `issue` と `link` の 2 段階に分けているのは、トーク�
 (従来は先に実行したサイトが、まだ無い他サイトのトークンを redeem して失敗していました)。
 **トークンの有効期限は 1 時間**なので、`skupper-issue` から `skupper-dh` までは続けて実行してください。
 
+### Operator の設定は、どこにあるか
+
+| 知りたいこと | 見る場所 |
+|---|---|
+| どの Operator を、どのサイトに入れるか。channel・ソース・導入の判定 (CRD) | **`vars/operators.yml`** (一覧) と、そこから参照する **`openshift/*.yaml`** (Subscription など)。`droneshop.sh up` の `operators` ステージ (`playbooks/operators.yml`) が読む |
+| channel を、カタログの既定にしたい | `vars/operators.yml` の `channel_from_catalog` (ACM・NFD・NVIDIA GPU が使う) |
+| A・B・C の AMQ Streams・同 Console・Crunchy Postgres・Apicurio の channel・バージョン | **`defaults/main.yml`** (`amqchannel`、`consolechannel`、`registry_channel`、`registry_starting_csv`、`postgres_version`、`kafka_cluster_name` など)。`platform` ステージのロール (`tasks/*-install.yml`) が読む |
+| Operator のインスタンス (Kafka・DataScienceCluster・MultiClusterHub など、CR) | 各シェル (`aiagent.sh`、`acmdeploy.sh`、`gpu-setup.sh` など)。Operator 本体は、Ansible が入れ、CR だけを、シェルが作る |
+| どのサイトに接続するか、ディスクの目標サイズ、AWS プロファイル | `clusters.env` (`SITE_<X>_API`、`DISK_SIZE_GB`、`SITE_<X>_AWS_PROFILE`)。Git には入れない |
+
+**`source.env` は、Operator の設定ではありません。** `platform` ステージが、A・B・C のロールを podman で動かすときに渡す、「どのモジュールを動かすか」のフラグ (`AMQ_STREAMS`、`CONFIGURE_POSTGRES` など) と、接続情報 (`CLUSTER_DOMAIN_NAME`、`TOKEN`) です。トークンを含むため、Git には入れません。Operator の一覧や channel を、ここには書かないでください。
+
 ## 4. 初回構築
 
 最初は dry-run で計画を確認し、サイト 1 つ・ステージ数個ずつ進めるのを推奨します。
