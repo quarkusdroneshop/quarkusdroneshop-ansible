@@ -1,7 +1,7 @@
 # quarkusdroneshop-ansible
 
 quarkusdroneshop を使った **Data Mesh** デモアプリの OpenShift 自動構築リポジトリです。  
-Ansible Playbook と複数のシェルスクリプトによって、ミドルウェアのインストールからアプリデプロイまでを一括管理します。
+Ansible (Operator の導入とミドルウェア) と複数のシェルスクリプトによって、クラスターの準備からアプリデプロイまでを一括管理します。入口は `droneshop.sh` です (下の「クイックスタート」)。
 
 - オリジナルサイト: [quarkusdroneshop.github.io](https://quarkusdroneshop.github.io)
 
@@ -10,6 +10,8 @@ Ansible Playbook と複数のシェルスクリプトによって、ミドルウ
 > **Operator の導入は、すべて Ansible です** (`droneshop.sh up` の `operators` ステージ。`vars/operators.yml` に一覧があり、`ansible-playbook playbooks/operators.yml -e site=<A|B|C|DH>` でも単独で動きます)。各シェルは、入っているかを確かめるだけです。
 
 ## 動作確認済み環境
+
+> 前回の構築で確認した値です。クラスターの再作成後に、実際の値で更新してください。
 
 | コンポーネント | バージョン |
 |---|---|
@@ -20,6 +22,32 @@ Ansible Playbook と複数のシェルスクリプトによって、ミドルウ
 | Crunchy Postgres Operator | v5.8.7 |
 | Apicurio Service Registry | v2.6.10 |
 | PostgreSQL | 17 |
+
+---
+
+## クイックスタート (`droneshop.sh`)
+
+4 クラスター (A / B / C / DH) の構築は、`droneshop.sh` で行います。詳しくは [運用手順書](docs/runbook.md) を参照してください。
+
+```bash
+./droneshop.sh init            # クラスターの API と認証を登録。ディスク拡張の AWS プロファイル、GitHub 認証も確認 (どちらも任意)
+./droneshop.sh doctor          # 前提ツール・設定・ログイン状態の点検
+./droneshop.sh up --dry-run    # 何をどのクラスターで実行するかだけ表示
+./droneshop.sh up              # 構築
+```
+
+`up` のステージ順: `login` → `disk` → `monitoring` → `operators` → `rhdh-setup` → `keycloak` → `platform` → … (一覧は `./droneshop.sh stages`)。
+
+| 知りたいこと | 見る場所 |
+|---|---|
+| Operator の導入 (どれを、どのサイトに、どの channel で) | `vars/operators.yml` と `openshift/*.yaml`。`operators` ステージが、Ansible (`playbooks/operators.yml`) で入れる。シェルは、入っているかを確かめるだけ |
+| A・B・C の AMQ Streams / Crunchy / Apicurio の設定 | `defaults/main.yml` (`platform` ステージのロールが読む) |
+| 接続先・ディスクの目標サイズ・AWS プロファイル | `clusters.env` (`init` が作る。Git には入れない) |
+| ノードのディスク拡張 | `DISK_SIZE_GB` と `SITE_<X>_AWS_PROFILE` を指定すると、`disk` ステージが各ノードの EBS を広げる (`script/node-disk-expand.sh`) |
+| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1` |
+| Ansible の実行画面 (任意) | `SEMAPHORE=1 ./droneshop.sh up`、または `semaphore/` ([README](semaphore/README.md))。画面で見るためのもの |
+
+> `source.env` は、`platform` ステージが、ロールを podman で動かすときに渡す、フラグと接続情報です。Operator の設定ではありません。`droneshop.sh` が自動で作ります。
 
 ---
 
@@ -47,22 +75,28 @@ Mac で実行することを前提にしています。以下のツールが必�
 
 ```
 oc          # OpenShift CLI
-podman      # コンテナランタイム
+podman      # コンテナランタイム (platform ステージがロールを動かす)
+ansible     # Operator の導入 (ansible-playbook)
 figlet      # バナー表示
 kustomize   # Pipeline デプロイ用
 tkn         # Tekton CLI
 skupper     # Skupper (Interconnect 2.0)
 helm        # Helm (OpenMetadata / AI Agent 用)
 jq          # JSON 処理
+gh          # 任意: GitHub のトークンを自動で取得
+aws         # 任意: ディスク拡張 (disk ステージ) の AWS 接続確認
+docker      # 任意: Semaphore UI
 ```
 
 ---
 
 ## デプロイ手順
 
+> 以下は、ステージを 1 つずつ手で実行する場合の手順です。通常は、上の `droneshop.sh up` を使います。
+
 ### 1. 環境設定ファイルの作成
 
-`source.env` をディレクトリ直下に作成します（`script/ocpdeploy.sh setup` が自動更新します）。
+`source.env` をディレクトリ直下に作成します（`droneshop.sh` が無ければ作り、`script/ocpdeploy.sh setup` が接続情報を自動更新します）。
 
 ```bash
 AMQ_STREAMS=y
@@ -73,7 +107,7 @@ DEBUG=-v
 
 ### 2. OCP 環境セットアップ（Aサイト / Bサイト / Cサイト 共通）
 
-AMQ Streams・Crunchy PostgreSQL Operator をインストールし、`quarkusdroneshop-demo` プロジェクトを作成します。  
+AMQ Streams・Crunchy PostgreSQL Operator をインストールし (A・B・C は、このロールが入れます)、`quarkusdroneshop-demo` プロジェクトを作成します。  
 内部で Podman イメージをビルドして Ansible Playbook を実行します。
 
 ```bash
@@ -194,15 +228,31 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 
 ## Ansible Playbook
 
-### `tasks/main.yml` — ロールのタスクフロー
+### `playbooks/operators.yml` — Operator の導入
+
+`vars/operators.yml` の一覧から、サイトごとの Operator を入れます (`droneshop.sh up` の `operators` ステージ)。導入済み (CRD がある) ものは、何もしません。
+
+```bash
+ansible-playbook playbooks/operators.yml -e site=DH     # A / B / C / DH
+```
+
+| サイト | 入る Operator |
+|---|---|
+| A・B・C | GitOps・Pipelines・Skupper・Flink・Serverless (Knative) |
+| DH | GitOps・Skupper・Pipelines (Subscription のみ)・AMQ Streams・同 Console・Crunchy・Keycloak (RHBK)・Developer Hub (RHDH)・Connectivity Link・ACM・NFD・NVIDIA GPU・RHOAI |
+
+channel は、マニフェストの値のほか、`channel_from_catalog` を書くと、PackageManifest の既定を使います (ACM・NFD・GPU)。Kafka や DataScienceCluster などの CR は、各シェルが作ります。
+
+### `tasks/main.yml` — ロールのタスクフロー (`platform` ステージ)
 
 ```
 1. クラスタログイン
 2. プロジェクト作成 (quarkusdroneshop-demo)
-3. AMQ Streams インストール
-4. Crunchy Postgres Operator インストール
-5. PostgreSQL データベース設定
-6. DB ウォッチドッグ CronJob デプロイ
+3. OpenShift GitOps / Serverless のインストール (タグ gitops / serverless)
+4. AMQ Streams インストール (Kafka・Topic・Console・Apicurio Registry)
+5. Crunchy Postgres Operator インストール
+6. PostgreSQL データベース設定
+7. DB ウォッチドッグ CronJob デプロイ
 ```
 
 ---
@@ -224,14 +274,12 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 |---|---|---|
 | **アプリ設定** | `droneshop-configmap.yaml` | 全アプリ共通の環境変数 ConfigMap |
 | **アプリ設定** | `*-development.yaml` | 各マイクロサービスの Deployment/Service/Route |
-| **Tekton** | `openshift-pipline.yaml` | Tekton Operator サブスクリプション |
+| **Operator** | `openshift-gitops.yaml` `openshift-pipline.yaml` `skupper-operator.yaml` `flink-operator.yaml` `openshift-serverless.yaml` `amq-streams-*.yaml` `crunchy-postgres-operator.yaml` `keycloak-operator.yaml` `developer-hub-operator.yaml` `connectivitylink-operator.yaml` `acm-operator.yaml` `nfd-operator.yaml` `nvidia-gpu-operator.yaml` `rhoai-operator.yaml` | `vars/operators.yml` が参照する Subscription (Operator の導入) |
 | **Tekton** | `tektonconfig.yaml` | TektonConfig (coschedule 無効化) |
 | **Tekton** | `tekton-configmap.yaml` | Pipeline 実行用 ConfigMap |
-| **Skupper** | `skupper-operator.yaml` | Skupper Operator インストール |
 | **Skupper** | `skupper-network-observer.yaml` | Skupper コンソール (Network Observer) |
 | **Kafka** | `droneshop-cluster-kafka-bootstrap-listeners-*.yaml` | A/B/C サイトの Kafka ブートストラップリスナー |
 | **Kafka** | `kafka-mm2-*.yaml` | A/B/C サイトの KafkaMirrorMaker2 設定 |
-| **RHDH** | `developer-hub-operator.yaml` | RHDH Operator サブスクリプション |
 | **RHDH** | `developer-hub.yaml` | Backstage インスタンス定義 |
 | **RHDH** | `app-config-rhdh.yaml` | RHDH アプリ設定 ConfigMap |
 | **RHDH** | `dynamic-plugins-rhdh.yaml` | 動的プラグイン設定 |
