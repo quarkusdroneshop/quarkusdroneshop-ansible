@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Console の受け入れ検査、データプロダクトのリリース (Pipeline / Argo CD Application)、AI Agent の watcher を入れる。
-# 定義を適用するだけで、PipelineRun の起動と、プロダクトの Application の Sync は、人が行う。
+# 定義を適用し、各サイトのリリース Pipeline を検査だけで 1 回起動する。プロダクトの Application の Sync は、人が行う。
 #   ./script/automation.sh site A|B|C   データプロダクトの Pipeline と Argo CD Application (KUBECONFIG はそのサイト)
 #   ./script/automation.sh hub          受け入れ検査の Pipeline と、watcher の CronJob (KUBECONFIG は DH)
 set -euo pipefail
@@ -24,6 +24,35 @@ wait_sa() {
     return 1
 }
 
+# リリース Pipeline を、検査だけ (AUTO_RELEASE=false が既定) で 1 回起動し、結果を待つ。
+# 他の PipelineRun が実行中の間と、DiskPressure のときは、重ねて起動しない。RUN_PIPELINE=0 で省略
+run_release() { # <a|b|c>
+    local i running pr st
+    [ "${RUN_PIPELINE:-1}" = 1 ] || return 0
+    wait_sa
+    for i in $(seq 1 "${RUN_WAIT_TRIES:-80}"); do
+        running="$(oc get pipelinerun -n "$NS" --no-headers 2>/dev/null | awk '$2=="Unknown"' | wc -l | tr -d ' ')"
+        [ "$running" = 0 ] && break
+        [ "$i" = 1 ] && echo "  実行中の PipelineRun が終わるのを待っています..."
+        sleep "${RUN_WAIT_INTERVAL:-30}"
+    done
+    [ "$running" = 0 ] || { warn "実行中の PipelineRun があるため、リリース Pipeline は起動しません"; return 1; }
+    if oc get nodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="DiskPressure")].status}{"\n"}{end}' | grep -q True; then
+        warn "ノードが DiskPressure のため、リリース Pipeline は起動しません"; return 1
+    fi
+    local manifest
+    manifest="$(sed "s/value: asite}/value: ${1}site}/" "$DP/pipeline/pipelinerun.yaml")"
+    case "$manifest" in *"value: ${1}site}"*) ;; *) warn "pipelinerun.yaml の SITE を置き換えられないため、起動しません"; return 1 ;; esac
+    pr="$(printf '%s\n' "$manifest" | oc create -f - -o name)" || return 1
+    echo "  $pr を起動しました (SITE=${1}site、検査のみ)"
+    for i in $(seq 1 "${RUN_WAIT_TRIES:-80}"); do
+        st="$(oc get "$pr" -n "$NS" -o jsonpath='{.status.conditions[0].status}')"
+        case "$st" in True) echo "  成功しました"; return 0 ;; False) warn "失敗しました: $pr"; return 1 ;; esac
+        sleep "${RUN_WAIT_INTERVAL:-30}"
+    done
+    warn "時間内に終わりませんでした: $pr"; return 1
+}
+
 site() {
     local letter="$1" f lower
     lower="$(printf '%s' "$letter" | tr 'A-C' 'a-c')"
@@ -32,12 +61,14 @@ site() {
     oc apply -k "$DP/pipeline"
     if ! oc get crd applications.argoproj.io >/dev/null 2>&1; then
         warn "Argo CD がないため、Application は作りません (gitops-setup ステージが先に必要です)"
-        return 0
+        run_release "$lower"
+        return
     fi
     oc apply -f "$DP/release/argocd/application-common.yaml"
     for f in "$DP"/dataproduct/*/deploy/argocd/application-"${lower}"site.yaml; do
         if [ -f "$f" ]; then oc apply -f "$f"; fi
     done
+    run_release "$lower"
 }
 
 hub() {
