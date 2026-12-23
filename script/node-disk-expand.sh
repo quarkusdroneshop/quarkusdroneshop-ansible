@@ -93,8 +93,12 @@ node_sh 'df -h /sysroot | tail -1; lsblk -o NAME,SIZE,TYPE,MOUNTPOINT | grep -E 
 
 # 拡張が済んでいるか (この実行の前に、拡張だけ済んでいる場合は、ノードの中だけ広げる)
 # ONLY_GROW=1: 足りていれば (今のサイズ >= 指定) 何もせず成功で終わる (droneshop.sh up の disk ステージが使う。縮小のエラーにしない)
-if [ "${ONLY_GROW:-0}" = 1 ] && [ "$CUR_SIZE" -ge "$SIZE" ]; then
-    echo "ルートボリュームは ${CUR_SIZE} GiB あり、指定 (${SIZE} GiB) 以上です。何もしません"
+# ノードの中のファイルシステムも広がっているか (EBS だけ広がって、中が広がっていない状態を、取りこぼさない)。
+# 取れないとき (空) は、広がっていないものとして、続ける。パーティションの前後の分があるので、指定の 95% 以上で、広がっているとみなす
+FS_GB="$(node_sh 'df -BG --output=size /var | tail -1' | tr -dc '0-9')"
+fs_grown() { [ -n "$FS_GB" ] && [ $((FS_GB * 100)) -ge $((SIZE * 95)) ]; }
+if [ "${ONLY_GROW:-0}" = 1 ] && [ "$CUR_SIZE" -ge "$SIZE" ] && fs_grown; then
+    echo "ルートボリュームは ${CUR_SIZE} GiB、ノード内のファイルシステムは ${FS_GB} GiB あり、指定 (${SIZE} GiB) 以上です。何もしません"
     exit 0
 fi
 if [ "$CUR_SIZE" -gt "$SIZE" ]; then
@@ -157,9 +161,10 @@ NUM=$(cat "/sys/class/block/${PART}/partition")
 echo "  対象: /dev/${DISK} の ${NUM} 番 (${SRC})"
 # 空きが無いときは、growpart が NOCHANGE (終了コード 1) で終わる。すでに広がっているので、続ける
 growpart "/dev/${DISK}" "$NUM" || true
-xfs_growfs /sysroot
+# /sysroot は、読み取り専用でマウントされており、xfs_growfs が失敗する。/var は、同じファイルシステムの書き込み可能な入口
+xfs_growfs /var
 ' 2>&1 | grep -v "^Starting pod\|^Removing debug\|^To use host" | sed 's/^/  /'
 
 echo "--- 結果:"
-node_sh 'df -h /sysroot | tail -1'
+node_sh 'df -h /var | tail -1'
 echo "完了しました。"
