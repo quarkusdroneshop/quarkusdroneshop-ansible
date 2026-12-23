@@ -97,7 +97,7 @@ fi
 : "${APPS_DH:=}"
 : "${KEYCLOAK_SITES:=A B C DH}"
 : "${ENABLE_AIAGENT:=1}"
-: "${ENABLE_VLLM:=0}"   # Qwen3 (vLLM + GPU 1 枚) は廃止。使うときだけ ENABLE_VLLM=1
+: "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
 
 # ----------------------------------------------------------------------------
 # サイト関連ヘルパー
