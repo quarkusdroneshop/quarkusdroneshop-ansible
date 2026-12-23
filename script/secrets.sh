@@ -196,6 +196,8 @@ make_sa_secret() { # <letter> <type>  (DH の ai-agent-platform に <site>-<kind
 make_approval_endpoint() { # <letter>
     local letter="$1" host
     host="$(O DH get route datamesh-console -n "$CONSOLE_NS" -o jsonpath='{.spec.host}' 2>/dev/null)"
+    # dry-run では、console ステージがまだ Route を作っていない。失敗にせず、実行時に作られることを示す
+    if [ -z "$host" ] && [ "$DRY_RUN" = 1 ]; then put_secret "$letter" "$CICD_NS" approval-flow-endpoint url=x token=x; say "    (dry-run) Console の Route は、console ステージで作られるため、ここでは判定しません"; return 0; fi
     [ -n "$host" ] || { warn "    DH に Console の Route がありません (console ステージの後に実行してください)"; return 2; }
     if [ "$DRY_RUN" = 1 ]; then put_secret "$letter" "$CICD_NS" approval-flow-endpoint url=x token=x; return 0; fi
     O DH get secret datamesh-console-apps -n "$CONSOLE_NS" -o jsonpath='{.data.token}' 2>/dev/null | base64 -d > "$TMP/apps.token"

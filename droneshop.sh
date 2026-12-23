@@ -618,7 +618,7 @@ PLAN_START="start:ALL"
 stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 
 run_plan() {
-    local plan="$1" entry stage spec sites site rc log started=0 ts
+    local plan="$1" entry stage spec sites site rc log started=0 ts n_run=0 n_skip=0 done_list=""
     ts="$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$LOG_DIR"
 
@@ -639,6 +639,7 @@ run_plan() {
 
         for site in $sites; do
             say "━━ [$stage] site=$site ━━"
+            n_run=$((n_run+1)); in_list "$stage" "$done_list" || done_list="$done_list $stage"
             log="$LOG_DIR/$ts-$stage-$site.log"
             if [ "$DRY_RUN" = 1 ]; then
                 do_stage "$stage" "$site"; rc=$?
@@ -656,7 +657,13 @@ run_plan() {
             fi
         done
     done
-    ok "完了: $CMD"
+    echo
+    if [ "$DRY_RUN" = 1 ]; then
+        ok "dry-run の結果: ステージ ${done_list:+$(echo $done_list | wc -w | tr -d ' ')} 個 (サイト別に延べ ${n_run} 回) の計画を、すべて確認しました。失敗: 0"
+        say "  何も実行していません。警告は、上の黄色の行です (実行時に必要な設定や、後で決める項目)。実行するには、--dry-run を外してください"
+    else
+        ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回)"
+    fi
 }
 
 # ----------------------------------------------------------------------------

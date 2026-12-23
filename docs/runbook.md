@@ -152,6 +152,8 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 
 `down` には、最初に `gpu-down` があります。APAC の EC2 の記録 (`.droneshop/gpu-llm.env`) があれば、`gpu-ec2-vllm.sh down` で終了します (クラスターの外にあるため、クラスターを消しても残り、課金が続くからです)。AWS の認証情報が無ければ、課金が続くと警告します。
 
+`up --dry-run` は、末尾に「dry-run の結果: ステージ N 個 … 失敗: 0」と要約を出します。何も実行していません。黄色の行は、実行時に必要な設定や、後で決める項目です。`secrets` の承認フロー送信先は、Console の Route が `console` ステージで作られるため、dry-run では判定しません (失敗にしません)。
+
 `config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
 焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`
 で起動に失敗します。
