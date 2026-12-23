@@ -57,4 +57,12 @@ pre rhdh-operator.v2.1.1 "x/postgresql-18@sha256:a"; r4=$?
 check "1.10 の Operator では止まる" [ $r1 != 0 ]
 check "PostgreSQL 15 の DB が残っていれば止まる" [ $r2 != 0 ]
 check "2.1 で、DB が無いか 18 なら通る" [ "$r3$r4" = 00 ]
+# AI Agent の仮の値 (偽の oc)
+sed -n '/^_ensure_aiagent_placeholder() {/,/^}/p' "$S" > "$W/ph.sh"
+printf '#!/bin/sh\ncase "$*" in "get secret"*) printf "%%s" "$CUR" ;; patch*) echo "$*" >> "$W/patched" ;; esac\n' > "$W/bin/oc"
+ph() { rm -f "$W/patched"; W="$W" CUR="$1" PATH="$W/bin:$PATH" bash -c '. "$1"; RHDH_NAMESPACE=ns; _ensure_aiagent_placeholder' _ "$W/ph.sh" >/dev/null 2>&1; }
+ph ""
+check "AI Agent のシークレットが空なら、仮の値を入れる" grep -q 'not-configured' "$W/patched"
+ph "c2VjcmV0"
+check "値があれば変えない" [ ! -e "$W/patched" ]
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]
