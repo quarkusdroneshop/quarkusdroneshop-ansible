@@ -220,6 +220,13 @@ ocp_cleanup() {
     fi
 }
 
+# Operator が入っているか (CRD があるか) を確かめる。入れるのは Ansible (playbooks/operators.yml)。無ければ、案内して失敗する
+require_operator() { # require_operator <表示名> <CRD>
+    if oc get crd "$2" >/dev/null 2>&1; then return 0; fi
+    echo -e "${RED}ERROR: $1 Operator が入っていません (CRD $2 がありません)。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=<A|B|C|DH>)${RESET}" >&2
+    return 1
+}
+
 # =============================================================================
 # Pipeline サブコマンド
 # =============================================================================
@@ -229,9 +236,9 @@ pipeline_setup() {
     if ! oc get project "$CICD_NAMESPACE" > /dev/null 2>&1; then
         oc new-project $CICD_NAMESPACE
     fi
-    oc apply -f "$REPO_ROOT/openshift/openshift-pipline.yaml"
-    sleep 30
-    oc delete tektonconfig config -n $CICD_NAMESPACE
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    require_operator "OpenShift Pipelines (Tekton)" tektonconfigs.operator.tekton.dev || return 1
+    oc delete tektonconfig config -n $CICD_NAMESPACE --ignore-not-found
     oc apply -f "$REPO_ROOT/openshift/tektonconfig.yaml" -n $CICD_NAMESPACE
 
     # Tekton coschedule 無効化（複数 PVC の並列マウントを許可）
@@ -443,11 +450,8 @@ skupper_operator_setup() {
     _resolve_skupper_namespace
     oc project "$NAMESPACE"
 
-    echo -e "${BLUE}Skupper Operator をインストール中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/skupper-operator.yaml"
-
-    echo -e "${BLUE}Skupper CRD の準備を待っています...${RESET}"
-    until oc get crd sites.skupper.io &>/dev/null; do sleep 5; done
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    require_operator "Skupper" sites.skupper.io || return 1
     echo -e "${GREEN}  → Skupper CRD 準備完了${RESET}"
 
     _ensure_grant_server_cert
@@ -1098,10 +1102,8 @@ dataproducts_provision_keycloak() {
 dataproducts_setup() {
     oc project "$NAMESPACE"
 
-    echo -e "${BLUE}Flink Kubernetes Operator をインストール中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/flink-operator.yaml"
-    echo -e "${BLUE}Flink CRD の準備を待っています...${RESET}"
-    until oc get crd flinkdeployments.flink.apache.org &>/dev/null; do sleep 5; done
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    require_operator "Flink Kubernetes Operator" flinkdeployments.flink.apache.org || return 1
     echo -e "${GREEN}  → Flink Operator 準備完了${RESET}"
 
     echo -e "${BLUE}Flink 用 ServiceAccount / RBAC を作成中...${RESET}"

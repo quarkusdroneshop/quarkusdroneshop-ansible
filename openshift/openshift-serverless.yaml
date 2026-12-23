@@ -1,0 +1,29 @@
+# OpenShift Serverless (Knative) の Operator。Knative Serving / Eventing を使えるようにする土台。
+# Ansible (playbooks/operators.yml。droneshop.sh up の operators ステージ) が適用する (A・B・C)。
+# Ansible 側の templates/openshift-serverless-sub.yaml.j2 と同じ内容にしておくこと (tests/test_serverless_provision.sh が、突き合わせる)。
+# KnativeServing / KnativeEventing の実体 (CR) は、ここでは作らない (Operator だけ)。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-serverless
+  labels:
+    openshift.io/cluster-monitoring: "true"
+---
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: serverless-operators
+  namespace: openshift-serverless
+spec: {}
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: serverless-operator
+  namespace: openshift-serverless
+spec:
+  channel: stable
+  name: serverless-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  installPlanApproval: Automatic

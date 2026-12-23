@@ -1,5 +1,5 @@
 # OpenShift GitOps (Argo CD) の Operator。
-# script/gitops.sh が適用する (A・B・C は setup、DH は apply)。
+# Ansible (playbooks/operators.yml。droneshop.sh up の operators ステージ) が適用する。シェル (script/gitops.sh) は、入っているかを確かめるだけ。
 # Ansible 側の templates/openshift-gitops-sub.yaml.j2 と同じ内容にしておくこと (tests/test_gitops_provision.sh が、突き合わせる)。
 apiVersion: operators.coreos.com/v1alpha1
 kind: Subscription

@@ -1,0 +1,148 @@
+#!/bin/bash
+# Operator の導入 (すべて Ansible: playbooks/operators.yml、vars/operators.yml) と、シェル側の「入っているかの確認」
+# (gitops.sh / ocpdeploy.sh の require_operator)、droneshop.sh のステージを、実クラスターなしで確かめる。偽の oc を使う。
+#
+#   使い方: ./tests/test_operators_provision.sh      (ansible-playbook が要る)
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+PASS=0; FAIL=0
+ok()   { PASS=$((PASS+1)); echo "  OK   $1"; }
+ng()   { FAIL=$((FAIL+1)); echo "  NG   $1"; }
+check() { local msg="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$msg"; else ng "$msg"; fi; }
+has()   { grep -q -- "$2" "$1"; }
+hasnt() { ! grep -q -- "$2" "$1"; }
+
+mkdir -p "$WORK/bin"
+cat > "$WORK/bin/oc" <<'FAKE'
+#!/bin/bash
+# 状態は $ST のファイル。CRD は $ST/crd-<名前>、CSV は $ST/csv。apply の中身 (標準入力) は $ST/applied に残す。
+# 導入前の CRD は、apply のあとに現れる (SLOW=1 のときは現れない)。呼ばれたコマンドは $ST/calls に残す
+echo "$*" >> "$ST/calls"
+case "$1 $2" in
+  "get crd")
+    shift 2; rc=0
+    for a in "$@"; do case "$a" in -o|name) ;; *) [ -f "$ST/crd-$a" ] || rc=1 ;; esac; done
+    exit $rc ;;
+  "create namespace") echo "kind: Namespace" ;;
+  "apply -f")
+    body="$(cat)"; printf '%s\n' "$body" >> "$ST/applied"
+    # 適用した Subscription に応じた CRD が、あとで現れる (SLOW=1 のときは現れない)
+    if [ "${SLOW:-0}" != 1 ]; then
+        case "$body" in *"name: openshift-gitops-operator"*) touch "$ST/crd-applications.argoproj.io" ;; esac
+        case "$body" in *"name: openshift-pipelines-operator-rh"*) touch "$ST/crd-tektonconfigs.operator.tekton.dev" ;; esac
+        case "$body" in *"name: skupper-operator"*) touch "$ST/crd-sites.skupper.io" ;; esac
+        case "$body" in *"name: flink-kubernetes-operator"*) touch "$ST/crd-flinkdeployments.flink.apache.org" ;; esac
+        case "$body" in *"name: serverless-operator"*) touch "$ST/crd-knativeservings.operator.knative.dev" "$ST/crd-knativeeventings.operator.knative.dev" ;; esac
+    fi
+    [ "${NOCSV:-0}" = 1 ] || echo "OK" > "$ST/csv" ;;
+  "get csv")
+    [ -f "$ST/csv" ] && while IFS= read -r n; do printf '%s Succeeded\n' "$n"; done <<< "$CSVNAMES" ;;
+  *) echo "偽の oc: 想定外の呼び出し: $*" >&2; exit 99 ;;
+esac
+FAKE
+chmod +x "$WORK/bin/oc"
+CRDS_ALL="applications.argoproj.io tektonconfigs.operator.tekton.dev sites.skupper.io flinkdeployments.flink.apache.org knativeservings.operator.knative.dev knativeeventings.operator.knative.dev"
+CSVS_ALL=$'openshift-gitops-operator.v1.15.0\nopenshift-pipelines-operator-rh.v1.18.0\nskupper-operator.v2.1.0\nflink-kubernetes-operator.v1.10.0\nserverless-operator.v1.35.0'
+play() { # play <状態ディレクトリ> <サイト> [追加の ansible 引数...]
+    local st="$1" site="$2"; shift 2
+    ST="$st" CRDS="$CRDS_ALL" CSVNAMES="$CSVS_ALL" PATH="$WORK/bin:$PATH" ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False \
+        ansible-playbook "$ROOT/playbooks/operators.yml" -e "site=$site" -e operator_wait_retries=1 -e operator_wait_delay=0 "$@"
+}
+if ! command -v ansible-playbook >/dev/null 2>&1; then echo "ansible-playbook がありません。スキップ" ; exit 0; fi
+
+echo "== サイト A: 新しいクラスター (5 つの Operator)"
+S1="$WORK/s1"; mkdir -p "$S1"
+play "$S1" A >"$WORK/o1" 2>&1; rc=$?
+check "終了コード 0" test "$rc" = 0
+check "GitOps の Subscription を適用した" has "$S1/applied" "name: openshift-gitops-operator"
+check "Pipelines の Subscription を適用した" has "$S1/applied" "name: openshift-pipelines-operator-rh"
+check "Pipelines: OperatorGroup を cicd の Namespace に作る" has "$S1/applied" "quarkusdroneshop-cicd-operatorgroup"
+check "Pipelines: TektonConfig は、適用しない (シェルが作る)" hasnt "$S1/applied" "kind: TektonConfig"
+check "Skupper の Subscription を適用した" has "$S1/applied" "name: skupper-operator"
+check "Flink の Subscription を適用した" has "$S1/applied" "name: flink-kubernetes-operator"
+check "Serverless の Namespace・OperatorGroup・Subscription を適用した" has "$S1/applied" "name: serverless-operators"
+check "Serverless: KnativeServing の実体 (CR) は、作らない" hasnt "$S1/applied" "kind: KnativeServing"
+check "cicd の Namespace を作った" has "$S1/calls" "create namespace quarkusdroneshop-cicd"
+
+echo "== サイト A: 導入済み (2 回目)"
+: > "$S1/calls"; : > "$S1/applied"
+play "$S1" A >"$WORK/o2" 2>&1; rc=$?
+check "終了コード 0" test "$rc" = 0
+check "何も適用しない (冪等)" test ! -s "$S1/applied"
+check "Namespace も作らない" hasnt "$S1/calls" "create namespace"
+
+echo "== サイト DH: GitOps と Skupper だけ"
+S2="$WORK/s2"; mkdir -p "$S2"
+play "$S2" DH >"$WORK/o3" 2>&1; rc=$?
+check "終了コード 0" test "$rc" = 0
+check "GitOps を入れた" has "$S2/applied" "name: openshift-gitops-operator"
+check "Skupper を入れた" has "$S2/applied" "name: skupper-operator"
+check "Flink は、入れない (A・B・C だけ)" hasnt "$S2/applied" "flink-kubernetes-operator"
+check "Serverless は、入れない (A・B・C だけ)" hasnt "$S2/applied" "serverless-operator"
+check "Pipelines は、入れない (DH は aiagent.sh。次の段階)" hasnt "$S2/applied" "openshift-pipelines-operator-rh"
+
+echo "== operator_only で 1 つだけ"
+S3="$WORK/s3"; mkdir -p "$S3"
+play "$S3" B -e operator_only=Serverless >"$WORK/o4" 2>&1
+check "Serverless だけ入れた" has "$S3/applied" "serverless-operator"
+check "ほかは、入れない" hasnt "$S3/applied" "openshift-gitops-operator"
+
+echo "== 失敗: CRD が現れない / CSV が Succeeded にならない / site 未指定"
+S4="$WORK/s4"; mkdir -p "$S4"
+SLOW=1 play "$S4" A >"$WORK/o5" 2>&1; check "CRD が現れないと、失敗する" test "$?" != 0
+S5="$WORK/s5"; mkdir -p "$S5"
+NOCSV=1 play "$S5" A >"$WORK/o6" 2>&1; check "CSV が揃わないと、失敗する" test "$?" != 0
+ST="$WORK/s6" PATH="$WORK/bin:$PATH" ansible-playbook "$ROOT/playbooks/operators.yml" >"$WORK/o7" 2>&1; check "site 未指定は、失敗する" test "$?" != 0
+
+echo "== シェル側: 入れずに、確認だけ (入っていなければ、案内して失敗する)"
+S7="$WORK/s7"; mkdir -p "$S7"
+ST="$S7" PATH="$WORK/bin:$PATH" "$ROOT/script/gitops.sh" setup >"$WORK/o8" 2>&1; rc=$?
+check "gitops.sh: Operator が無いと失敗する" test "$rc" != 0
+check "gitops.sh: Ansible で入れるよう案内する" has "$WORK/o8" "operators"
+check "gitops.sh: Operator を入れようとしない (apply しない)" hasnt "$S7/calls" "apply"
+check "ocpdeploy.sh: require_operator がある" grep -q "^require_operator()" "$ROOT/script/ocpdeploy.sh"
+for crd in tektonconfigs.operator.tekton.dev sites.skupper.io flinkdeployments.flink.apache.org; do
+    check "ocpdeploy.sh: $crd を確認する" grep -q "require_operator .* $crd" "$ROOT/script/ocpdeploy.sh"
+done
+for m in openshift-pipline openshift-gitops skupper-operator flink-operator; do
+    check "シェルは、$m のマニフェストを適用しない" bash -c "! grep -n 'oc apply -f .*$m' '$ROOT'/script/ocpdeploy.sh '$ROOT'/script/gitops.sh | grep -v '^.*#'"
+done
+
+echo "== droneshop.sh: ステージ"
+up="$("$ROOT/droneshop.sh" stages 2>&1 | sed -n 's/^up: *//p')"
+pos() { echo "$1" | tr ' ' '\n' | grep -n -x "$2" | cut -d: -f1; }
+check "up: operators は、platform の前" test "$(pos "$up" operators)" -lt "$(pos "$up" platform)"
+check "up: operators は、gitops-setup・skupper-issue の前" test "$(pos "$up" operators)" -lt "$(pos "$up" skupper-issue)"
+check "up: operators は、login の後" test "$(pos "$up" operators)" -gt "$(pos "$up" login)"
+check "up: serverless (シェル) のステージは、もう無い" test -z "$(pos "$up" serverless)"
+check "droneshop.sh が playbooks/operators.yml を呼ぶ" grep -q 'playbooks/operators.yml' "$ROOT/droneshop.sh"
+
+echo "== 一覧と、マニフェスト"
+python3 - "$ROOT" >"$WORK/yaml.out" 2>&1 <<'PY'
+import sys,yaml,os
+r=sys.argv[1]
+ops=yaml.safe_load(open(f"{r}/vars/operators.yml"))["operators"]
+bad=[]
+for o in ops:
+    p=f"{r}/{o['manifest']}"
+    if not os.path.exists(p): bad.append(o["name"]+": manifest なし"); continue
+    docs=[d for d in yaml.safe_load_all(open(p)) if d]
+    subs=[d for d in docs if d["kind"]=="Subscription"]
+    if len(subs)!=1: bad.append(o["name"]+": Subscription が 1 つではない")
+    elif not subs[0]["metadata"]["name"].startswith(o["csv_prefix"]) and subs[0]["spec"]["name"]!=o["csv_prefix"]: bad.append(o["name"]+": csv_prefix が Subscription と合わない")
+    for k in ("crds","sites","csv_namespace","csv_prefix"):
+        if not o.get(k): bad.append(o["name"]+": "+k+" がない")
+print("ok" if not bad else "; ".join(bad))
+# Ansible role (tower) 側の Serverless のテンプレートと、マニフェストが同じ
+a=list(yaml.safe_load_all(open(f"{r}/openshift/openshift-serverless.yaml")))
+b=list(yaml.safe_load_all(open(f"{r}/templates/openshift-serverless-sub.yaml.j2")))
+print("same" if a==b else "different")
+PY
+check "一覧の全 Operator に、マニフェスト・CRD・サイトがある" has "$WORK/yaml.out" "^ok$"
+check "Serverless: role (tower) のテンプレートと、マニフェストが同じ" has "$WORK/yaml.out" "^same$"
+
+echo
+echo "結果: ${PASS} 件 OK / ${FAIL} 件 NG"
+[ "$FAIL" = 0 ]

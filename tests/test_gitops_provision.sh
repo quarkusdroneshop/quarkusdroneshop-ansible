@@ -60,11 +60,11 @@ run_gitops() { # run_gitops <状態ディレクトリ> <引数...>
     ST="$st" ARGOCD_WAIT_TRIES=1 PATH="$WORK/bin:$PATH" WORKSPACE_DIR="$WORK/ws" "$ROOT/script/gitops.sh" "$@"
 }
 
-echo "== gitops.sh setup: 新しいクラスター (Operator なし)"
-ST1="$WORK/s1"; mkdir -p "$ST1"; touch "$ST1/ns-quarkusdroneshop-demo" "$ST1/role"; mkws >/dev/null
+echo "== gitops.sh setup: 新しいクラスター (Operator は、Ansible の operators ステージで入れ済み)"
+ST1="$WORK/s1"; mkdir -p "$ST1"; touch "$ST1/crd" "$ST1/ns-openshift-gitops" "$ST1/argocd" "$ST1/ns-quarkusdroneshop-demo" "$ST1/role"; mkws >/dev/null
 run_gitops "$ST1" setup >"$WORK/o1" 2>&1; rc=$?
 check "終了コード 0" test "$rc" = 0
-check "Operator のマニフェストを適用した" has "$ST1/calls" "openshift-gitops.yaml"
+check "Operator は、シェルでは入れない (Ansible の operators ステージ)" hasnt "$ST1/calls" "openshift-gitops.yaml"
 check "Namespace にラベルを付けた" has "$ST1/calls" "label ns quarkusdroneshop-demo argocd.argoproj.io/managed-by=openshift-gitops"
 check "品質ゲートの RBAC を適用した" has "$ST1/calls" "quarkusdroneshop-web/argocd/rbac.yaml"
 

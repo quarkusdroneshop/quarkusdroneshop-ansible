@@ -1,0 +1,49 @@
+---
+# Operator の一覧。droneshop.sh up の operators ステージ (playbooks/operators.yml) が、サイトごとに入れる。
+# Operator の導入は、すべてここ (Ansible) で行う。シェル (gitops.sh / ocpdeploy.sh など) は、入っているかを確かめるだけ。
+#
+#   name          表示用の名前
+#   manifest      Subscription などを書いたマニフェスト (リポジトリの openshift/ 以下。シェルでは使わない)
+#   skip_kinds    マニフェストのうち、ここでは適用しない種類 (Operator の設定 (CR) は、シェル側が作る)
+#   namespaces    先に作る Namespace (マニフェストの OperatorGroup などが入る)
+#   csv_namespace Operator の CSV がある Namespace
+#   csv_prefix    CSV の名前の先頭 (Succeeded になるまで待つ)
+#   crds          Operator が登録する CRD (すべて現れるまで待つ。すべてあれば、導入済みとして何もしない)
+#   sites         入れるサイト (A / B / C / DH)
+operators:
+  - name: OpenShift GitOps (Argo CD)
+    manifest: openshift/openshift-gitops.yaml
+    csv_namespace: openshift-operators
+    csv_prefix: openshift-gitops-operator
+    crds: [applications.argoproj.io]
+    sites: [A, B, C, DH]
+
+  - name: OpenShift Pipelines (Tekton)
+    manifest: openshift/openshift-pipline.yaml
+    skip_kinds: [TektonConfig]
+    namespaces: [quarkusdroneshop-cicd]
+    csv_namespace: openshift-operators
+    csv_prefix: openshift-pipelines-operator-rh
+    crds: [tektonconfigs.operator.tekton.dev]
+    sites: [A, B, C]
+
+  - name: Skupper
+    manifest: openshift/skupper-operator.yaml
+    csv_namespace: openshift-operators
+    csv_prefix: skupper-operator
+    crds: [sites.skupper.io]
+    sites: [A, B, C, DH]
+
+  - name: Flink Kubernetes Operator
+    manifest: openshift/flink-operator.yaml
+    csv_namespace: openshift-operators
+    csv_prefix: flink-kubernetes-operator
+    crds: [flinkdeployments.flink.apache.org]
+    sites: [A, B, C]
+
+  - name: OpenShift Serverless (Knative)
+    manifest: openshift/openshift-serverless.yaml
+    csv_namespace: openshift-serverless
+    csv_prefix: serverless-operator
+    crds: [knativeservings.operator.knative.dev, knativeeventings.operator.knative.dev]
+    sites: [A, B, C]

@@ -1,0 +1,48 @@
+---
+# 1 つの Operator を入れる (playbooks/operators.yml から、op ごとに呼ばれる)。
+- name: "{{ op.name }}: CRD が既にあるか"
+  ansible.builtin.command: "oc get crd {{ op.crds | join(' ') }} -o name"
+  register: crd_now
+  changed_when: false
+  failed_when: false
+
+- name: "{{ op.name }}: 導入済み"
+  ansible.builtin.debug:
+    msg: "導入済みです (何もしません)"
+  when: crd_now.rc == 0
+
+- name: "{{ op.name }}: 導入する"
+  when: crd_now.rc != 0
+  block:
+    - name: "{{ op.name }}: Namespace を作る"
+      ansible.builtin.shell: "oc create namespace {{ item }} --dry-run=client -o yaml | oc apply -f -"
+      loop: "{{ op.namespaces | default([]) }}"
+      changed_when: true
+
+    - name: "{{ op.name }}: マニフェストを適用する"
+      ansible.builtin.command:
+        argv: [oc, apply, -f, "-"]
+        stdin: "{{ docs | map('to_nice_yaml') | join('---\n') }}"
+      vars:
+        docs: "{{ lookup('file', repo_root + '/' + op.manifest) | from_yaml_all | list | rejectattr('kind', 'in', op.skip_kinds | default([])) | list }}"
+      changed_when: true
+
+    - name: "{{ op.name }}: CRD が現れるのを待つ"
+      ansible.builtin.command: "oc get crd {{ item }}"
+      register: crd_wait
+      until: crd_wait.rc == 0
+      retries: "{{ operator_wait_retries }}"
+      delay: "{{ operator_wait_delay }}"
+      changed_when: false
+      loop: "{{ op.crds }}"
+
+    - name: "{{ op.name }}: CSV が Succeeded になるのを待つ"
+      ansible.builtin.shell: >-
+        oc get csv -n {{ op.csv_namespace }}
+        -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{"\n"}{end}'
+        | grep -E '^{{ op.csv_prefix }}[^ ]* Succeeded$'
+      register: csv_wait
+      until: csv_wait.rc == 0
+      retries: "{{ operator_wait_retries }}"
+      delay: "{{ operator_wait_delay }}"
+      changed_when: false

@@ -1,0 +1,37 @@
+---
+# OpenShift Serverless (Knative) の導入。Operator (Namespace・OperatorGroup・Subscription) だけを入れる。
+# KnativeServing / KnativeEventing の実体 (CR) は作らない。
+# droneshop.sh up の operators ステージ (playbooks/operators.yml、vars/operators.yml) と同じ内容にしておく。
+- name: Install OpenShift Serverless Operator
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'openshift-serverless-sub.yaml.j2') | from_yaml_all | list }}"
+  when: not delete_deployment | bool
+  tags:
+    - serverless
+
+- name: Wait for the Knative Serving CRD
+  kubernetes.core.k8s_info:
+    api_version: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    name: knativeservings.operator.knative.dev
+  register: knative_serving_crd
+  until: knative_serving_crd.resources | length > 0
+  retries: 60
+  delay: 10
+  when: not delete_deployment | bool
+  tags:
+    - serverless
+
+- name: Wait for the Knative Eventing CRD
+  kubernetes.core.k8s_info:
+    api_version: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    name: knativeeventings.operator.knative.dev
+  register: knative_eventing_crd
+  until: knative_eventing_crd.resources | length > 0
+  retries: 60
+  delay: 10
+  when: not delete_deployment | bool
+  tags:
+    - serverless

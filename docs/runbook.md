@@ -125,20 +125,21 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 |---|---|---|---|
 | 1 | `login` | 全サイト | `oc login` |
 | 2 | `monitoring` | 全サイト | `monitoring-retention.sh` (Prometheus の保持を 3 日・5GB に絞る。既存の `cluster-monitoring-config` は他の設定を残してマージ。冪等。Pod が作り直され、メトリクス履歴は消える) |
-| 3 | `rhdh-setup` | DH | `developer-hub.sh setup` |
-| 4 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
-| 5 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Skupper Operator / Tekton / Flink・MinIO・Trino) |
-| 6 | `registry-rules` | A,B,C | `apicurio-compat-rule.sh` (Apicurio の全体の互換性ルールを `BACKWARD` にする。すでにルールがあれば変更しない。互換でないスキーマを自動登録するアプリは、登録に失敗するようになる) |
-| 7 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
-| 8 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
-| 9 | `skupper-dh` | DH | A/B/C へリンク |
-| 10 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
-| 11 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
-| 12 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
-| 13 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
-| 14 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
-| 15 | `openmetadata` | DH | `openmetadata.sh deploy` |
-| 16 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
+| 3 | `operators` | 全サイト | `ansible-playbook playbooks/operators.yml -e site=<サイト>` (Operator の導入は、すべて Ansible。一覧は `vars/operators.yml`: GitOps は A,B,C,DH / Skupper は A,B,C,DH / Pipelines・Flink・Serverless (Knative) は A,B,C。CRD と CSV が揃うまで待つ。導入済みなら何もしない。KnativeServing などの CR と、TektonConfig は作らない。`down` でも Operator は残す。ほかの Operator は、順に移す) |
+| 4 | `rhdh-setup` | DH | `developer-hub.sh setup` |
+| 5 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
+| 6 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Tekton の設定 / Flink・MinIO・Trino。Skupper・Tekton・Flink の Operator は、`operators` ステージで入れ済みのものを使う) |
+| 7 | `registry-rules` | A,B,C | `apicurio-compat-rule.sh` (Apicurio の全体の互換性ルールを `BACKWARD` にする。すでにルールがあれば変更しない。互換でないスキーマを自動登録するアプリは、登録に失敗するようになる) |
+| 8 | `skupper-issue` | A,B,C | site 作成 + トークン発行 |
+| 9 | `skupper-link` | A,B,C | 他サイトのトークンを redeem + リスナー/コネクター + MirrorMaker2 |
+| 10 | `skupper-dh` | DH | A/B/C へリンク |
+| 11 | `config` | A,B,C | `droneshop-config` に他サイトの URL (Registry / Inventory / ヘルス URL / 購読トピック) を事前設定 |
+| 12 | `gitops-setup` | A,B,C | `gitops.sh setup` (OpenShift GitOps の Operator、アプリの Namespace のラベル、品質ゲートの RBAC) |
+| 13 | `cicd` | A,B,C | `pipeline config` + `pipeline deploy` (サイト別アプリ。Application を作ってから Pipeline を適用) |
+| 14 | `dataproducts` | A,B,C | Flink Session / Lakekeeper / スキーマ登録 / ジョブ投入 / クロスサイト env 同期 |
+| 15 | `rhdh-deploy` | DH | カスタムイメージ (無ければビルド) → `deploy` → A/B/C の SA トークン更新 |
+| 16 | `openmetadata` | DH | `openmetadata.sh deploy` |
+| 17 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ |
 
 `config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
 焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`

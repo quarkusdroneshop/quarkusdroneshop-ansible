@@ -4,7 +4,7 @@
 #   gitops.sh apply        DH: Operator を入れ、DH の Application (datamesh-console / ai-agent-dev) を登録する
 #                          (droneshop.sh up の gitops ステージ)
 #   gitops.sh setup        A・B・C: アプリを Argo CD で配備できる状態にする (droneshop.sh up の gitops-setup ステージ)
-#                            1. Operator を入れる (無いときだけ)
+#                            1. Operator が入っているかを確かめる (入れるのは Ansible。droneshop.sh up の operators ステージ)
 #                            2. アプリの Namespace に、argocd.argoproj.io/managed-by=openshift-gitops を付ける
 #                            3. 品質ゲート用の RBAC (Role quality-gate-release) を作る
 #                            4. Argo CD の画面に admin で入ったとき、Application が見えるようにする
@@ -47,14 +47,9 @@ install_operator() {
         echo -e "${GREEN}  → Argo CD は導入済みです${RESET}"
         return 0
     fi
-    [ -f "$OPERATOR_MANIFEST" ] || { echo -e "${RED}ERROR: $OPERATOR_MANIFEST がありません${RESET}" >&2; return 1; }
-    echo -e "${BLUE}[GitOps] OpenShift GitOps Operator を導入します${RESET}"
-    oc apply -f "$OPERATOR_MANIFEST" >/dev/null || return 1
-    local i
-    for i in $(seq 1 60); do oc get crd applications.argoproj.io >/dev/null 2>&1 && break; sleep 10; done
-    oc get crd applications.argoproj.io >/dev/null 2>&1 || { echo -e "${RED}ERROR: Argo CD の CRD が現れませんでした${RESET}" >&2; return 1; }
-    for i in $(seq 1 60); do oc get ns "$GITOPS_NS" >/dev/null 2>&1 && break; sleep 5; done
-    oc rollout status deploy/openshift-gitops-server -n "$GITOPS_NS" --timeout=300s >/dev/null 2>&1 || true
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    echo -e "${RED}ERROR: OpenShift GitOps Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=<A|B|C|DH>)${RESET}" >&2
+    return 1
 }
 
 # Argo CD の画面に OpenShift (dex) で入ったユーザーが、Application を見られるようにする。

@@ -29,6 +29,12 @@
       tags:
         - gitops
 
+    - name: OpenShift Serverless (Knative) installation
+      include_tasks: serverless-install.yml
+      when: not delete_deployment | bool
+      tags:
+        - serverless
+
     - name: AMQ Streams installation
       include_tasks: amq-streams-install.yml
       when: not delete_deployment | bool

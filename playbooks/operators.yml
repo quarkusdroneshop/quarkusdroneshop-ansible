@@ -1,0 +1,39 @@
+---
+# Operator の導入 (すべて Ansible 経由)。サイトの kubeconfig (環境変数 KUBECONFIG) で、そのサイトに入れる。
+#
+#   KUBECONFIG=<サイトの kubeconfig> ansible-playbook playbooks/operators.yml -e site=A
+#   (droneshop.sh up の operators ステージが、サイトごとに、これを実行する)
+#
+#   -e site=A|B|C|DH           そのサイトに入れる Operator だけ (vars/operators.yml の sites)。必須
+#   -e operator_only=<名前>    1 つだけ入れる (name の一部。例: Serverless)
+#   -e operator_wait_retries=60 -e operator_wait_delay=10   CRD / CSV を待つ回数と間隔 (秒)
+#
+# 導入済み (CRD がすべてある) の Operator は、何もしない (冪等)。oc コマンドで操作する (Python の kubernetes モジュールは要らない)。
+- name: Install OpenShift operators
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/operators.yml
+  vars:
+    site: ""
+    operator_only: ""
+    operator_wait_retries: 60
+    operator_wait_delay: 10
+    repo_root: "{{ playbook_dir }}/.."
+  tasks:
+    - name: site を指定する
+      ansible.builtin.assert:
+        that: site in ['A', 'B', 'C', 'DH']
+        fail_msg: "-e site=A|B|C|DH を指定してください"
+
+    - name: このサイトに入れる Operator
+      ansible.builtin.set_fact:
+        wanted: "{{ operators | selectattr('sites', 'contains', site) | selectattr('name', 'search', operator_only) | list }}"
+
+    - name: Operator を入れる
+      ansible.builtin.include_tasks: operator-install.yml
+      loop: "{{ wanted }}"
+      loop_control:
+        loop_var: op
+        label: "{{ op.name }}"
