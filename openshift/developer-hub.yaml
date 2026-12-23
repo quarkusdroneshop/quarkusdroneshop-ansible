@@ -65,7 +65,7 @@ spec:
 
             containers:
               - name: backstage-backend
-                image: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-rhdh/rhdh-hub-custom:latest
+                image: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-rhdh/rhdh-hub-custom:2.1
                 imagePullPolicy: Always
 
                 resources:

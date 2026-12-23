@@ -30,8 +30,8 @@
 #
 # 構築順序 (新規サイトでの初回セットアップ):
 #   1. ./script/developer-hub.sh setup         - RHDH Operator 用 namespace/Operator を準備
-#   2. ./script/developer-hub.sh customimage    - カスタム RHDH イメージをビルド (setup 完了後、初回は必須)
-#   3. ./script/developer-hub.sh deploy         - customimage で作成した rhdh-hub-custom:latest を使ってデプロイ
+#   2. ./script/developer-hub.sh customimage-21 - カスタム RHDH 2.1 イメージをビルド (setup 完了後、初回は必須)
+#   3. ./script/developer-hub.sh deploy         - customimage-21 で作成した rhdh-hub-custom:2.1 を使ってデプロイ
 #   以降、プラグインのソースを変更した場合のみ:
 #   4. ./script/developer-hub.sh update-plugin  - プラグイン再ビルド + RHDH 再起動 (setup/deploy 済みであること前提)
 #
@@ -173,9 +173,9 @@ deploy() {
     oc project "$RHDH_NAMESPACE"
 
     # カスタムイメージの存在確認
-    if ! oc get istag rhdh-hub-custom:latest -n "$RHDH_NAMESPACE" >/dev/null 2>&1; then
-        echo -e "${RED}エラー: カスタムイメージ rhdh-hub-custom:latest が存在しません。${RESET}" >&2
-        echo -e "${YELLOW}先に './script/developer-hub.sh customimage' を実行してビルドを完了させてください。${RESET}" >&2
+    if ! oc get istag rhdh-hub-custom:2.1 -n "$RHDH_NAMESPACE" >/dev/null 2>&1; then
+        echo -e "${RED}エラー: カスタムイメージ rhdh-hub-custom:2.1 が存在しません。${RESET}" >&2
+        echo -e "${YELLOW}先に './script/developer-hub.sh customimage-21' を実行してビルドを完了させてください。${RESET}" >&2
         exit 1
     fi
 
@@ -298,11 +298,24 @@ deploy() {
     # ConfigMapを適用しない」という循環待ちになり、新規クラスターでの
     # 初回デプロイが必ず10分タイムアウトで失敗していた
     # (2026-07-24, 新規クラスタ sandbox242 で発生・原因調査済み)。
-    oc apply -f "$REPO_ROOT/openshift/app-config-rhdh.yaml" -n "$RHDH_NAMESPACE"
+    oc apply -f "$REPO_ROOT/openshift/app-config-rhdh-2.1.yaml" -n "$RHDH_NAMESPACE"
     oc apply -f "$REPO_ROOT/openshift/secrets-rhdh.yaml" -n "$RHDH_NAMESPACE"
-    # dynamic-plugins-rhdh も app-config-rhdh と同様に preprocess backstage spec で
-    # 読み込まれるため、同じ理由(循環待ち回避)でCR適用前にここで用意する。
-    oc apply -f "$REPO_ROOT/openshift/dynamic-plugins-rhdh.yaml" -n "$RHDH_NAMESPACE"
+    # dynamic-plugins-rhdh も preprocess backstage spec で読み込まれるため、CR の apply より先に用意する。
+    # 2.1 の ConfigMap は、独自プラグインの .tgz の integrity を持つ。.tgz はイメージの中身から作るので、
+    # ビルドのたびに変わりうる。先に plugin-proxy-server を立てて、配信される実ファイルから計算し直し、
+    # その値を入れた一時コピーを適用する (リポジトリの yaml は書き換えない)。
+    # plugin-server.yaml には、RHDH Pod から plugin-proxy-server への NetworkPolicy も含まれる。
+    echo -e "${BLUE}プラグインサーバー (plugin-proxy-server) を適用中...${RESET}"
+    oc apply -f "$REPO_ROOT/openshift/plugin-server.yaml" -n "$RHDH_NAMESPACE"
+    oc rollout restart deployment/plugin-proxy-server -n "$RHDH_NAMESPACE"
+    oc rollout status deployment/plugin-proxy-server -n "$RHDH_NAMESPACE" --timeout=300s \
+        || { echo -e "${RED}エラー: plugin-proxy-server が起動しません${RESET}" >&2; exit 1; }
+    local _plugins_tmp
+    _plugins_tmp="$(mktemp)"
+    cp "$REPO_ROOT/openshift/dynamic-plugins-rhdh-2.1.yaml" "$_plugins_tmp"
+    _update_integrity_21 "$_plugins_tmp" strict $PLUGINS_21 || { rm -f "$_plugins_tmp"; exit 1; }
+    oc apply -f "$_plugins_tmp" -n "$RHDH_NAMESPACE"
+    rm -f "$_plugins_tmp"
 
     # GITHUB_TOKEN は secrets-rhdh.yaml に意図的に含まれない (apply のたびに固定値へ
     # 巻き戻るのを防ぐため)。未設定のままだと scaffolder の GitHub 連携
@@ -337,17 +350,6 @@ deploy() {
         _wait_elapsed=$((_wait_elapsed + 10))
     done
     echo -e "${GREEN}  → Deployment/DBシークレットの作成を確認しました (${_wait_elapsed}秒待機)${RESET}"
-
-    # dynamic-plugins-rhdh.yaml が参照するカスタムプラグイン (internal-plugin-test-report等) は
-    # plugin-proxy-server から http 配信される。update-plugin を一度も実行していない新規クラスタでは
-    # このDeployment/Serviceが存在せず、backstage-developer-hub の install-dynamic-plugins initContainer が
-    # "npm pack ... ENOTFOUND plugin-proxy-server..." で Init:CrashLoopBackOff になる
-    # (2026-07-22, sandbox3050 で発生・原因調査済み)。rhdh-hub-custom:latest イメージには
-    # 既にプラグインのビルド成果物が含まれているため、update-plugin のフルビルドをしなくても
-    # plugin-server.yaml の適用だけで解決できる。deploy 時に毎回確実に存在させる。
-    echo -e "${BLUE}プラグインサーバー (plugin-proxy-server) を適用中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/plugin-server.yaml" -n "$RHDH_NAMESPACE"
-    oc rollout status deployment/plugin-proxy-server -n "$RHDH_NAMESPACE" --timeout=180s
 
     # {{ ocp_apps_domain }} を実際のドメインに置換してから apply
     echo -e "${BLUE}OpenMetadata URLのドメインを ${APPS_DOMAIN} に置換して適用...${RESET}"
@@ -584,6 +586,80 @@ _cleanup_tarballs() {
     rm -f "$build_dir/skeleton.tar.gz" "$build_dir/bundle.tar.gz"
 }
 
+# -----------------------------------------------------------------------------
+# RHDH 2.1 用の共通処理
+# -----------------------------------------------------------------------------
+# plugin-proxy-server が配信する独自プラグイン (openshift/plugin-server.yaml の pack-plugins と同じ並び)
+PLUGINS_21="test-report data-catalog menu-links kafka-topic-request-scaffolder-actions coding-spec-field"
+
+# Node 24 で、2.1 用のバックエンドと、各プラグインの dist-dynamic をローカルビルドする
+#   _local_build_21 <developerhub ディレクトリ> <plugin>...
+_local_build_21() {
+    local dh_dir="$1"; shift
+    (
+        export NVM_DIR="$HOME/.nvm"
+        # shellcheck disable=SC1091
+        [ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
+        nvm use 24 >/dev/null 2>&1 || { echo -e "${RED}エラー: Node 24 がありません (nvm install 24)${RESET}" >&2; exit 1; }
+        echo "node: $(node --version) / yarn: $(cd "$dh_dir" && yarn --version)"
+        cd "$dh_dir" || exit 1
+        yarn install --immutable || exit 1
+        # coding-spec-field は、yarn build (backstage-cli package build) の前に、型定義 (dist-types) が要る。
+        # turbo の tsc は、プラグイン内に出力するため、ここで、build が読む場所 (dist-types/plugins/...) に出す。
+        rm -rf dist-types/plugins/coding-spec-field
+        npx tsc -p plugins/coding-spec-field/tsconfig.json --declaration --emitDeclarationOnly --noEmit false \
+            --outDir dist-types/plugins/coding-spec-field --skipLibCheck || exit 1
+        yarn build || exit 1
+        for p in "$@"; do
+            echo "--- plugin export: $p"
+            (cd "$dh_dir/plugins/$p" && yarn dlx @red-hat-developer-hub/cli plugin export) || exit 1
+        done
+    )
+}
+
+# 配信される .tgz から integrity を計算して、yaml に書き込む
+#   _update_integrity_21 <yaml> <strict|skip-missing> <plugin>...
+_update_integrity_21() {
+    local plugins_yaml="$1" mode="$2"; shift 2
+    local server_pod
+    server_pod=$(oc get pod -n "$RHDH_NAMESPACE" -l app=plugin-proxy-server \
+        --no-headers 2>/dev/null | grep "1/1.*Running" | grep -v Terminating | awk '{print $1}' | head -1)
+    [ -n "$server_pod" ] || { echo -e "${RED}エラー: plugin-proxy-server の Pod が見つかりません${RESET}" >&2; return 1; }
+
+    local pairs=() p hex
+    for p in "$@"; do
+        hex=$(oc exec -n "$RHDH_NAMESPACE" -c httpd "$server_pod" -- sh -c \
+            "sha512sum /tarball/internal-plugin-${p}-dynamic-0.1.0.tgz 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
+        if [ -n "$hex" ]; then
+            echo -e "${GREEN}  → ${p}: OK${RESET}"
+            pairs+=("${p}=${hex}")
+        elif [ "$mode" = strict ]; then
+            echo -e "${RED}エラー: ${p} の tgz が配信されていません (イメージ rhdh-hub-custom:2.1 に含まれているか確認)${RESET}" >&2
+            return 1
+        else
+            echo -e "${YELLOW}  → ${p}: tgz が配信されていないためスキップ (yaml は変更しない)${RESET}"
+        fi
+    done
+    [ ${#pairs[@]} -gt 0 ] || { echo -e "${RED}エラー: 計算できた tgz がありません${RESET}" >&2; return 1; }
+
+    python3 - "$plugins_yaml" "${pairs[@]}" <<'PYEOF'
+import base64, re, sys
+
+yaml_file, pairs = sys.argv[1], sys.argv[2:]
+content = open(yaml_file, encoding="utf-8").read()
+for pair in pairs:
+    name, hexdigest = pair.split("=", 1)
+    value = "sha512-" + base64.b64encode(bytes.fromhex(hexdigest)).decode()
+    assert len(value) == 95, (name, len(value))
+    pat = re.compile(r"(internal-plugin-" + re.escape(name) + r"-dynamic[^\n]*\n(?:[^\n]*\n){0,3}?\s*integrity:)\s*'[^']*'")
+    content, n = pat.subn(lambda m: m.group(1) + f" '{value}'", content)
+    if n != 1:
+        sys.exit(f"{name}: integrity の行が見つからない/複数 ({n})")
+    print(f"  {name}: {value[:24]}...")
+open(yaml_file, "w", encoding="utf-8").write(content)
+PYEOF
+}
+
 customimage() {
 
     oc project "$RHDH_NAMESPACE"
@@ -669,7 +745,16 @@ customimage_21() {
 
     # tarball / dist-dynamic は 2.1 用にローカルビルド済みであること
     # (Node 24 + yarn 4.17: yarn install && yarn build、各プラグインで
-    #  yarn dlx @red-hat-developer-hub/cli plugin export)
+    #  yarn dlx @red-hat-developer-hub/cli plugin export)。無いものがあれば、ここで作る
+    local _p _missing=0
+    [ -f "$build_dir/packages/backend/dist/skeleton.tar.gz" ] && [ -f "$build_dir/packages/backend/dist/bundle.tar.gz" ] || _missing=1
+    for _p in $PLUGINS_21; do
+        [ -d "$build_dir/plugins/$_p/dist-dynamic" ] || _missing=1
+    done
+    if [ "$_missing" = 1 ]; then
+        echo -e "${BLUE}2.1 用の成果物が無いため、ローカルビルドします (Node 24)...${RESET}"
+        _local_build_21 "$build_dir" $PLUGINS_21 || { echo -e "${RED}ローカルビルドに失敗しました${RESET}" >&2; return 1; }
+    fi
     _stage_tarballs "$build_dir"
     _setup_build_21
 
@@ -1669,25 +1754,7 @@ update_plugin_21() {
     local plugins="test-report data-catalog menu-links kafka-topic-request-scaffolder-actions skupper-console coding-spec-field"
 
     echo -e "${BLUE}[1/6] プラグインをローカルでビルド中 (Node 24)...${RESET}"
-    (
-        export NVM_DIR="$HOME/.nvm"
-        # shellcheck disable=SC1091
-        [ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
-        nvm use 24 >/dev/null 2>&1 || { echo -e "${RED}エラー: Node 24 がありません (nvm install 24)${RESET}" >&2; exit 1; }
-        echo "node: $(node --version) / yarn: $(cd "$dh_dir" && yarn --version)"
-        cd "$dh_dir"
-        yarn install --immutable
-        # coding-spec-field は、yarn build (backstage-cli package build) の前に、型定義 (dist-types) が要る。
-        # turbo の tsc は、プラグイン内に出力するため、ここで、build が読む場所 (dist-types/plugins/...) に出す。
-        rm -rf dist-types/plugins/coding-spec-field
-        npx tsc -p plugins/coding-spec-field/tsconfig.json --declaration --emitDeclarationOnly --noEmit false \
-            --outDir dist-types/plugins/coding-spec-field --skipLibCheck
-        yarn build
-        for p in $plugins; do
-            echo "--- plugin export: $p"
-            (cd "$dh_dir/plugins/$p" && yarn dlx @red-hat-developer-hub/cli plugin export)
-        done
-    ) || { echo -e "${RED}ローカルビルドに失敗しました${RESET}" >&2; exit 1; }
+    _local_build_21 "$dh_dir" $plugins || { echo -e "${RED}ローカルビルドに失敗しました${RESET}" >&2; exit 1; }
     echo -e "${GREEN}  → ビルド完了${RESET}"
 
     echo -e "${BLUE}[2/6] rhdh-hub-custom:2.1 をビルド中 (customimage-21)...${RESET}"
@@ -1697,42 +1764,8 @@ update_plugin_21() {
     oc apply -f "$REPO_ROOT/openshift/plugin-server.yaml" -n "$RHDH_NAMESPACE"
     oc rollout restart deployment/plugin-proxy-server -n "$RHDH_NAMESPACE"
     oc rollout status deployment/plugin-proxy-server -n "$RHDH_NAMESPACE" --timeout=180s
-    local server_pod
-    server_pod=$(oc get pod -n "$RHDH_NAMESPACE" -l app=plugin-proxy-server \
-        --no-headers 2>/dev/null | grep "1/1.*Running" | grep -v Terminating | awk '{print $1}' | head -1)
-    [ -z "$server_pod" ] && echo -e "${RED}エラー: plugin-proxy-server の Pod が見つかりません${RESET}" && exit 1
-
-    echo -e "${BLUE}[4/6] integrity を計算中 (配信される tgz から)...${RESET}"
-    local pairs=() p hex
-    for p in $plugins; do
-        hex=$(oc exec -n "$RHDH_NAMESPACE" -c httpd "$server_pod" -- sh -c \
-            "sha512sum /tarball/internal-plugin-${p}-dynamic-0.1.0.tgz 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
-        if [ -z "$hex" ]; then
-            echo -e "${YELLOW}  → ${p}: tgz が配信されていないためスキップ (yaml は変更しない)${RESET}"
-        else
-            echo -e "${GREEN}  → ${p}: OK${RESET}"
-            pairs+=("${p}=${hex}")
-        fi
-    done
-    [ ${#pairs[@]} -gt 0 ] || { echo -e "${RED}エラー: 計算できた tgz がありません${RESET}" >&2; exit 1; }
-
-    echo -e "${BLUE}[5/6] $(basename "$plugins_yaml") の integrity を更新中...${RESET}"
-    python3 - "$plugins_yaml" "${pairs[@]}" <<'PYEOF'
-import base64, re, sys
-
-yaml_file, pairs = sys.argv[1], sys.argv[2:]
-content = open(yaml_file, encoding="utf-8").read()
-for pair in pairs:
-    name, hexdigest = pair.split("=", 1)
-    value = "sha512-" + base64.b64encode(bytes.fromhex(hexdigest)).decode()
-    assert len(value) == 95, (name, len(value))
-    pat = re.compile(r"(internal-plugin-" + re.escape(name) + r"-dynamic[^\n]*\n(?:[^\n]*\n){0,3}?\s*integrity:)\s*'[^']*'")
-    content, n = pat.subn(lambda m: m.group(1) + f" '{value}'", content)
-    if n != 1:
-        sys.exit(f"{name}: integrity の行が見つからない/複数 ({n})")
-    print(f"  {name}: {value[:24]}...")
-open(yaml_file, "w", encoding="utf-8").write(content)
-PYEOF
+    echo -e "${BLUE}[4/6][5/6] 配信される tgz から integrity を計算して $(basename "$plugins_yaml") を更新中...${RESET}"
+    _update_integrity_21 "$plugins_yaml" skip-missing $plugins || exit 1
 
     echo -e "${BLUE}[6/6] ConfigMap を適用して RHDH を再起動中...${RESET}"
     oc apply -f "$plugins_yaml" -n "$RHDH_NAMESPACE"

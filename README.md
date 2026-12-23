@@ -188,7 +188,8 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `regithubtoken` | GitHub トークン再発行・Secret 更新 |
 | `target-token <domain>` | 対象クラスタの SA 永続トークン作成 |
 | `system-token` | A/B/C 全クラスタの SA トークン取得・Secret 更新 |
-| `customimage` | カスタム RHDH イメージのビルド |
+| `customimage` | カスタム RHDH イメージのビルド (1.10 用。新規構築では使わない) |
+| `customimage-21` | RHDH 2.1 のカスタムイメージのビルド (新規構築の `rhdh-deploy` が使う。成果物が無ければ Node 24 でローカルビルド) |
 | `resetcustombuild` | カスタムイメージのリセット＆再ビルド |
 | `update-plugin` | test-report / data-catalog / kafka-topic-request / skupper-console プラグイン再ビルド・integrity ハッシュ更新・RHDH 再起動 |
 | `cleanup` | RHDH 全リソース削除 |

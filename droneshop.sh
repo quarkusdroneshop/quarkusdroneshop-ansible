@@ -475,9 +475,9 @@ do_stage() {
                 GITHUB_TOKEN="$(gh auth token 2>/dev/null || true)"; export GITHUB_TOKEN
             fi
             [ -n "${GITHUB_TOKEN:-}" ] || warn "  GITHUB_TOKEN 未設定: deploy 中に入力を求められます"
-            if [ "$DRY_RUN" = 1 ] || ! oc_site "$site" get istag rhdh-hub-custom:latest -n "$RHDH_NS" &>/dev/null; then
+            if [ "$DRY_RUN" = 1 ] || ! oc_site "$site" get istag rhdh-hub-custom:2.1 -n "$RHDH_NS" &>/dev/null; then
                 say "  カスタム RHDH イメージが無いためビルドします (時間がかかります)"
-                in_site "$site" "$SCRIPTS/developer-hub.sh" customimage || return 1
+                in_site "$site" "$SCRIPTS/developer-hub.sh" customimage-21 || return 1
             fi
             in_site "$site" "$SCRIPTS/developer-hub.sh" deploy || return 1
             rhdh_system_token "$site" ;;
@@ -538,7 +538,7 @@ do_stage() {
             else
                 in_site "$site" env SKUPPER_SITE="$site" "$SCRIPTS/ocpdeploy.sh" skupper retoken
             fi ;;
-        rhdh-update)   in_site "$site" "$SCRIPTS/developer-hub.sh" update-plugin ;;
+        rhdh-update)   in_site "$site" "$SCRIPTS/developer-hub.sh" update-plugin-21 ;;
         # ---------------- down ----------------
         # APAC の EC2 (クラスターの外にある) を終了する。残すと、課金が続く。記録 (.droneshop/gpu-llm.env) があるときだけ
         gpu-down)
