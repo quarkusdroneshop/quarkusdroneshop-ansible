@@ -14,7 +14,7 @@ services:
       RUNDECK_GRAILS_URL: http://localhost:4440
       RUNDECK_SERVER_ADDRESS: 0.0.0.0
       TZ: Asia/Tokyo
-      RUNDECK_JVM_SETTINGS: "-Xms512m -Xmx1g"   # Java のヒープの上限 (Docker Desktop のメモリが少ないと、OOM で強制終了されるため)。Docker には、4GB 以上 (できれば 6GB) を割り当てる
+      RUNDECK_JVM_SETTINGS: "-Xms1g -Xmx3g"   # Java のヒープの上限 (Docker Desktop のメモリが少ないと、OOM で強制終了されるため)。Docker には、8GB (最低 6GB) を割り当てる
     volumes:
       - rundeck-data:/home/rundeck/server/data                                   # 単体の利用なので、組み込みの DB (H2)
       - ./realm.properties:/home/rundeck/server/config/realm.properties:ro      # 管理者のパスワード (自動で作る)
