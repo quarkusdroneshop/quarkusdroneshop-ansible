@@ -21,6 +21,7 @@
 #   --from stage        指定ステージから再開 (失敗後の再実行用)
 #   --apps web,counter  redeploy apps の対象アプリを絞る
 #   --user NAME         init/login のユーザー名 (既定: admin)
+#   --web               login: ブラウザでログインする (oc login --web)。既定は、トークンもユーザー/パスワードも未設定のときだけ (LOGIN_WEB=0 で無効)。init の認証方法は、1 が、これ
 #   -n, --dry-run       実行せず、何をどのクラスタで実行するかだけ表示
 #   -y, --yes           down の確認を省略
 #   --config FILE       設定ファイル (既定: ./clusters.env)
@@ -56,7 +57,7 @@ die()  { printf '%s\n' "${RED}ERROR: $*${RESET}" >&2; exit 1; }
 # 引数
 # ----------------------------------------------------------------------------
 DRY_RUN=0; YES=0
-OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""; OPT_ROTATE=""
+OPT_WEB="${LOGIN_WEB:-auto}"; OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""; OPT_ROTATE=""
 POSITIONAL=""
 
 usage() { sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -69,6 +70,7 @@ while [ $# -gt 0 ]; do
         --skip)    OPT_SKIP="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --from)    OPT_FROM="${2:-}"; shift 2 ;;
         --user)    OPT_USER="${2:-admin}"; shift 2 ;;
+        --web)     OPT_WEB=1; shift ;;
         --rotate)  OPT_ROTATE="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --apps)    OPT_APPS="$(echo "${2:-}" | tr ',' ' ')"; shift 2 ;;
         --config)  CONFIG_FILE="${2:-}"; shift 2 ;;
@@ -166,6 +168,15 @@ oc_site() { local site="$1"; shift; KUBECONFIG="$(site_kc "$site")" oc "$@"; }
 # ----------------------------------------------------------------------------
 # login
 # ----------------------------------------------------------------------------
+# ブラウザでログインする (oc login --web)。oc が、既定のブラウザを開き、ログインの結果を、手元のポートで受け取る。
+# LOGIN_CALLBACK_PORT でポートを固定できる。ブラウザが開けない環境や、クラスターが非対応のときは、失敗で返る (呼び出し側が、他の方法に切り替える)
+login_web() { # api kubeconfig
+    local port=()
+    [ -n "${LOGIN_CALLBACK_PORT:-}" ] && port=(--callback-port "$LOGIN_CALLBACK_PORT")
+    echo "  ▶ ブラウザが開きます。ログイン画面でログインしてください (中断は Ctrl-C) — $1"
+    KUBECONFIG="$2" oc login "$1" --web --insecure-skip-tls-verify=true ${port[@]+"${port[@]}"}
+}
+
 site_login() {
     local site="$1" api kc token user pass
     api="$(site_cfg "$site" API)"
@@ -186,6 +197,11 @@ site_login() {
 
     token="$(site_cfg "$site" TOKEN)"; user="$(site_cfg "$site" USER)"; pass="$(site_cfg "$site" PASSWORD)"
     ( umask 077; : > "$kc" )
+    # ブラウザでログイン: --web (LOGIN_WEB=1) なら、常に。既定 (auto) は、トークンもユーザー/パスワードも未設定のとき。LOGIN_WEB=0 で使わない
+    if [ -t 0 ] && { [ "$OPT_WEB" = 1 ] || { [ "$OPT_WEB" = auto ] && [ -z "$token" ] && [ -z "$user$pass" ]; }; }; then
+        if login_web "$api" "$kc"; then ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami))"; return 0; fi
+        warn "  $site: ブラウザでのログインに失敗しました。他の方法に切り替えます"; ( umask 077; : > "$kc" )
+    fi
     if [ -n "$token" ]; then
         KUBECONFIG="$kc" oc login --server="$api" --token="$token" --insecure-skip-tls-verify=true >/dev/null
     elif [ -n "$user" ] && [ -n "$pass" ]; then
@@ -743,21 +759,29 @@ cmd_init() {
         case "$api" in *:[0-9]*) ;; *) api="${api%/}:6443" ;; esac
 
         kc="$STATE_DIR/kubeconfig-$site"
-        echo "  認証方法: 1) ユーザー/パスワード  2) トークン  3) 現在ログイン中の ~/.kube/config を使う"
+        echo "  認証方法: 1) ブラウザでログイン  2) ユーザー/パスワード  3) トークン  4) 現在ログイン中の ~/.kube/config を使う"
         read -rp "  選択 [1]: " choice; choice="${choice:-1}"
+        if [ "$choice" = 1 ]; then
+            ( umask 077; : > "$kc" )
+            if ! login_web "$api" "$kc"; then
+                warn "  $site: ブラウザでのログインに失敗しました (ブラウザが開けない、またはクラスターが非対応)。ユーザー/パスワードに切り替えます"
+                choice=2
+            fi
+        fi
         case "$choice" in
-            1)
+            1) ;;      # ブラウザでログイン済み
+            2)
                 user="$OPT_USER"
                 ( umask 077; : > "$kc" )
                 echo "  ▶ ${user} のパスワードを入力してください (入力しても画面には表示されません)"
                 KUBECONFIG="$kc" oc login "$api" -u "$user" --insecure-skip-tls-verify=true \
                     || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
-            2)
+            3)
                 local tok; read -rsp "  トークン (非表示): " tok; echo
                 ( umask 077; : > "$kc" )
                 KUBECONFIG="$kc" oc login --server="$api" --token="$tok" --insecure-skip-tls-verify=true >/dev/null \
                     || { warn "  $site: ログイン失敗。スキップします"; continue; } ;;
-            3)
+            4)
                 if [ "$cur_server" != "$api" ]; then
                     warn "  現在のログイン先 (${cur_server:-なし}) が入力した URL と一致しません。スキップします"; continue
                 fi

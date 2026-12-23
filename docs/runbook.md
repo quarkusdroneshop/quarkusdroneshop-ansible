@@ -50,7 +50,10 @@ tekton-pipelines/  datamesh-dataproducts/  developerhub-skeleton/  datamesh-ai-a
 ./droneshop.sh init
 ```
 
-- 認証方法は「ユーザー/パスワード」「トークン」「現在ログイン中の `~/.kube/config`」から選べます。
+- 認証方法は、1) **ブラウザでログイン** (既定。`oc login --web`)、2) ユーザー/パスワード、3) トークン、4) 現在ログイン中の `~/.kube/config`、から選べます。
+  - 1 は、既定のブラウザが開き、そのクラスターのログイン画面が出ます。ログインすると、トークンが、サイト別の kubeconfig に保存されます。パスワードも、トークンも、ターミナルには入力しません。
+  - ブラウザが開けない環境や、クラスターが非対応のときは、警告して、2 (ユーザー/パスワード) に、自動で切り替わります。ポートを固定するときは、`LOGIN_CALLBACK_PORT` を指定します。
+  - `./droneshop.sh login` も、トークンとユーザー/パスワードが未設定のサイトは、既定でブラウザでログインします。`--web` で、常にブラウザ。`LOGIN_WEB=0` で、ブラウザを使いません。
 - ユーザー名は既定で `admin` です (変更は `./droneshop.sh init --user NAME`)。パスワードの入力を求める行を表示してから `oc login` が `Password:` を出します。
 - **パスワードはどこにも保存しません** (`oc login` の標準プロンプトで入力)。`clusters.env` には API URL と
   kubeconfig のパスだけが入ります。セッションが切れたら `./droneshop.sh login` で再入力します。
@@ -108,7 +111,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | `redeploy [apps\|dataproducts\|skupper\|rhdh\|all]` | 部分的な再デプロイ (既定: `apps`) |
 | `status` | 各クラスタの状態確認 |
 | `init` | 対話で 4 クラスタを登録し `clusters.env` を作成 |
-| `login` | 各クラスタへ `oc login` (サイト別 kubeconfig に保存) |
+| `login` | 各クラスタへ `oc login` (サイト別 kubeconfig に保存)。トークンやパスワードが未設定なら、ブラウザでログイン (`--web`) |
 | `doctor` | 前提ツール・設定・ログイン状態の点検 |
 | `stages` | ステージ一覧 |
 
