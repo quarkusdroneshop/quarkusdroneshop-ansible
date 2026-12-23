@@ -29,15 +29,6 @@ Currently tested on
 * Postgres Operator: v5.8.2
 * Apicurio Registry: v2.6.10
 
-ScreenShots
-------------------------------------------------
-![quarkusdroneshop topology](images/quarkus-shop-applications.png "quarkusdroneshop topology")
-
-![quarkusdroneshop AMQ kafka topics](images/amq-topics.png "quarkusdroneshop  kafka topics")
-
-http://quarkusdroneshop-web-quarkus-shop-demo.apps.example.com example
-![qquarkusdroneshop application](images/webpage-example.png "quarkusdroneshop application")
-
 Usage
 ----------------
 * Default web page 5.0.1-SNAPSHOT  
