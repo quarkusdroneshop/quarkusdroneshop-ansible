@@ -500,7 +500,10 @@ do_stage() {
             # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。
             # 既定では vLLM を起動しない (Qwen3 は廃止)。GPU ノード上の Qwen3-32B-FP8 を使うときだけ ENABLE_VLLM=1
             if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-0}" != 1 ]; then
-                warn "  LLM_API_BASE_URL も ENABLE_VLLM=1 もありません。次の deploy は、LLM の接続先が見つからず失敗します"
+                # 接続先が無いまま deploy すると失敗する。setup (Namespace など) までで、deploy は飛ばし、次のステージに進む
+                warn "  LLM の接続先 (LLM_API_BASE_URL か ENABLE_VLLM=1) がありません。aiagent の deploy は、飛ばします"
+                warn "  決めたら、./droneshop.sh init で設定して、./droneshop.sh up --only aiagent を実行してください"
+                return 0
             fi
             if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-0}" = 1 ]; then
                 say "  GPU ノード + vLLM (Qwen3-32B-FP8) をデプロイします (GPU 課金: g6e.2xlarge 約\$2.2/時間)"
