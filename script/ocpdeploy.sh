@@ -154,6 +154,8 @@ ocp_setup() {
     # droneshop.sh up では monitoring ステージが先に実行済みで、その場合は何もしない (冪等)。失敗しても続行する
     WAIT=0 "$REPO_ROOT/script/monitoring-retention.sh" || echo -e "${YELLOW:-}警告: Prometheus の保持の設定に失敗しました (続行します)。後で script/monitoring-retention.sh を実行してください${RESET:-}"
 
+    # 前回の追記で、行がつながっていたら (DEBUG=-vCLUSTER_DOMAIN_NAME=...)、直す。最後の改行も、補う
+    source "$REPO_ROOT/script/lib/env-file.sh"; env_file_repair "$REPO_ROOT/$ENV_FILE"
     # source.env の CLUSTER_DOMAIN_NAME と TOKEN を更新（行が無ければ追加する）
     if grep -q "^CLUSTER_DOMAIN_NAME=" "$REPO_ROOT/$ENV_FILE"; then
         sed -i '' "s/^CLUSTER_DOMAIN_NAME=.*$/CLUSTER_DOMAIN_NAME=$DOMAIN_NAME/" "$REPO_ROOT/$ENV_FILE"
