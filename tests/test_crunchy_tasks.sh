@@ -20,4 +20,10 @@ PY
 check "全タスクに postgres タグがある (-t postgres で飛ばされない)" chk tags
 check "OperatorGroup は、Subscription より前に作る" chk og
 check "待つタスクは、Subscription の後" chk wait
+check "CSV を待つタスクは、空の出力を from_json しない (CSV ができる前でも、落ちずに、待つ)" python3 -I - "$Y" <<'PY'
+import sys, yaml
+t = yaml.safe_load(open(sys.argv[1]))
+x = [k for k in t if k["name"] == "Wait for Crunchy CSV to succeed"][0]
+assert "from_json" not in x["until"] and x.get("failed_when") is False and "jsonpath" in x["shell"]
+PY
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

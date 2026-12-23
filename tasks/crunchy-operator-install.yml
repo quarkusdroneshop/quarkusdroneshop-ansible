@@ -45,12 +45,15 @@
 
 # wait for Postgres to be ready
 - name: Wait for Crunchy CSV to succeed
-  shell: "{{ oc_location }} get csv {{ crunchystartingCSV }} -n {{ project_namespace }} -o json"
+  # Subscription を作った直後は、CSV がまだ無い (oc は失敗し、出力は空)。その間も、失敗にせず、待つ
+  # (以前は、空の出力を from_json して、JSONDecodeError で、再試行せずに落ちていた)
+  shell: "{{ oc_location }} get csv {{ crunchystartingCSV }} -n {{ project_namespace }} -o jsonpath='{.status.phase}'"
   register: csv_status
   changed_when: false
+  failed_when: false
   retries: 30
   delay: 20
-  until: (csv_status.stdout | from_json).status.phase == "Succeeded"
+  until: csv_status.stdout == "Succeeded"
   when: not delete_deployment|bool
   tags:
     - postgres
