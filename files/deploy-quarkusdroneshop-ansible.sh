@@ -26,7 +26,6 @@ function usage() {
 "
 }
 
-# community.kubernetes.helm_repository
 function configure-ansible-and-playbooks(){
   echo "Check if community.kubernetes exists"
   if [ ! -d ~/.ansible/collections/ansible_collections/community/kubernetes ] || [ ! -d /root/.ansible/collections/ansible_collections/community/kubernetes ];
@@ -42,16 +41,6 @@ function configure-ansible-and-playbooks(){
     ${USE_SUDO} pip3 install kubernetes || exit $?
     ${USE_SUDO} pip3 install openshift || exit $?
     ${USE_SUDO} pip3 install jmespath || exit $?
-  fi 
-
-  echo "Check if Helm is installed exists"
-  if [ ! -f "/usr/local/bin/helm" ];
-  then 
-    echo "Installing helm"
-    curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3
-    chmod 700 get_helm.sh
-    ${USE_SUDO} ./get_helm.sh
-    ${USE_SUDO} ln /usr/local/bin/helm /bin/helm
   fi 
 
   echo "Check if quarkusdroneshop-ansible role exists"
@@ -140,7 +129,6 @@ function run_tags(){
     ACM_WORKLOADS) echo -n "acm " >> /tmp/tags.temp ;;
     AMQ_STREAMS) echo -n "amq " >> /tmp/tags.temp ;;
     CONFIGURE_POSTGRES) echo -n "postgres " >> /tmp/tags.temp ;;
-    HELM_DEPLOYMENT) echo -n "helm " >> /tmp/tags.temp ;;
   esac
 }
 
@@ -242,7 +230,7 @@ then
   x=$(for i in $(cat /tmp/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > /tmp/tags
   rm -rf /tmp/tags.temp
 else
-  tags=( "ACM_WORKLOADS" "AMQ_STREAMS" "CONFIGURE_POSTGRES" "HELM_DEPLOYMENT")
+  tags=( "ACM_WORKLOADS" "AMQ_STREAMS" "CONFIGURE_POSTGRES")
   for i in "${tags[@]}"
   do
     modulecheck ${i}

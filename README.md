@@ -68,7 +68,6 @@ jq          # JSON 処理
 ACM_WORKLOADS=n
 AMQ_STREAMS=y
 CONFIGURE_POSTGRES=y
-HELM_DEPLOYMENT=n
 DELETE_DEPLOYMENT=false
 DEBUG=-v
 ```
@@ -205,7 +204,6 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 4. Crunchy Postgres Operator インストール
 5. PostgreSQL データベース設定
 6. DB ウォッチドッグ CronJob デプロイ
-7. Helm Chart デプロイ (skip_quarkusdroneshop_helm_install=false の場合)
 ```
 
 ---
@@ -216,17 +214,8 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 |---|---|---|
 | `project_namespace` | `quarkusdroneshop-demo` | デプロイ先プロジェクト |
 | `kafka_cluster_name` | `shop-cluster` | Kafka クラスター名 |
-| `amqstartingCSV` | `amqstreams.v3.2.0-16` | AMQ Streams バージョン |
-| `crunchystartingCSV` | `postgresoperator.v5.8.7` | Crunchy Postgres バージョン |
 | `pgsql_username` | `droneshopadmin` | PostgreSQL ユーザー名 |
 | `postgres_password` | `postgres` | PostgreSQL パスワード（**変更必須**） |
-| `pgsql_url` | `jdbc:postgresql://droneshopdb:5432/droneshopdb?currentSchema=droneshop` | JDBC URL |
-| `storeid` | `RALEIGH` | Web フロントエンドの店舗 ID |
-| `version_counter` | `5.0.3-SNAPSHOT` | counter コンテナタグ |
-| `version_web` | `5.0.3-SNAPSHOT` | web コンテナタグ |
-| `version_QDCA10` | `5.0.0-SNAPSHOT` | qdca10 コンテナタグ |
-| `version_QDCA10Pro` | `5.0.0-SNAPSHOT` | qdca10pro コンテナタグ |
-| `version_inventory` | `5.0.0-SNAPSHOT` | inventory コンテナタグ |
 
 ---
 
@@ -408,11 +397,10 @@ GITHUB_TOKEN 未設定/レート制限で再クロールできないと、復元
 
 ### Operator バージョン不一致でインストールが失敗する
 
-`defaults/main.yml` のバージョンを実際の Operator に合わせて修正し、commit/push してください。
+AMQ Streams・Crunchy・ACM の CSV は、実行時に PackageManifest から解決します (固定の値は、ありません)。固定しているのは Apicurio だけです。
+`defaults/main.yml` の `registry_starting_csv` を、実際の Operator に合わせて修正し、commit/push してください。
 
 ```yaml
-amqstartingCSV: amqstreams.v3.2.0-16
-crunchystartingCSV: postgresoperator.v5.8.7
 registry_starting_csv: service-registry-operator.v2.6.10
 ```
 

@@ -46,24 +46,15 @@
       when: not delete_deployment | bool
       tags: 
         - postgres
-        - helm
 
     - name: Configure Postgres Database
       include_tasks: configure-postgres.yml
       when: not delete_deployment | bool
       tags:
         - postgres
-        - helm
 
     - name: Deploy droneshopdb watchdog CronJob
       include_tasks: deploy-db-watchdog.yml
       tags:
         - postgres
-        - helm
         - watchdog
-
-    - name: Deploy Quarkus Cafe Helm Chart
-      include_tasks: helm-chart.yml
-      when: not delete_deployment | bool
-      tags:
-       - helm

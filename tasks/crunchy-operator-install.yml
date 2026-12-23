@@ -8,7 +8,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: Determine latest Crunchy Postgres CSV
   set_fact:
@@ -16,7 +15,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: Create Crunchy Postgres for Kubernetes subscription
   kubernetes.core.k8s:
@@ -26,7 +24,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 # wait for Postgres to be ready
 - name: Wait for Crunchy CSV to succeed
@@ -75,7 +72,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 
 # CrunchyData PostgresCluster の instance/repo-host Pod は fsGroup: 26 を
@@ -109,7 +105,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: Get a list of all pods from any namespace
   kubernetes.core.k8s_info:
@@ -120,7 +115,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: Print return information from the previous task
   ansible.builtin.debug:
@@ -129,7 +123,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 # wait for Postgres to be ready
 - name: Wait for droneshopdb to be ready
@@ -151,7 +144,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: retrieve pullsecret
 # Newer version of Ansible call this module k8s_info
@@ -164,7 +156,6 @@
   when: not delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: Get the original cred secrets
   set_fact:
@@ -174,7 +165,6 @@
   no_log: true
   tags:
     - postgres
-    - helm
 
 - name: Get postgress password
   set_fact:
@@ -182,7 +172,6 @@
   when: not delete_deployment|bool
   tags: 
     - postgres
-    - helm
 
 - name: Delete Crunchy Postgres database instance 
   kubernetes.core.k8s:
@@ -193,7 +182,6 @@
   when: delete_deployment|bool
   tags: 
     - postgres
-    - helm
 
 - name: Remove an droneshopdb-repo-host
   kubernetes.core.k8s:
@@ -206,7 +194,6 @@
   when:  delete_deployment|bool
   tags: 
     - postgres
-    - helm
 
 - name: delete Crunchy Postgres  crd
   command: oc delete csv {{ crunchystartingCSV }} -n "{{ project_namespace }}"
@@ -214,7 +201,6 @@
   when:  delete_deployment|bool
   tags:
     - postgres
-    - helm
 
 - name: Remove Crunchy Postgres for Kubernetes subscription
   kubernetes.core.k8s:
@@ -225,6 +211,5 @@
   when:  delete_deployment|bool
   tags:
     - postgres
-    - helm
   
 

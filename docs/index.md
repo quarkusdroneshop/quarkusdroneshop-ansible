@@ -83,15 +83,12 @@ curl  --request POST http://${ENDPOINT}/order \
 * The kustomize コマンドをインストールしていること
 * The tektoncd-cli コマンドをインストールしていること
 * skupper(innerconect2.0) コマンドをインストールしていること
-* オリジナルサイトではHelmによるインストールも紹介されているが、アプリが最新でないので、Pipline.shを使ったデプロイを推奨する。
 
 Ansible Role Variables
 --------------
 Type  | Description  | Default Value
 --|---|--
 deployment_method | docker or s2i build | docker
-skip_amq_install |  Skip Red Hat AMQ Install  |  false
-skip_quarkusdroneshop_helm_install |  Skip quarkusdroneshop helm chart install  |  false
 openshift_token | OpenShift login token  | 123456789
 openshift_url | OpenShift target url  | https://master.example.com
 project_namespace | OpenShift Project name for the quarkus-shop | quarkusdroneshop-demo
@@ -100,18 +97,8 @@ default_owner | Default owner of template files. | root
 default_group | Default group of template files. |  root
 delete_deployment  | delete the deployment and project for quarkusdroneshop-demo  | false
 config_location  | default location for application templates  | "/tmp/"
-version_QDCA10 | Default container QDCA10 tag | 5.0.0-SNAPSHOT
-version_counter | Default container counter tag | 5.0.1-SNAPSHOT
-version_customermocker | Default container customermocker tag | 3.0.1
-version_QDCA10Pro | Default container QDCA10Pro tag | 5.0.0-SNAPSHOT
-version_web | Default container web tag | 5.0.1-SNAPSHOT
-helm_chart_version | Version of Qaurkus Drone Helm Chart | 3.4.4
 pgsql_username | Default postgress user  | droneshopadmin
 postgres_password | this is the postgress password that will be used in deployment| must be changed
-pgsql_url | default postgres URL | 'jdbc:postgresql://droneshopdb:5432/droneshopdb?currentSchema=droneshop'
-storeid | Store id for web frontend | RALEIGH
-quarkus_log_level | Quarkus drone shop log level |  INFO
-quarkusdroneshop_log_level | Microservice log level | DEBUG
 
 OpenShiftへのデプロイ手順
 ---------------
@@ -142,7 +129,6 @@ TOKEN=<<CLUSTER TOKEN>>
 ACM_WORKLOADS=n
 AMQ_STREAMS=y
 CONFIGURE_POSTGRES=y
-HELM_DEPLOYMENT=n
 DELETE_DEPLOYMENT=false
 DEBUG=-v
 ```

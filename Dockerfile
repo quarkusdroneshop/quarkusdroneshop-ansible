@@ -34,19 +34,6 @@ RUN curl -OL \
     chmod +x configure-openshift-packages.sh && \
     bash ./configure-openshift-packages.sh --install
 
-# Helm install (WITHOUT tar extraction issue)
-RUN curl -L https://get.helm.sh/helm-v3.21.0-linux-amd64.tar.gz \
-    -o /tmp/helm.tar.gz && \
-    python3 - <<EOF
-import tarfile
-tar = tarfile.open('/tmp/helm.tar.gz')
-tar.extractall('/tmp')
-tar.close()
-EOF
-RUN mv /tmp/linux-amd64/helm /usr/local/bin/helm && \
-    chmod +x /usr/local/bin/helm && \
-    rm -rf /tmp/linux-amd64 /tmp/helm.tar.gz
-
 # kubernetes.core
 RUN ansible-galaxy collection install kubernetes.core
 

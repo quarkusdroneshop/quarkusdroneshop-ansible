@@ -19,7 +19,6 @@ on:
         description: 'Configure Postgres'
         default: 'y'
         required: false
-      HELM_DEPLOYMENT:
         description: 'Enable Helm Deployment'
         default: 'y'
         required: false
@@ -71,7 +70,6 @@ jobs:
         echo "ACM_WORKLOADS=${{ github.event.inputs.ACM_WORKLOADS }}" >> $GITHUB_ENV
         echo "AMQ_STREAMS=${{ github.event.inputs.AMQ_STREAMS }}" >> $GITHUB_ENV
         echo "CONFIGURE_POSTGRES=${{ github.event.inputs.CONFIGURE_POSTGRES }}" >> $GITHUB_ENV
-        echo "HELM_DEPLOYMENT=${{ github.event.inputs.HELM_DEPLOYMENT }}" >> $GITHUB_ENV
         echo "DELETE_DEPLOYMENT=${{ github.event.inputs.DELETE_DEPLOYMENT }}" >> $GITHUB_ENV
         echo "DEBUG=${{ github.event.inputs.DEBUG }}" >> $GITHUB_ENV
   
@@ -81,7 +79,6 @@ jobs:
         echo "ACM_WORKLOADS=${{ github.event.inputs.ACM_WORKLOADS }}" >> env.variables
         echo "AMQ_STREAMS=${{ github.event.inputs.AMQ_STREAMS }}" >> env.variables
         echo "CONFIGURE_POSTGRES=${{ github.event.inputs.CONFIGURE_POSTGRES }}" >> env.variables
-        echo "HELM_DEPLOYMENT=${{ github.event.inputs.HELM_DEPLOYMENT }}" >> env.variables
         echo "DELETE_DEPLOYMENT=${{ github.event.inputs.DELETE_DEPLOYMENT }}" >> env.variables
         echo "DEBUG=${{ github.event.inputs.DEBUG }}" >> env.variables
 
@@ -97,6 +94,5 @@ jobs:
         ACM_WORKLOADS: ${{ github.event.inputs.ACM_WORKLOADS }}
         AMQ_STREAMS: ${{ github.event.inputs.AMQ_STREAMS }}
         CONFIGURE_POSTGRES: ${{ github.event.inputs.CONFIGURE_POSTGRES }}
-        HELM_DEPLOYMENT: ${{ github.event.inputs.HELM_DEPLOYMENT }}
         DELETE_DEPLOYMENT: ${{ github.event.inputs.DELETE_DEPLOYMENT }}
         DEBUG: ${{ github.event.inputs.DEBUG }}
