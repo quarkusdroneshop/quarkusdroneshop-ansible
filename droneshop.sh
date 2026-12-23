@@ -491,6 +491,10 @@ do_stage() {
             # shellcheck disable=SC2086
             in_site "$site" env $_x "$SCRIPTS/datamesh-console.sh" deploy ;;
         secrets)       run_secrets apply ;;
+        # Console の受け入れ検査・データプロダクトのリリース・watcher の定義を入れる (起動と Sync は人が行う)
+        automation)
+            if [ "$site" = DH ]; then in_site "$site" "$SCRIPTS/automation.sh" hub
+            else in_site "$site" "$SCRIPTS/automation.sh" site "$site"; fi ;;
         gitops)        in_site "$site" "$SCRIPTS/gitops.sh" apply ;;
         # Qwen4 の GPU を確保する (任意。ENABLE_GPU=1 のときだけ)。米国のクラスターを試し、だめなら APAC の EC2 を順に試す。
         # APAC で確保したときは、接続先を LLM_API_BASE_URL などに設定して、次の aiagent ステージが使う。確保に時間がかかるので、aiagent の直前に置く
@@ -637,7 +641,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
