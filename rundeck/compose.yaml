@@ -20,6 +20,12 @@ services:
       - ./realm.properties:/home/rundeck/server/config/realm.properties:ro      # 管理者のパスワード (自動で作る)
       - ..:/repo:ro
       - ../.droneshop:/repo/.droneshop
+      # 兄弟のリポジトリ (droneshop.sh は、../tekton-pipelines のような相対パスで参照する。/repo の一つ上は、/)。
+      # (ホストに無いと、Docker が、空のディレクトリを作る。clone してから、起動する)
+      - {type: bind, source: ../../tekton-pipelines, target: /tekton-pipelines, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ../../datamesh-dataproducts, target: /datamesh-dataproducts, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ../../developerhub-skeleton, target: /developerhub-skeleton, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ../../datamesh-ai-agent-platform, target: /datamesh-ai-agent-platform, read_only: true, bind: {create_host_path: false}}
       - ${HOME}/.aws:/home/rundeck/.aws:ro                                       # disk ステージが使う AWS のプロファイル
     restart: unless-stopped
 volumes:

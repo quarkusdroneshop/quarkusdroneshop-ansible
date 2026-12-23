@@ -33,4 +33,5 @@ o={x["name"]:x for x in j["options"]}
 assert o["mode"]["value"]=="dry-run" and "platform" in o["skip"]["value"] and "skupper-link" in o["skip"]["value"]
 assert "rundeck-run.sh" in j["sequence"]["commands"][0]["exec"] and "--from=" in j["sequence"]["commands"][0]["exec"]
 PY
+check "compose.yaml: 兄弟のリポジトリ 4 つを、/ の直下に、読み取り専用で入れる (doctor が、../x で見る)" bash -c "for r in tekton-pipelines datamesh-dataproducts developerhub-skeleton datamesh-ai-agent-platform; do grep -q \"target: /\$r, read_only: true\" '$R/compose.yaml' || exit 1; done"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]
