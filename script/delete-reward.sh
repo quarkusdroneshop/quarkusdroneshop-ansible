@@ -5,7 +5,7 @@
 #   1. Git リポジトリ        GitHub の quarkusdroneshop/quarkusdroneshop-reward (gh CLI)
 #   2. Developer Hub         カタログの reward コンポーネントとその登録元 Location (カタログ API)
 #   3. Kafka トピック        B サイトの rewards / reward-points-granted と、A・C サイトのミラー
-#                            (shop-bsite.<トピック>)。ミラー削除中は MirrorMaker2 を一時停止する
+#                            (shop-bsite.<トピック>)。ミラー削除中は、A・C の MirrorMaker2 を止める (レプリカ 0 → 削除 → 元に戻す)
 #   4. Console               DH の datamesh-console に登録したアプリ・トピック (登録 API)
 #   5. OpenShift             B サイトの Deployment / Service / Route / HPA 等 (quarkusdroneshop-demo) と、
 #                            ビルド系 (BuildConfig / ImageStream / Pipeline / PipelineRun / PVC: quarkusdroneshop-cicd)
@@ -33,6 +33,7 @@
 #   OM_HOST      OpenMetadata の URL (既定: DH クラスタの Route openmetadata から取得)
 #   GITHUB_REPO  既定: quarkusdroneshop/quarkusdroneshop-reward
 #   REWARD_TOPICS 既定: "rewards reward-points-granted"
+#                (トピックだけを消す使い方: REWARD_TOPICS=<トピック名> ./delete-reward.sh --apply --skip git,rhdh,console,openshift,om)
 #
 # 注意:
 #   - 削除は元に戻せない (GitHub リポジトリ、OpenMetadata の hard delete、Kafka トピックのデータ)。
@@ -168,9 +169,51 @@ broker_delete() {   # $1=kubeconfig $2=topic : KafkaTopic CR を消しても実�
   fi
   run oc --kubeconfig="$kc" -n "$NS_DEMO" exec "$pod" -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server shop-cluster-kafka-bootstrap:9092 --delete --topic "$topic"
 }
+# --- MirrorMaker2 の停止と復旧 -----------------------------------------------
+# strimzi.io/pause-reconciliation は、オペレーターの調整を止めるだけで、MM2 の Pod (Connect) は動き続ける。
+# ミラーのタスクは、元 (B) のトピックを読み続け、消えても自動作成させてしまう。そのため、レプリカを 0 にして、本当に止める。
+# 途中で失敗しても、EXIT で元のレプリカ数に戻す (止めたまま残さない)。
+MM2_SAVED=()          # "サイト|kubeconfig|元のレプリカ数"
+mm2_stop() {          # $1=サイト $2=kubeconfig
+  local rep n i
+  rep=$(oc_ "$2" -n "$NS_DEMO" get kafkamirrormaker2 "$MM2_NAME" -o jsonpath='{.spec.replicas}' 2>/dev/null)
+  [ -z "$rep" ] && { echo -e "${YELLOW}  ${1}: ${MM2_NAME} が無いので、停止は飛ばします${RESET}"; return 0; }
+  [ "$APPLY" = true ] && MM2_SAVED+=("$1|$2|$rep")
+  run oc --kubeconfig="$2" -n "$NS_DEMO" patch kafkamirrormaker2 "$MM2_NAME" --type merge -p '{"spec":{"replicas":0}}'
+  if [ "$APPLY" = true ]; then
+    for i in $(seq 1 30); do
+      n=$(oc_ "$2" -n "$NS_DEMO" get pods -l strimzi.io/cluster="$MM2_NAME",strimzi.io/kind=KafkaMirrorMaker2 --no-headers 2>/dev/null | wc -l | tr -d ' ')
+      [ "$n" = "0" ] && break; sleep 5
+    done
+    [ "$n" = "0" ] && echo "  ${1}: ${MM2_NAME} を停止しました (元のレプリカ数: ${rep})" || echo -e "${YELLOW}  ${1}: Pod が残っています (${n})${RESET}"
+  fi
+}
+mm2_restore() {
+  local e s kc rep
+  for e in ${MM2_SAVED[@]+"${MM2_SAVED[@]}"}; do
+    IFS='|' read -r s kc rep <<< "$e"
+    echo -e "${BLUE}${s}: ${MM2_NAME} をレプリカ ${rep} に戻します${RESET}"
+    oc --kubeconfig="$kc" --request-timeout=30s -n "$NS_DEMO" patch kafkamirrormaker2 "$MM2_NAME" --type merge -p "{\"spec\":{\"replicas\":${rep}}}"
+  done
+  MM2_SAVED=()
+}
+trap mm2_restore EXIT
+topic_exists() {      # $1=kubeconfig $2=topic
+  local pod
+  pod="$(oc_ "$1" -n "$NS_DEMO" get pod -l strimzi.io/kind=Kafka -o name 2>/dev/null | grep -m1 -- '-brokers-\|-kafka-' | sed 's#pod/##')"
+  [ -n "$pod" ] && oc_ "$1" -n "$NS_DEMO" exec "$pod" -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server shop-cluster-kafka-bootstrap:9092 --list 2>/dev/null | grep -qx -- "$2"
+}
+
 if ! skipped topics; then
   step 3/6 "Kafka トピック"
-  if have_kc "$KC_B"; then
+  HAVE_B=false; have_kc "$KC_B" && HAVE_B=true
+  # (1) ミラーを作る A・C の MM2 を、先に止める (止めずに B を消すと、MM2 が B のトピックを自動作成し直す)
+  for site in A C; do
+    kc=KC_$site; kc="${!kc}"
+    if have_kc "$kc"; then mm2_stop "$site" "$kc"; else echo -e "${YELLOW}${site} サイトに接続できないので、MM2 の停止とミラーの削除は飛ばします。${RESET}"; fi
+  done
+  # (2) B 本体 → A・C のミラー
+  if [ "$HAVE_B" = true ]; then
     for t in "${TOPICS[@]}"; do
       run oc --kubeconfig="$KC_B" -n "$NS_DEMO" delete kafkatopic "$t" --ignore-not-found
       broker_delete "$KC_B" "$t"
@@ -178,16 +221,31 @@ if ! skipped topics; then
   else echo -e "${YELLOW}B サイトに接続できないので、B のトピックは飛ばします。${RESET}"; fi
   for site in A C; do
     kc=KC_$site; kc="${!kc}"
-    if ! have_kc "$kc"; then echo -e "${YELLOW}${site} サイトに接続できないので、ミラーは飛ばします。${RESET}"; continue; fi
-    # ミラー先の mm2-extended は数秒おきにトピックを再検出するため、止めてから消し、すぐ再開する
-    run oc --kubeconfig="$kc" -n "$NS_DEMO" annotate kafkamirrormaker2 "$MM2_NAME" strimzi.io/pause-reconciliation=true --overwrite
-    [ "$APPLY" = true ] && sleep 5
+    have_kc "$kc" || continue
     for t in "${TOPICS[@]}"; do
       run oc --kubeconfig="$kc" -n "$NS_DEMO" delete kafkatopic "${MIRROR_PREFIX}${t}" --ignore-not-found
       broker_delete "$kc" "${MIRROR_PREFIX}${t}"
     done
-    run oc --kubeconfig="$kc" -n "$NS_DEMO" annotate kafkamirrormaker2 "$MM2_NAME" strimzi.io/pause-reconciliation=false --overwrite
   done
+  # (3) MM2 を戻す
+  if [ "$APPLY" = true ]; then
+    mm2_restore
+    echo "  MM2 の再開後、トピックが作り直されていないか、60 秒待って確かめます..."
+    sleep 60
+    back=0
+    for t in "${TOPICS[@]}"; do
+      topic_exists "$KC_B" "$t" 2>/dev/null && { echo -e "${YELLOW}  B に ${t} が戻っています${RESET}"; back=1; }
+      for site in A C; do
+        kc=KC_$site; kc="${!kc}"
+        topic_exists "$kc" "${MIRROR_PREFIX}${t}" 2>/dev/null && { echo -e "${YELLOW}  ${site} に ${MIRROR_PREFIX}${t} が戻っています${RESET}"; back=1; }
+      done
+    done
+    if [ "$back" = 1 ]; then
+      echo -e "${YELLOW}  MM2 を止めて消しても、再開後に作り直されました (2026-12-23 に、dataproduct-b-copy-e2e-test で確認)。${RESET}"
+      echo -e "${YELLOW}  B の auto.create.topics.enable=true と、MM2 の古いタスク設定が原因と見ています。auto.create.topics.enable は、動的には変えられません (Kafka CR の config を変えて、ローリング再起動が要る)。${RESET}"
+      echo -e "${YELLOW}  空のトピックなら、実害はありません。確実に消すには、Kafka CR の自動作成を切る判断が先です。${RESET}"
+    else echo -e "${GREEN}  3 サイトとも、トピックは戻っていません。${RESET}"; fi
+  fi
   echo -e "${YELLOW}注意: MM2 の topicsPattern に rewards が残るため、B に rewards を作り直すとミラーも再作成されます。${RESET}"
 fi
 
