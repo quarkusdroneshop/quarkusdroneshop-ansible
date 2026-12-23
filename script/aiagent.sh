@@ -969,7 +969,8 @@ deploy() {
         # 既存 DB のパスワードと食い違わないよう既存 Secret を再利用
         PG_PASSWORD="$(oc get secret postgresql-secret -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.data.password}' | base64 -d)"
     elif [ "${ASSUME_YES:-}" = "1" ]; then
-        PG_PASSWORD="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+        # tr </dev/urandom | head は、pipefail で SIGPIPE (141) になり、何も出さずに終了する
+        PG_PASSWORD="$(python3 -c 'import secrets,string; print("".join(secrets.choice(string.ascii_letters+string.digits) for _ in range(24)), end="")')"
         echo -e "${GREEN}  PostgreSQL パスワードを自動生成しました (Secret postgresql-secret に保存)${RESET}"
     else
         read -rsp "PostgreSQL パスワードを入力してください: " PG_PASSWORD
