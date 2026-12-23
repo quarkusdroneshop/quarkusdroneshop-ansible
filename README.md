@@ -370,7 +370,7 @@ export GITHUB_TOKEN=$(gh auth token)
 ## RHDH データベースの復元
 
 > クラスター再構築の通常の経路は、`script/backup-for-rebuild.sh` で取ったバックアップ (`backup-dh-export/rhdh/postgres-all.sql.gz`) を、`script/restore-from-backup.sh --only rhdh` で戻す方法です。以下は、`pg_dumpall` のダンプを手で戻すときのチェックと手順です。
-> なお `developer-hub.sh restore` が参照する `../developerhub-export/` は、現在は存在しません (`DEVELOPERHUB_EXPORT_DIR` で、ダンプのあるディレクトリを指定します)。
+> `developer-hub.sh deploy` も、同じ `backup-dh-export/rhdh/` のダンプを自動で復元します (DB の PVC ごとに 1 回。`RESTORE_DATA=n` で省略)。やり直すときは `./script/developer-hub.sh restore` (場所は `DEVELOPERHUB_EXPORT_DIR`、ファイルは `DEVELOPERHUB_DUMP` で変更できます)。
 
 `pg_dumpall` によるフルバックアップを、新規クラスタや再デプロイ後にインポートする際は、以下のチェック・手順を必ず踏んでください。
 

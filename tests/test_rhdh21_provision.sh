@@ -65,4 +65,14 @@ ph ""
 check "AI Agent のシークレットが空なら、仮の値を入れる" grep -q 'not-configured' "$W/patched"
 ph "c2VjcmV0"
 check "値があれば変えない" [ ! -e "$W/patched" ]
+# DB の復元 (偽の oc)
+sed -n '/^_find_rhdh_dump() {/,/^}/p;/^_auto_restore_data() {/,/^}/p' "$S" > "$W/rs.sh"
+mkdir -p "$W/repo/a" "$W/repo/backup-dh-export/rhdh"
+: > "$W/repo/backup-dh-export/rhdh/postgres-all.sql.gz"
+found="$(bash -c '. "$1"; REPO_ROOT="$2"; _find_rhdh_dump' _ "$W/rs.sh" "$W/repo/a")"
+check "既定で backup-dh-export/rhdh/postgres-all.sql.gz を見つける" bash -c "[ \"$found\" -ef '$W/repo/backup-dh-export/rhdh/postgres-all.sql.gz' ]"
+printf '#!/bin/sh\nprintf "%%s" "$MARK"\n' > "$W/bin/oc"
+ar() { MARK="$1" PATH="$W/bin:$PATH" bash -c '. "$1"; RHDH_NAMESPACE=ns; restore_data() { echo RESTORED; }; _auto_restore_data' _ "$W/rs.sh"; }
+check "復元済みなら自動では復元しない" bash -c "! grep -q RESTORED <<<'$(ar postgres-all.sql.gz)'"
+check "未復元なら復元する" grep -q RESTORED <<<"$(ar '')"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

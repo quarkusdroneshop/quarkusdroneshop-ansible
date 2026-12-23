@@ -212,6 +212,8 @@ fi
 if has_stage rhdh; then
   say "[rhdh] Developer Hub の PostgreSQL"
   pg_restore_dump DH "$NS_RHDH" backstage-psql-developer-hub-0 env "$BACKUP_DIR/rhdh/postgres-all.sql.gz" "Developer Hub"
+  # developer-hub.sh deploy の自動復元が、もう一度上書きしないように、DB の PVC に印を付ける
+  if $APPLY; then ocs DH -n "$NS_RHDH" annotate pvc data-backstage-psql-developer-hub-0 --overwrite rhdh-data-restored=postgres-all.sql.gz >/dev/null 2>&1 || warn "復元済みの印を付けられなかった (次の deploy で、もう一度復元される)"; fi
   if $APPLY; then ocs DH -n "$NS_RHDH" rollout restart deploy -l app.kubernetes.io/name=backstage >/dev/null 2>&1 \
       && ok "Backstage を再起動しました" || warn "Backstage の再起動は、手で行ってください (oc rollout restart deploy -n $NS_RHDH)"; fi
 fi

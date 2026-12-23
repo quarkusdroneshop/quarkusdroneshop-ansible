@@ -57,8 +57,8 @@ RESET="\033[0m"
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 setup                     環境セットアップ"
-    echo "  $0 deploy                    アプリケーションのデプロイ (developerhub-export の最新ダンプも復元)"
-    echo "  $0 restore                   developerhub-export の最新 backstage_psql_dump を復元"
+    echo "  $0 deploy                    アプリケーションのデプロイ (backup-dh-export/rhdh のダンプも、1 回だけ復元)"
+    echo "  $0 restore                   backup-dh-export/rhdh のダンプを復元"
     echo "  $0 keycloak                  RHDH 用 Keycloak realm/client/user セットアップ"
     echo "  $0 pipeline                  Pipeline (Tekton) セットアップ"
     echo "  $0 regithubtoken             GitHub トークンの再発行"
@@ -422,28 +422,45 @@ deploy() {
         echo -e "${GREEN}Developer Hub URL: https://${ROUTE_HOST}${RESET}"
     fi
 
-    # バックアップ (developerhub-export) の最新版を復元する (RESTORE_DATA=n でスキップ)
+    # バックアップ (backup-dh-export/rhdh) を復元する (RESTORE_DATA=n でスキップ)
     if [ "${RESTORE_DATA:-y}" != "n" ]; then
-        restore_data || echo -e "${YELLOW}警告: データ復元に失敗しました。deploy 自体は完了しています。後で '$0 restore' を再実行できます。${RESET}"
+        _auto_restore_data || echo -e "${YELLOW}警告: データ復元に失敗しました。deploy 自体は完了しています。後で '$0 restore' を再実行できます。${RESET}"
     fi
 
     echo -e "${GREEN}デプロイ完了${RESET}"
 }
 
 # -----------------------------------------------------------------------------
-# developerhub-export の最新 backstage_psql_dump_*.sql (pg_dumpall) を復元する。
-#   DEVELOPERHUB_EXPORT_DIR : ダンプのあるディレクトリ (既定: <repo>/../developerhub-export)
-#   DEVELOPERHUB_DUMP       : 復元するダンプを明示 (既定: 最新)
+# Developer Hub の DB のバックアップ (pg_dumpall。script/backup-for-rebuild.sh が作る) を復元する。
+#   DEVELOPERHUB_EXPORT_DIR : ダンプのあるディレクトリ (既定: <repo>/../backup-dh-export/rhdh)
+#   DEVELOPERHUB_DUMP       : 復元するダンプを明示 (既定: ディレクトリ内の postgres-all.sql.gz / backstage_psql_dump_*.sql[.gz] の最新)
 # 注意: pg_dumpall には ROLE 定義 (パスワードハッシュ含む) が入っており、そのまま流すと
 # 新クラスタの DB パスワード (backstage-psql-secret-developer-hub) が旧値に上書きされて
 # Backstage が接続できなくなる。そのため CREATE/ALTER ROLE 行は除外して復元する。
-# -----------------------------------------------------------------------------
+_find_rhdh_dump() {
+    local dir="${DEVELOPERHUB_EXPORT_DIR:-$REPO_ROOT/../backup-dh-export/rhdh}"
+    if [ -n "${DEVELOPERHUB_DUMP:-}" ]; then echo "$DEVELOPERHUB_DUMP"; return 0; fi
+    ls -1t "$dir"/postgres-all.sql.gz "$dir"/backstage_psql_dump_*.sql "$dir"/backstage_psql_dump_*.sql.gz 2>/dev/null | head -1
+}
+
+# deploy から呼ぶ。再実行のたびに DB がバックアップの内容に戻らないよう、復元済みなら何もしない
+# (やり直すときは ./script/developer-hub.sh restore)
+_auto_restore_data() {
+    # 印は DB の PVC に付ける。PVC を作り直せば印も消え、もう一度復元される
+    if [ -n "$(oc get pvc data-backstage-psql-developer-hub-0 -n "$RHDH_NAMESPACE" \
+            -o jsonpath='{.metadata.annotations.rhdh-data-restored}' 2>/dev/null || true)" ]; then
+        echo -e "${YELLOW}Developer Hub のデータは復元済みです。自動では復元しません (やり直す: $0 restore)${RESET}"
+        return 0
+    fi
+    restore_data
+}
+
 restore_data() {
     local dir dump pod filtered db dbs
-    dir="${DEVELOPERHUB_EXPORT_DIR:-$REPO_ROOT/../developerhub-export}"
-    dump="${DEVELOPERHUB_DUMP:-$(ls -1 "$dir"/backstage_psql_dump_*.sql 2>/dev/null | sort | tail -1)}"
+    dir="${DEVELOPERHUB_EXPORT_DIR:-$REPO_ROOT/../backup-dh-export/rhdh}"
+    dump="$(_find_rhdh_dump)"
     if [ -z "$dump" ] || [ ! -f "$dump" ]; then
-        echo -e "${YELLOW}復元するダンプが見つかりません (${dir}/backstage_psql_dump_*.sql)。スキップします。${RESET}"
+        echo -e "${YELLOW}復元するダンプが見つかりません (${dir})。スキップします。${RESET}"
         return 0
     fi
     pod="backstage-psql-developer-hub-0"
@@ -451,12 +468,14 @@ restore_data() {
     oc wait --for=condition=Ready "pod/$pod" -n "$RHDH_NAMESPACE" --timeout=600s
 
     filtered="$(mktemp -t rhdh_restore.XXXXXX)"
-    grep -Ev '^(CREATE|ALTER|DROP) ROLE ' "$dump" > "$filtered"
+    # gzip -dcf は、圧縮されていないファイルもそのまま通す
+    gzip -dcf "$dump" | grep -Ev '^(CREATE|ALTER|DROP) ROLE ' > "$filtered" \
+        || { echo -e "${RED}エラー: ダンプを読めません: $dump${RESET}" >&2; rm -f "$filtered"; return 1; }
 
     # Backstage を止めて既存のプラグイン DB を削除し、ダンプの内容で作り直す
     oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=0
     oc wait --for=delete pod -l rhdh.redhat.com/app=backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=120s 2>/dev/null || true
-    dbs="$(grep -E '^CREATE DATABASE "?backstage_plugin_' "$dump" | awk '{print $3}' | tr -d '"')"
+    dbs="$(grep -E '^CREATE DATABASE "?backstage_plugin_' "$filtered" | awk '{print $3}' | tr -d '"')"
     for db in $dbs; do
         oc exec -n "$RHDH_NAMESPACE" "$pod" -- bash -c \
             "PGPASSWORD=\"\$POSTGRES_PASSWORD\" psql -U \"\$PGUSER\" -h 127.0.0.1 -d postgres -qc 'DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)'" >/dev/null
@@ -469,6 +488,8 @@ restore_data() {
 
     oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=1
     oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=300s
+    oc annotate pvc data-backstage-psql-developer-hub-0 -n "$RHDH_NAMESPACE" --overwrite \
+        "rhdh-data-restored=$(basename "$dump")" >/dev/null || true
     echo -e "${GREEN}Developer Hub データ復元が完了しました ($(basename "$dump"))${RESET}"
 }
 
