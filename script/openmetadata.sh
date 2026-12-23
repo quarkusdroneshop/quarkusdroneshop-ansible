@@ -35,7 +35,7 @@ RESET="\033[0m"
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 deploy                 OpenMetadata と依存関係をデプロイ"
-    echo "  $0 restore                openmetadata-export の最新 mysql_dump を復元"
+    echo "  $0 restore                openmetadata-export の mysql_dump を復元 (旧形式。通常は restore-from-backup.sh)"
     echo "  $0 cleanup                OpenMetadata をアンインストール"
 }
 
@@ -128,13 +128,19 @@ deploy() {
     apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
     sed "s|{{ ocp_apps_domain }}|${apps_domain}|g" "$REPO_ROOT/openshift/om-proxy.yaml" | oc apply -f -
 
-    # バックアップ (openmetadata-export) の最新版を復元する (RESTORE_DATA=n でスキップ)
-    if [ "${RESTORE_DATA:-y}" != "n" ]; then
-        restore_data || echo -e "${YELLOW}警告: データ復元に失敗しました。deploy 自体は完了しています。後で '$0 restore' を再実行できます。${RESET}"
-    fi
+    _restore_hint
 
     echo -e "${GREEN}OpenMetadata のデプロイが完了しました。${RESET}"
     echo -e "${YELLOW}Pod の起動には数分かかります: oc get pod -n ${OPENMETADATASPACE} -w${RESET}"
+}
+
+# データは自動では復元しない。暗号鍵 (fernet) の Secret を先に戻さないと、DB の接続情報を復号できないため、
+# restore-from-backup.sh の om-secrets,om を使う
+_restore_hint() {
+    local f="${BACKUP_DIR:-$REPO_ROOT/../backup-dh-export}/openmetadata/mysql-all.sql.gz"
+    [ -f "$f" ] || return 0
+    echo -e "${YELLOW}OpenMetadata のデータは、まだ復元していません。バックアップから戻すには (今のデータは置き換わります):${RESET}"
+    echo "  ./script/restore-from-backup.sh --only om-secrets,om --apply"
 }
 
 # -----------------------------------------------------------------------------
