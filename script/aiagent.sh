@@ -725,38 +725,9 @@ EOF
 
     echo -e "${BLUE}=== [6/9] OpenShift AI Operator (RHOAI) のインストール ===${RESET}"
 
-    # RHOAI が既にインストール済みかを確認 (他 Namespace の共通導入も含めて確認)
-    if oc get subscription rhods-operator -n "${RHOAI_NAMESPACE}" &>/dev/null \
-        || grep -q "rhods-operator.*Succeeded" <<<"${ALL_CSV}"; then
-        echo -e "${YELLOW}  → RHOAI Operator は既に共通導入済みです。スキップします${RESET}"
-    else
-        oc create namespace "${RHOAI_NAMESPACE}" 2>/dev/null \
-            || echo -e "${YELLOW}  Namespace ${RHOAI_NAMESPACE} は既に存在します${RESET}"
-
-        oc apply -f - <<EOF
-apiVersion: operators.coreos.com/v1
-kind: OperatorGroup
-metadata:
-  name: rhods-operator
-  namespace: ${RHOAI_NAMESPACE}
-spec:
-  upgradeStrategy: Default
----
-apiVersion: operators.coreos.com/v1alpha1
-kind: Subscription
-metadata:
-  name: rhods-operator
-  namespace: ${RHOAI_NAMESPACE}
-spec:
-  channel: stable
-  installPlanApproval: Automatic
-  name: rhods-operator
-  source: redhat-operators
-  sourceNamespace: openshift-marketplace
-EOF
-        echo -e "${GREEN}  → RHOAI Subscription を適用しました${RESET}"
-        _wait_operator "${RHOAI_NAMESPACE}" "rhods" 360
-    fi
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    _require_operator "OpenShift AI (RHOAI)" datascienceclusters.datasciencecluster.opendatahub.io || return 1
+    echo -e "${GREEN}  → RHOAI Operator を確認しました ✓${RESET}"
 
     # DataScienceCluster の作成 (RHOAI 2.x)
     echo -e "${BLUE}=== [7/9] DataScienceCluster の作成 ===${RESET}"

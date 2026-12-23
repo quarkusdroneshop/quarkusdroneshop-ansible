@@ -11,6 +11,7 @@
 #   subscription  Subscription の名前。あれば、その installedCSV が Succeeded になるまで待つ
 #   crds          Operator が登録する CRD (すべて現れるまで待つ。すべてあれば、導入済みとして何もしない)。
 #                 空 (書かない) のときは、subscription があれば、導入済みとする
+#   channel_from_catalog  PackageManifest の名前。書くと、その defaultChannel を、Subscription の channel にする (マニフェストの channel は、仮の値)
 #   sites         入れるサイト (A / B / C / DH)
 operators:
   - name: OpenShift GitOps (Argo CD)
@@ -101,4 +102,40 @@ operators:
     csv_namespace: openshift-operators
     subscription: rhcl-operator
     crds: [authpolicies.kuadrant.io]
+    sites: [DH]
+
+  # ---- DH (段階 2c: ACM・GPU・RHOAI)。channel_from_catalog: PackageManifest の defaultChannel を、Subscription の channel にする ----
+  - name: Red Hat Advanced Cluster Management (ACM)
+    manifest: openshift/acm-operator.yaml
+    namespaces: [open-cluster-management]
+    csv_namespace: open-cluster-management
+    subscription: advanced-cluster-management
+    channel_from_catalog: advanced-cluster-management
+    crds: [multiclusterhubs.operator.open-cluster-management.io]
+    sites: [DH]
+
+  - name: Node Feature Discovery (NFD)
+    manifest: openshift/nfd-operator.yaml
+    namespaces: [openshift-nfd]
+    csv_namespace: openshift-nfd
+    subscription: nfd
+    channel_from_catalog: nfd
+    crds: [nodefeaturediscoveries.nfd.openshift.io]
+    sites: [DH]
+
+  - name: NVIDIA GPU Operator
+    manifest: openshift/nvidia-gpu-operator.yaml
+    namespaces: [nvidia-gpu-operator]
+    csv_namespace: nvidia-gpu-operator
+    subscription: gpu-operator-certified
+    channel_from_catalog: gpu-operator-certified
+    crds: [clusterpolicies.nvidia.com]
+    sites: [DH]
+
+  - name: Red Hat OpenShift AI (RHOAI)
+    manifest: openshift/rhoai-operator.yaml
+    namespaces: [redhat-ods-operator]
+    csv_namespace: redhat-ods-operator
+    subscription: rhods-operator
+    crds: [datascienceclusters.datasciencecluster.opendatahub.io]
     sites: [DH]

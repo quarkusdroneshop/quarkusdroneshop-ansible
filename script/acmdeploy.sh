@@ -69,73 +69,12 @@ echo "OpenShift にログイン済み: $(oc whoami)"
 acm_setup() {
     echo "RHACM セットアップ開始..."
 
-    # namespace の作成
-    if ! oc get namespace "$ACM_NAMESPACE" >/dev/null 2>&1; then
-        oc create namespace "$ACM_NAMESPACE"
-    fi
-
-    # OperatorGroup の作成
-    cat <<EOF | oc apply -f -
-apiVersion: operators.coreos.com/v1
-kind: OperatorGroup
-metadata:
-  name: ${ACM_NAMESPACE}-group
-  namespace: ${ACM_NAMESPACE}
-spec:
-  targetNamespaces:
-    - ${ACM_NAMESPACE}
-EOF
-
-    # PackageManifest からチャンネル / 最新 CSV を動的解決
-    echo -e "${BLUE}advanced-cluster-management の PackageManifest を確認中...${RESET}"
-    ACM_CHANNEL=$(oc get packagemanifest advanced-cluster-management -n openshift-marketplace \
-        -o jsonpath='{.status.defaultChannel}')
-    if [ -z "$ACM_CHANNEL" ]; then
-        echo -e "${RED}advanced-cluster-management の PackageManifest が見つかりません。CatalogSource を確認してください。${RESET}"
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入っているかを確かめるだけ
+    if ! oc get crd multiclusterhubs.operator.open-cluster-management.io >/dev/null 2>&1; then
+        echo -e "${RED}RHACM Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
         return 1
     fi
-    ACM_STARTING_CSV=$(oc get packagemanifest advanced-cluster-management -n openshift-marketplace \
-        -o jsonpath="{.status.channels[?(@.name==\"${ACM_CHANNEL}\")].currentCSV}")
-    echo -e "${GREEN}channel: ${ACM_CHANNEL} / currentCSV: ${ACM_STARTING_CSV}${RESET}"
-
-    # Subscription の作成
-    cat <<EOF | oc apply -f -
-apiVersion: operators.coreos.com/v1alpha1
-kind: Subscription
-metadata:
-  name: advanced-cluster-management
-  namespace: ${ACM_NAMESPACE}
-spec:
-  channel: ${ACM_CHANNEL}
-  installPlanApproval: Automatic
-  name: advanced-cluster-management
-  source: redhat-operators
-  sourceNamespace: openshift-marketplace
-  startingCSV: ${ACM_STARTING_CSV}
-EOF
-
-    # CSV が Succeeded になるまで待機
-    echo -e "${BLUE}RHACM CSV の Succeeded を待っています...${RESET}"
-    for i in $(seq 1 30); do
-        MATCH=$(oc get csv -n "$ACM_NAMESPACE" -o json 2>/dev/null | \
-            python3 -c "
-import json, sys
-try:
-    items = json.load(sys.stdin).get('items', [])
-except Exception:
-    items = []
-print(sum(1 for i in items if i['metadata']['name'].startswith('advanced-cluster-management.') and i.get('status', {}).get('phase') == 'Succeeded'))
-")
-        if [ "$MATCH" = "1" ]; then
-            echo -e "${GREEN}RHACM CSV が Succeeded になりました。${RESET}"
-            break
-        fi
-        if [ "$i" = "30" ]; then
-            echo -e "${RED}タイムアウトしました。CSV の状態を確認してください: oc get csv -n ${ACM_NAMESPACE}${RESET}"
-            return 1
-        fi
-        sleep 60
-    done
+    echo -e "${GREEN}RHACM Operator を確認しました ✓${RESET}"
 
     # MultiClusterHub の作成
     cat <<EOF | oc apply -f -

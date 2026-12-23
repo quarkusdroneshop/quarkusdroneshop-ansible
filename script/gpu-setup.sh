@@ -26,32 +26,11 @@ RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\03
 case "${1:-}" in operators|node|all|status|cleanup) ;; *) echo "使用方法: $0 {operators|node|all|status|cleanup}"; exit 1 ;; esac
 oc whoami &>/dev/null || { echo -e "${RED}OpenShift にログインしていません${RESET}" >&2; exit 1; }
 
-# 指定 namespace に OperatorGroup + Subscription を作り、CSV が Succeeded になるまで待つ。
-install_operator() { # ns pkg catalog-source [all-namespaces]
-    local ns="$1" pkg="$2" src="$3" allns="${4:-}" channel
-    channel="$(oc get packagemanifest "$pkg" -n openshift-marketplace -o jsonpath='{.status.defaultChannel}')"
-    echo -e "${BLUE}Operator ${pkg} (channel: ${channel}) を ${ns} にインストール${RESET}"
-    oc get ns "$ns" &>/dev/null || oc create ns "$ns" >/dev/null
-    if [ -z "$(oc get operatorgroup -n "$ns" -o name 2>/dev/null)" ]; then
-        if [ -n "$allns" ]; then
-            printf 'apiVersion: operators.coreos.com/v1\nkind: OperatorGroup\nmetadata: {name: %s}\nspec: {}\n' "$pkg" | oc apply -n "$ns" -f -
-        else
-            printf 'apiVersion: operators.coreos.com/v1\nkind: OperatorGroup\nmetadata: {name: %s}\nspec: {targetNamespaces: [%s]}\n' "$pkg" "$ns" | oc apply -n "$ns" -f -
-        fi
-    fi
-    oc apply -n "$ns" -f - <<EOF
-apiVersion: operators.coreos.com/v1alpha1
-kind: Subscription
-metadata: {name: ${pkg}}
-spec: {channel: "${channel}", name: ${pkg}, source: ${src}, sourceNamespace: openshift-marketplace, installPlanApproval: Automatic}
-EOF
-    local i=0 csv=""
-    until [ -n "$csv" ] && [ "$(oc get csv "$csv" -n "$ns" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Succeeded" ]; do
-        csv="$(oc get subscription "$pkg" -n "$ns" -o jsonpath='{.status.installedCSV}' 2>/dev/null || true)"
-        [ "$i" -ge 90 ] && { echo -e "${RED}${pkg} の CSV が Succeeded になりません${RESET}" >&2; return 1; }
-        sleep 10; i=$((i+1))
-    done
-    echo -e "${GREEN}  → ${csv} Succeeded${RESET}"
+# Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入っているかを確かめるだけ
+require_crd() { # 表示名 CRD
+    oc get crd "$2" >/dev/null 2>&1 && return 0
+    echo -e "${RED}$1 Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
+    return 1
 }
 
 # CSV の alm-examples から指定 Kind の例を取り出して apply する (CR の既定値に追従するため)
@@ -68,11 +47,11 @@ for e in json.load(sys.stdin):
 }
 
 operators() {
-    install_operator openshift-nfd nfd redhat-operators
+    require_crd "NFD" nodefeaturediscoveries.nfd.openshift.io || return 1
     apply_example openshift-nfd nfd NodeFeatureDiscovery
-    install_operator nvidia-gpu-operator gpu-operator-certified certified-operators
+    require_crd "NVIDIA GPU" clusterpolicies.nvidia.com || return 1
     apply_example nvidia-gpu-operator gpu-operator-certified ClusterPolicy
-    echo -e "${GREEN}NFD / NVIDIA GPU Operator を用意しました${RESET}"
+    echo -e "${GREEN}NFD / NVIDIA GPU の CR (NodeFeatureDiscovery / ClusterPolicy) を用意しました${RESET}"
 }
 
 _gpu_count() {

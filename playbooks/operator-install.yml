@@ -19,12 +19,30 @@
       loop: "{{ op.namespaces | default([]) }}"
       changed_when: true
 
+    - name: "{{ op.name }}: カタログの既定の channel を調べる"
+      ansible.builtin.command: "oc get packagemanifest {{ op.channel_from_catalog }} -n openshift-marketplace -o jsonpath='{.status.defaultChannel}'"
+      register: catalog_channel
+      changed_when: false
+      failed_when: catalog_channel.rc != 0 or catalog_channel.stdout | length == 0
+      when: op.channel_from_catalog is defined
+
     - name: "{{ op.name }}: マニフェストを適用する"
       ansible.builtin.command:
         argv: [oc, apply, -f, "-"]
-        stdin: "{{ docs | map('to_nice_yaml') | join('---\n') }}"
+        stdin: "{{ stdin_text }}"
       vars:
-        docs: "{{ lookup('file', repo_root + '/' + op.manifest) | from_yaml_all | list | rejectattr('kind', 'in', op.skip_kinds | default([])) | list }}"
+        ch: "{{ catalog_channel.stdout | default('') }}"
+        raw: "{{ lookup('file', repo_root + '/' + op.manifest) | from_yaml_all | list | rejectattr('kind', 'in', op.skip_kinds | default([])) | list }}"
+        stdin_text: >-
+          {%- set out = [] -%}
+          {%- for d in raw -%}
+          {%- if d.kind == 'Subscription' and ch | length > 0 -%}
+          {%- set _ = out.append(d | combine({'spec': d.spec | combine({'channel': ch})})) -%}
+          {%- else -%}
+          {%- set _ = out.append(d) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ out | map('to_nice_yaml') | join('---\n') }}
       changed_when: true
 
     - name: "{{ op.name }}: CRD が現れるのを待つ"
