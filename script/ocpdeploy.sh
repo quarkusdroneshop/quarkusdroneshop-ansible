@@ -252,6 +252,19 @@ pipeline_setup() {
     echo -e "${GREEN}coschedule: $(oc get configmap feature-flags -n openshift-pipelines -o jsonpath='{.data.coschedule}')${RESET}"
 }
 
+# Pipelines Operator が Ready でも SA を作らないことがあった (Operator の再起動で作られた)。自動では再起動しない
+_wait_pipeline_sa() {
+    local i
+    for i in $(seq 1 "${PIPELINE_SA_TRIES:-60}"); do
+        oc get serviceaccount pipeline -n "$CICD_NAMESPACE" >/dev/null 2>&1 && return 0
+        [ "$i" = 1 ] && echo "  ServiceAccount pipeline ($CICD_NAMESPACE) ができるのを待っています..."
+        sleep "${PIPELINE_SA_INTERVAL:-5}"
+    done
+    echo -e "${RED}エラー: $CICD_NAMESPACE に ServiceAccount pipeline が作られません。PipelineRun は起動しません${RESET}" >&2
+    echo -e "${YELLOW}OpenShift Pipelines Operator (openshift-operators の openshift-pipelines-operator) のログと状態を確認してください。前回は、この Pod の再起動で作られました${RESET}" >&2
+    return 1
+}
+
 pipeline_deploy() {
     echo "デプロイの開始..."
 
@@ -347,6 +360,9 @@ pipeline_deploy() {
             inventory_restock_all_items
         fi
     }
+
+    # PipelineRun は pipeline SA で動く。Pipelines Operator が作る前に起動すると、全部失敗する
+    _wait_pipeline_sa || return 1
 
     # 非対話: PIPELINE_APPS="web counter" (スペース区切り) または "all"
     # (droneshop.sh が site ごとのアプリ構成を渡す)
