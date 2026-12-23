@@ -490,6 +490,10 @@ do_stage() {
             fi ;;
         aiagent)
             if [ "$ENABLE_AIAGENT" != 1 ]; then warn "  ENABLE_AIAGENT!=1 のためスキップ"; return 0; fi
+            # init で保存した LLM_API_KEY (.droneshop/secrets.env) を、環境に読む (source はしない)
+            if [ -z "${LLM_API_KEY:-}" ] && [ -f "$STATE_DIR/secrets.env" ]; then
+                LLM_API_KEY="$(sed -n 's/^LLM_API_KEY=//p' "$STATE_DIR/secrets.env" | tail -1)"; [ -n "$LLM_API_KEY" ] && export LLM_API_KEY
+            fi
             # gpu ステージで APAC に確保した記録があれば、その接続先を使う (--only aiagent の再実行でも)
             if [ -z "${LLM_API_BASE_URL:-}" ] && [ "$DRY_RUN" != 1 ] && load_gpu_llm_env; then say "  APAC の EC2 の Qwen4 を、LLM の接続先に使います: ${LLM_API_BASE_URL}"; fi
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
@@ -796,6 +800,57 @@ init_aws_github() {
     else warn "  GitHub の認証がありません。\`gh auth login\` を実行するか、GITHUB_TOKEN を環境に設定してください (無くても、deploy 中に聞かれます)"; fi
 }
 
+# secrets.env (.droneshop/secrets.env、権限 600) の KEY=値 を、置き換える。値は、画面にも引数にも出さない
+secrets_env_set() { # key value
+    local f="$STATE_DIR/secrets.env" t
+    mkdir -p "$STATE_DIR"; t="$(umask 077; mktemp)"
+    [ -f "$f" ] && grep -v "^$1=" "$f" > "$t"
+    printf '%s=%s\n' "$1" "$2" >> "$t"
+    ( umask 077; cat "$t" > "$f" ); command rm -f "$t"; chmod 600 "$f"
+}
+
+# init の続き: AI Agent の LLM の接続先。aiagent ステージには、接続先が必須 (無いと、deploy が失敗する)。
+#   1) GPU を確保して、Qwen4 を動かす (up の gpu ステージ。ENABLE_GPU=1)  2) 外部の LLM API (URL・モデル・キー)  3) 後で決める
+# キーは、.droneshop/secrets.env (権限 600) に保存し、clusters.env には書かない。結果は INIT_EXTRA / INIT_LLM_STRIP に入れる
+init_llm() {
+    local choice h url model key cur=3
+    INIT_LLM_STRIP=""
+    [ "${ENABLE_AIAGENT:-1}" = 1 ] || return 0
+    [ "${ENABLE_GPU:-0}" = 1 ] && cur=1
+    [ -n "${LLM_API_BASE_URL:-}" ] && cur=2
+    echo
+    echo "AI Agent の LLM の接続先 (aiagent ステージに必須):"
+    echo "  1) GPU を確保して、Qwen4 を動かす (米国のクラスター → だめなら APAC の EC2。GPU の課金が始まる)"
+    echo "  2) 外部の LLM API を使う (URL・モデル・キー)"
+    echo "  3) 後で決める (今は、変えない)"
+    read -rp "選択 [$cur]: " choice; choice="${choice:-$cur}"
+    case "$choice" in
+        1)
+            INIT_LLM_STRIP='^(ENABLE_GPU|ENSURE_HOURS|LLM_API_BASE_URL|LLM_MODEL)='
+            read -rp "  自動で終了するまでの時間 (APAC の EC2。課金を残さないため) [${ENSURE_HOURS:-4}]: " h; h="${h:-${ENSURE_HOURS:-4}}"
+            case "$h" in ''|*[!0-9]*) warn "  整数ではないため、4 にします"; h=4 ;; esac
+            INIT_EXTRA="${INIT_EXTRA}ENABLE_GPU=1
+ENSURE_HOURS=${h}
+"
+            ok "  ENABLE_GPU=1 (自動終了 ${h} 時間)"
+            if ! printf '%s' "$INIT_EXTRA" | grep -q '^SITE_DH_AWS_PROFILE=' && [ -z "$(site_cfg DH AWS_PROFILE)" ]; then
+                warn "  DH の AWS プロファイルが無いため、APAC の EC2 は使えません (米国のクラスターだけ試します)。使うなら、init で DH の AWS キーを入れてください"
+            fi ;;
+        2)
+            INIT_LLM_STRIP='^(ENABLE_GPU|ENSURE_HOURS|LLM_API_BASE_URL|LLM_MODEL)='
+            read -rp "  LLM_API_BASE_URL (例: https://api.example.com/v1)${LLM_API_BASE_URL:+ [$LLM_API_BASE_URL]}: " url; url="${url:-${LLM_API_BASE_URL:-}}"
+            [ -n "$url" ] || { warn "  URL が空のため、飛ばします"; INIT_LLM_STRIP=""; return 0; }
+            read -rp "  LLM_MODEL [${LLM_MODEL:-deepseek-flash}]: " model; model="${model:-${LLM_MODEL:-deepseek-flash}}"
+            read -rsp "  LLM_API_KEY (非表示。.droneshop/secrets.env に保存。空 Enter: 変えない): " key; echo
+            INIT_EXTRA="${INIT_EXTRA}LLM_API_BASE_URL=${url}
+LLM_MODEL=${model}
+"
+            if [ -n "$key" ]; then secrets_env_set LLM_API_KEY "$key" && ok "  LLM_API_KEY を $STATE_DIR/secrets.env に保存しました"; fi
+            key="" ;;
+        *) echo "  → 変えません" ;;
+    esac
+}
+
 cmd_init() {
     local site label api choice kc user cur_server cfg_sites="" lines="" tmp
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
@@ -857,6 +912,7 @@ SITE_${site}_KUBECONFIG=${kc}
 
     [ -n "$cfg_sites" ] || die "登録されたサイトがありません"
     init_aws_github "${cfg_sites# }"
+    init_llm
 
     tmp="$(mktemp)"
     {
@@ -866,7 +922,7 @@ SITE_${site}_KUBECONFIG=${kc}
         printf '%s' "$INIT_EXTRA"
         if [ -f "$CONFIG_FILE" ]; then
             echo
-            grep -vE '^(SITES|DISK_SIZE_GB|SITE_[A-Z]+_(API|TOKEN|USER|PASSWORD|KUBECONFIG|AWS_PROFILE))=' "$CONFIG_FILE" | grep -vE '^# droneshop.sh init' || true
+            grep -vE '^(SITES|DISK_SIZE_GB|SITE_[A-Z]+_(API|TOKEN|USER|PASSWORD|KUBECONFIG|AWS_PROFILE))=' "$CONFIG_FILE" | grep -vE '^# droneshop.sh init' | grep -vE "${INIT_LLM_STRIP:-^\$}" || true
         fi
     } > "$tmp"
     if [ -f "$CONFIG_FILE" ]; then cp -p "$CONFIG_FILE" "$CONFIG_FILE.bak"; fi
