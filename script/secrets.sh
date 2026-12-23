@@ -207,6 +207,15 @@ make_approval_endpoint() { # <letter>
 }
 
 # ---------------------------------------------------------------- 導出: Console の Trino 用クライアントシークレット (A,B,C の Keycloak から)
+# Console が Trino を読むためのクライアント (サービスアカウントのみ)。新しいクラスターには無いので作る。
+# aud に trino-coordinator を加える (dataproducts-om-trino-client.sh と同じ)
+kc_create_trino_client() { # <host>  (管理者トークンは $TMP/kc.hdr)
+    local base="https://$1/admin/realms/$KC_REALM" code
+    code="$(curl -sk -K "$TMP/kc.hdr" -o /dev/null -w '%{http_code}' -X POST "$base/clients" -H 'Content-Type: application/json' \
+        -d "{\"clientId\":\"$TRINO_CLIENT\",\"protocol\":\"openid-connect\",\"publicClient\":false,\"serviceAccountsEnabled\":true,\"standardFlowEnabled\":false,\"directAccessGrantsEnabled\":false,\"protocolMappers\":[{\"name\":\"aud-trino-coordinator\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-audience-mapper\",\"config\":{\"included.client.audience\":\"trino-coordinator\",\"access.token.claim\":\"true\",\"id.token.claim\":\"false\"}}]}")"
+    [ "$code" = 201 ] || { warn "    クライアント $TRINO_CLIENT を作れません (HTTP $code)"; return 1; }
+    echo "    クライアント $TRINO_CLIENT を作成しました ($KC_REALM)"
+}
 kc_client_secret() { # <letter> <outfile> : そのサイトの Keycloak から、クライアントシークレットを取る
     local s="$1" out="$2" host user tok id
     host="$(O "$s" get route keycloak -n "$KC_NS" -o jsonpath='{.spec.host}' 2>/dev/null)"; [ -n "$host" ] || return 1
@@ -223,6 +232,11 @@ PY
     printf 'header = "Authorization: Bearer %s"\n' "$(cat "$TMP/kc.tok")" > "$TMP/kc.hdr"; chmod 600 "$TMP/kc.hdr"
     curl -sk -K "$TMP/kc.hdr" "https://$host/admin/realms/$KC_REALM/clients?clientId=$TRINO_CLIENT" -o "$TMP/kc.cl.json" || return 1
     id="$(python3 -c 'import sys,json; d=json.load(open(sys.argv[1])); print(d[0]["id"] if d else "", end="")' "$TMP/kc.cl.json" 2>/dev/null)"
+    if [ -z "$id" ]; then
+        kc_create_trino_client "$host" || return 1
+        curl -sk -K "$TMP/kc.hdr" "https://$host/admin/realms/$KC_REALM/clients?clientId=$TRINO_CLIENT" -o "$TMP/kc.cl.json" || return 1
+        id="$(python3 -c 'import sys,json; d=json.load(open(sys.argv[1])); print(d[0]["id"] if d else "", end="")' "$TMP/kc.cl.json" 2>/dev/null)"
+    fi
     [ -n "$id" ] || return 1
     curl -sk -K "$TMP/kc.hdr" "https://$host/admin/realms/$KC_REALM/clients/$id/client-secret" -o "$TMP/kc.sec.json" || return 1
     python3 -c 'import sys,json; print(json.load(open(sys.argv[1])).get("value",""), end="")' "$TMP/kc.sec.json" > "$out"
