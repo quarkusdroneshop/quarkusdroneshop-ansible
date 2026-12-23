@@ -44,7 +44,7 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 | A・B・C の AMQ Streams / Crunchy / Apicurio の設定 | `defaults/main.yml` (`platform` ステージのロールが読む) |
 | 接続先・ディスクの目標サイズ・AWS プロファイル | `clusters.env` (`init` が作る。Git には入れない) |
 | ノードのディスク拡張 | `DISK_SIZE_GB` と `SITE_<X>_AWS_PROFILE` を指定すると、`disk` ステージが各ノードの EBS を広げる (`script/node-disk-expand.sh`) |
-| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1`。別リージョンの GPU で Qwen4 を動かすなら `script/gpu-ec2-vllm.sh` ([運用手順書](docs/runbook.md)) |
+| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1`。Qwen4 の GPU は、`script/gpu-acquire.sh` で、米国のクラスター → APAC の EC2 の順に確保する ([運用手順書](docs/runbook.md)) |
 | Ansible の実行画面 (任意) | `SEMAPHORE=1 ./droneshop.sh up`、または `semaphore/` ([README](semaphore/README.md))。画面で見るためのもの |
 
 > `source.env` は、`platform` ステージが、ロールを podman で動かすときに渡す、フラグと接続情報です。Operator の設定ではありません。`droneshop.sh` が自動で作ります。
@@ -230,6 +230,9 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `script/restore-from-backup.sh` | 再構築後に、上のバックアップを戻す。既定はドライラン。`--apply` で実行、`--only` で段階を、`--sites` でサイトを絞る |
 | `script/delete-reward.sh` | reward アプリと、関連するトピックの削除 (MirrorMaker2 を止めてから消す) |
 | `script/node-disk-expand.sh` | ノードの EBS を拡張する (`droneshop.sh` の `disk` ステージが呼ぶ) |
+| `script/gpu-acquire.sh` | Qwen4 (Qwen4-35B-A3B-FP8) の GPU を確保する。米国のクラスター (`gpu-setup.sh node`) を試し、だめなら APAC の EC2 (`gpu-ec2-vllm.sh up`) を順に試す。`APPLY=1` のときだけ実行 (GPU の課金が始まる) |
+| `script/gpu-ec2-vllm.sh` | APAC のリージョンの単体 EC2 で、Qwen4 (vLLM + TLS) を動かす。`scan` / `up` / `status` / `down`。`ENSURE_HOURS` (既定 4) で自動終了 |
+| `script/gpu-iam.sh` | AI Agent が APAC の EC2 を確保するための、専用の IAM ユーザーを作り、キーを DH の Secret `aws-gpu-agent` に入れる (`plan` / `apply` / `delete`。キーは出力しない) |
 
 ---
 
@@ -508,6 +511,27 @@ finalizer を除去して強制削除します。`jq` が必要です。
 # Postgres: localhost:5432
 # Kafdrop:  http://localhost:9000
 ```
+
+---
+
+## テスト
+
+シェルのテストは、`tests/` にあります。偽の `aws` / `oc` で動くため、AWS にもクラスターにも接続しません。
+
+```bash
+for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
+```
+
+| テスト | 内容 |
+|---|---|
+| `test_operators_provision.sh` | Operator の導入 (`operators` ステージ) |
+| `test_disk_stage.sh` | ディスク拡張 (`disk` ステージ) |
+| `test_init_aws.sh` | `init` の AWS キーと GitHub 認証の確認 |
+| `test_site_detect.sh` | サイトの自動判定 |
+| `test_semaphore_up.sh` | `SEMAPHORE=1` の起動 |
+| `test_gpu_ec2_vllm.sh` / `test_gpu_acquire.sh` | APAC の EC2 の確保・終了、米国 → APAC の順の確保、IAM ユーザーの作成 |
+
+`test_gitops_provision.sh` には、既知の失敗が 1 件あります (「品質ゲートの RBAC は、8 つのリポジトリで同一」)。
 
 ---
 
