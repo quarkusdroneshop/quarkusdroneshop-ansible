@@ -6,6 +6,8 @@ Ansible Playbook と複数のシェルスクリプトによって、ミドルウ
 - オリジナルサイト: [quarkusdroneshop.github.io](https://quarkusdroneshop.github.io)
 
 > **4 クラスタの一括構築・停止・再デプロイは [`droneshop.sh`](docs/runbook.md) を使います。** 手順は [運用手順書](docs/runbook.md) を参照してください。
+>
+> **Operator の導入は、すべて Ansible です** (`droneshop.sh up` の `operators` ステージ。`vars/operators.yml` に一覧があり、`ansible-playbook playbooks/operators.yml -e site=<A|B|C|DH>` でも単独で動きます)。各シェルは、入っているかを確かめるだけです。
 
 ## 動作確認済み環境
 
@@ -96,7 +98,7 @@ Skupper VAN の構築と KafkaMirrorMaker2 の設定を自動的に行います�
 `quarkusdroneshop-cicd` プロジェクトに Tekton Pipeline をデプロイします。
 
 ```bash
-# Tekton Operator インストール
+# Tekton の準備 (Operator は `droneshop.sh up` の operators ステージで導入済みであること)
 ./script/ocpdeploy.sh pipeline setup
 
 # Pipeline (kustomize) デプロイ ← デプロイするアプリをメニューで選択
@@ -128,7 +130,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 |---|---|
 | `setup` | OCP 環境セットアップ（Podman + Ansible でミドルウェアをインストール） |
 | `cleanup` | `quarkusdroneshop-demo` プロジェクトの全リソース削除 |
-| `pipeline setup` | Tekton Operator インストール・coschedule 無効化 |
+| `pipeline setup` | Tekton Operator の確認・coschedule 無効化 (Operator の導入は Ansible: `droneshop.sh up` の `operators` ステージ) |
 | `pipeline deploy` | Pipeline kustomize デプロイ（メニュー形式でアプリ選択） |
 | `pipeline config` | Demo 用 ConfigMap 適用 |
 | `pipeline cleanup` | `quarkusdroneshop-cicd` プロジェクト削除 |
@@ -137,7 +139,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `skupper status` | Skupper サイト / リンク / リスナー / コネクター状態確認 |
 | `skupper console` | Skupper Network Observer デプロイ |
 | `skupper cleanup` | Skupper 全リソース削除・MirrorMaker2 削除 |
-| `dataproducts setup` | Flink Kubernetes Operator インストール + Trino (Helm chart) デプロイ |
+| `dataproducts setup` | Flink Kubernetes Operator の確認 + Trino (Helm chart) デプロイ |
 | `dataproducts deploy` | Flink Session Cluster 起動 + `dataproducts/*/flink/*.sql` を依存順(OrderEvents → 後続)で投入 |
 | `dataproducts schemas` | `dataproducts/*/schema/*.avsc` を Apicurio Service Registry へ登録(Keycloak OIDC 認証) |
 | `dataproducts cleanup` | Flink Session Cluster・投入ジョブ・Trino (Helm) の削除 |
@@ -148,7 +150,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 
 | コマンド | 内容 |
 |---|---|
-| `setup` | RHDH 名前空間・Operator・前提リソース作成 |
+| `setup` | RHDH 名前空間・前提リソース作成 (Operator は Ansible が導入。入っていなければ、案内して失敗) |
 | `deploy` | RHDH アプリデプロイ (ConfigMap / Secret / BackstageInstance 適用) |
 | `keycloak` | Keycloak の realm / client / ユーザー設定 |
 | `regithubtoken` | GitHub トークン再発行・Secret 更新 |
@@ -170,10 +172,10 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 
 | コマンド | 内容 |
 |---|---|
-| `setup` | OpenShift AI Operator・前提ミドルウェアのインストール |
+| `setup` | 前提ミドルウェアのインストール (Operator は Ansible が導入。Kafka クラスター `aiagent-cluster` と DataScienceCluster は、ここで作る) |
 | `deploy` | AI Agent Platform を dev overlay でデプロイ |
 | `deploy-prod` | AI Agent Platform を prod overlay でデプロイ |
-| `vllm` | vLLM モデルサービング (デフォルト: granite-20b-code-instruct) デプロイ |
+| `vllm` | GPU ノード上の素の vLLM (Qwen3-32B-FP8) をデプロイ。Qwen3 は廃止のため、`droneshop.sh up` では、既定で動かない (`ENABLE_VLLM=1` のときだけ) |
 | `status` | 全コンポーネントの状態確認 |
 | `logs` | AI Agent の最新ログ表示 |
 | `cleanup` | AI Agent Platform 全削除 |

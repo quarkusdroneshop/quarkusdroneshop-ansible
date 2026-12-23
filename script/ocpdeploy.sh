@@ -12,7 +12,7 @@
 #   ./script/ocpdeploy.sh setup                  - OCP 環境セットアップ（demo NS）
 #   ./script/ocpdeploy.sh cleanup                - demo NS の全リソース削除
 #
-#   ./script/ocpdeploy.sh pipeline setup         - Tekton Operator インストール
+#   ./script/ocpdeploy.sh pipeline setup         - Tekton の確認 (Operator は Ansible が入れる)・coschedule 無効化
 #   ./script/ocpdeploy.sh pipeline deploy        - Pipeline kustomize デプロイ
 #   ./script/ocpdeploy.sh pipeline config        - Demo ConfigMap 設定
 #   ./script/ocpdeploy.sh pipeline cleanup       - CICD NS 削除
@@ -66,7 +66,7 @@ usage() {
     echo "  $0 pipeline config        Demo ConfigMap 設定"
     echo "  $0 pipeline cleanup       CICD NS 削除"
     echo ""
-    echo "  $0 dataproducts setup     Flink Kubernetes Operator インストール + Trino Helm デプロイ"
+    echo "  $0 dataproducts setup     Flink Kubernetes Operator の確認 + Trino Helm デプロイ"
     echo "  $0 dataproducts deploy [--site asite|bsite|csite] [product...]"
     echo "                            Flink Session Cluster 起動 + Lakekeeper + スキーマ登録 + ジョブ投入 (依存順、未指定時は全プロダクト)"
     echo "                            --site は order-events のソーストピック選択に使用 (未指定時は接続中クラスターから自動判定)"
@@ -232,7 +232,7 @@ require_operator() { # require_operator <表示名> <CRD>
 # =============================================================================
 
 pipeline_setup() {
-    # Tekton Operator のインストール
+    # Tekton の準備 (Operator 自体は Ansible が入れる)
     if ! oc get project "$CICD_NAMESPACE" > /dev/null 2>&1; then
         oc new-project $CICD_NAMESPACE
     fi

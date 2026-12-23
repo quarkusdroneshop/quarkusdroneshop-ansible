@@ -97,7 +97,7 @@ fi
 : "${APPS_DH:=}"
 : "${KEYCLOAK_SITES:=A B C DH}"
 : "${ENABLE_AIAGENT:=1}"
-: "${ENABLE_VLLM:=1}"
+: "${ENABLE_VLLM:=0}"   # Qwen3 (vLLM + GPU 1 枚) は廃止。使うときだけ ENABLE_VLLM=1
 
 # ----------------------------------------------------------------------------
 # サイト関連ヘルパー
@@ -411,9 +411,12 @@ do_stage() {
         aiagent)
             if [ "$ENABLE_AIAGENT" != 1 ]; then warn "  ENABLE_AIAGENT!=1 のためスキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
-            # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。無ければ GPU ノード上の
-            # オープンモデル (Qwen3-32B-FP8) を vLLM で起動する (ENABLE_VLLM=0 で無効化)
-            if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-1}" = 1 ]; then
+            # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。
+            # 既定では vLLM を起動しない (Qwen3 は廃止)。GPU ノード上の Qwen3-32B-FP8 を使うときだけ ENABLE_VLLM=1
+            if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-0}" != 1 ]; then
+                warn "  LLM_API_BASE_URL も ENABLE_VLLM=1 もありません。次の deploy は、LLM の接続先が見つからず失敗します"
+            fi
+            if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-0}" = 1 ]; then
                 say "  GPU ノード + vLLM (Qwen3-32B-FP8) をデプロイします (GPU 課金: g6e.2xlarge 約\$2.2/時間)"
                 in_site "$site" "$SCRIPTS/aiagent.sh" vllm || return 1
             fi
