@@ -111,7 +111,14 @@ valid_site() { case "$1" in A|B|C|DH) return 0 ;; *) return 1 ;; esac; }
 site_cfg()   { local v="SITE_${1}_${2}"; echo "${!v:-}"; }
 # SITE_<X>_KUBECONFIG を指定すると、既存の kubeconfig (例: ~/.kube/config) をそのまま使う
 # (パスワード/トークンを clusters.env に書かずに済む)。未指定なら .droneshop/ 配下に専用ファイルを作る
-site_kc()    { local v="SITE_${1}_KUBECONFIG"; echo "${!v:-$STATE_DIR/kubeconfig-$1}"; }
+# init が clusters.env に書く既定のパス (…/.droneshop/kubeconfig-X) は、ホストの絶対パス。Rundeck などのコンテナの中では、そのパスが無い。
+# そのときだけ、この実行の STATE_DIR にある同名のファイルを使う (ホストでは、パスがあるので、何も変わらない。~/.kube/config など別名の指定も、変えない)
+site_kc()    {
+    local v="SITE_${1}_KUBECONFIG" p
+    p="${!v:-$STATE_DIR/kubeconfig-$1}"
+    if [ ! -e "$p" ] && [ "${p##*/}" = "kubeconfig-$1" ] && [ -f "$STATE_DIR/kubeconfig-$1" ]; then p="$STATE_DIR/kubeconfig-$1"; fi
+    echo "$p"
+}
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; esac; }
 site_apps()  {
     local v="APPS_$1" base a out=""
