@@ -168,9 +168,34 @@ _check_db_password_match() {
     echo -e "${GREEN}  → DBパスワードの自動修正が完了しました${RESET}"
 }
 
+# 2.1 の設定を 1.10 の Operator に適用すると、install-dynamic-plugins が CrashLoopBackOff になる。何も変える前に止める
+_check_rhdh21_prereq() {
+    local csv db_image
+    csv=$(oc get csv -n rhdh-operator --no-headers -o custom-columns=NAME:.metadata.name,PHASE:.status.phase 2>/dev/null \
+        | awk '$1 ~ /^rhdh-operator\./ && $2 == "Succeeded" {print $1}' | head -1)
+    case "$csv" in
+        rhdh-operator.v2.1.*) ;;
+        *)
+            echo -e "${RED}エラー: Developer Hub Operator が 2.1 ではありません (現在: ${csv:-不明})${RESET}" >&2
+            echo -e "${YELLOW}先に Operator を更新してください: ./droneshop.sh up --only operators --sites DH${RESET}" >&2
+            return 1 ;;
+    esac
+    # 2.1 は PostgreSQL 18。1.10 が作った 15 のデータは、そのままでは起動できない
+    db_image=$(oc get statefulset backstage-psql-developer-hub -n "$RHDH_NAMESPACE" \
+        -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+    case "$db_image" in
+        *postgresql-15*)
+            echo -e "${RED}エラー: 1.10 が作った PostgreSQL 15 の DB が残っています${RESET}" >&2
+            echo -e "${YELLOW}docs/rhdh-2.1-cutover.md の「2. PostgreSQL 15 → 18」を行ってから再実行してください${RESET}" >&2
+            return 1 ;;
+    esac
+}
+
 deploy() {
 
     oc project "$RHDH_NAMESPACE"
+
+    _check_rhdh21_prereq || exit 1
 
     # カスタムイメージの存在確認
     if ! oc get istag rhdh-hub-custom:2.1 -n "$RHDH_NAMESPACE" >/dev/null 2>&1; then

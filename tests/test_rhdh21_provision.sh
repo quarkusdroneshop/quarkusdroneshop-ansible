@@ -46,4 +46,15 @@ run strict data-catalog; rc=$?
 check "strict: tgz が 1 つでも無ければ失敗し、yaml は変えない" bash -c "[ $rc != 0 ] && cmp -s '$W/p.yaml' '$ROOT/openshift/dynamic-plugins-rhdh-2.1.yaml'"
 run skip-missing data-catalog; rc=$?
 check "skip-missing: 無いものを飛ばして、残りを更新する" bash -c "[ $rc = 0 ] && [ \$(grep -c \"integrity: '$want'\" '$W/p.yaml') = 4 ]"
+# 前提の確認 (偽の oc)
+sed -n '/^_check_rhdh21_prereq() {/,/^}/p' "$S" > "$W/pre.sh"
+printf '#!/bin/sh\ncase "$*" in *"get csv"*) echo "$CSV Succeeded" ;; *statefulset*) echo "$DBIMG" ;; esac\n' > "$W/bin/oc"
+pre() { CSV="$1" DBIMG="$2" PATH="$W/bin:$PATH" bash -c '. "$1"; RHDH_NAMESPACE=ns; _check_rhdh21_prereq' _ "$W/pre.sh" >/dev/null 2>&1; }
+pre rhdh-operator.v1.10.10 ""; r1=$?
+pre rhdh-operator.v2.1.1 "x/postgresql-15@sha256:a"; r2=$?
+pre rhdh-operator.v2.1.1 ""; r3=$?
+pre rhdh-operator.v2.1.1 "x/postgresql-18@sha256:a"; r4=$?
+check "1.10 の Operator では止まる" [ $r1 != 0 ]
+check "PostgreSQL 15 の DB が残っていれば止まる" [ $r2 != 0 ]
+check "2.1 で、DB が無いか 18 なら通る" [ "$r3$r4" = 00 ]
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]
