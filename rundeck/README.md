@@ -30,4 +30,5 @@ API での登録に失敗したときは、画面の Jobs → Upload Definition 
 - ログインは、ブラウザが要る (`oc login --web`) ので、コンテナの中では、できない。先に、手元で `./droneshop.sh login` を実行して、kubeconfig を作る。
 - データ (ジョブ・履歴) は、Docker のボリューム `rundeck-data` (組み込みの H2 DB)。止めるときは `docker compose down` (データは残る。消すなら `-v`)。複数人で使うなら、外部の DB にする。
 - `rundeck/.env` と `realm.properties` は、パスワードを含む。`.gitignore` 済み。`realm.properties` は、コンテナが読めるよう、権限 0644 (ホストの利用者だけの Mac を想定)。
+- メモリ: Docker Desktop に、4GB 以上 (できれば 6GB) を割り当てる (Settings → Resources)。足りないと、Rundeck が OOM で強制終了され、画面に、つながらなくなる (`docker inspect quarkusdroneshop-rundeck` の `OOMKilled`)。Java のヒープは、`compose.yaml` の `RUNDECK_JVM_SETTINGS` で、1GB までに制限している。
 - 公式イメージは、amd64 のみ。Apple Silicon では、エミュレーションで動く (遅い)。
