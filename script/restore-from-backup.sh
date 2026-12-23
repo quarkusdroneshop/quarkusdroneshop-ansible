@@ -8,7 +8,7 @@
 #   DH  : openmetadata.sh deploy / developer-hub.sh / datamesh-console.sh deploy
 #   A,B,C: ocpdeploy.sh などで、droneshopdb (PGO)、keycloak、lakekeeper、dataproducts-minio が起動している
 #
-# 段階 (--only で選ぶ。既定は、すべて。この順に実行する):
+# 段階 (--only で選ぶ。既定は、keycloak 以外のすべて。この順に実行する):
 #   om-secrets   OpenMetadata の暗号鍵などの Secret を戻す      (DB より先。fernet 鍵が違うと復号できない)
 #   om           OpenMetadata の MySQL (openmetadata_db だけ) を戻し、openmetadata を再起動
 #   rhdh         Developer Hub の PostgreSQL (backstage_plugin_*) を戻し、Backstage を再起動
@@ -17,12 +17,13 @@
 #   lakekeeper   各サイトの Lakekeeper の DB を戻す
 #   droneshopdb  各サイトの業務 DB (PGO) を戻す
 #   keycloak     各サイトの Keycloak の DB を戻し、keycloak-0 を再起動
+#                (--only で指定したときだけ。管理者パスワードが古い値に戻り、新しいクラスタの Secret と合わなくなる)
 #
 # 既定は「計画の表示」のみで、何も変更しない。実際に戻すときだけ --apply を付け、確認で "restore" と入力する。
 #
 # Usage:
 #   ./restore-from-backup.sh                              # 計画を表示 (変更なし)
-#   ./restore-from-backup.sh --apply                      # 確認のうえ、すべて戻す
+#   ./restore-from-backup.sh --apply                      # 確認のうえ、keycloak 以外を戻す
 #   ./restore-from-backup.sh --apply --only minio,lakekeeper --sites B
 #   ./restore-from-backup.sh --backup /path/to/backup-dh-export
 #
@@ -60,7 +61,7 @@ export LC_ALL=C
 NS_DEMO="quarkusdroneshop-demo"; NS_KC="keycloak"; NS_OM="openmetadata"; NS_RHDH="quarkusdroneshop-rhdh"; NS_CON="datamesh-console"
 
 ALL_STAGES="om-secrets,om,rhdh,console,minio,lakekeeper,droneshopdb,keycloak"
-APPLY=false; ASSUME_YES=false; ONLY="$ALL_STAGES"; SITES="A,B,C"
+APPLY=false; ASSUME_YES=false; ONLY="${ALL_STAGES%,keycloak}"; SITES="A,B,C"
 FAILED=0
 
 usage() { sed -n '2,/^# ====/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; exit "${1:-0}"; }
@@ -231,6 +232,12 @@ om_import() { # <sql>
   [ "$rc" = 0 ]
 }
 
+# 検索インデックスは DB を戻すと合わなくなるので、起動を待って作り直す
+om_reindex() {
+  ocs DH -n "$NS_OM" rollout status deploy/openmetadata --timeout=900s >/dev/null || return 1
+  ocs DH -n "$NS_OM" exec deploy/openmetadata -- /opt/openmetadata/bootstrap/openmetadata-ops.sh reindex >/dev/null 2>&1
+}
+
 if has_stage om; then
   say "[om] OpenMetadata の MySQL (openmetadata_db)"
   f="$BACKUP_DIR/openmetadata/mysql-all.sql.gz"; need_file "$f" && {
@@ -240,10 +247,13 @@ if has_stage om; then
       echo "  openmetadata_db のダンプ: $(wc -l < "$tmp" | tr -d ' ') 行"
       ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=0 >/dev/null
       ocs DH -n "$NS_OM" exec mysql-84-0 -- sh -c 'mysql -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)" -e "DROP DATABASE IF EXISTS openmetadata_db" 2>/dev/null'
-      if om_import "$tmp"; then ok "openmetadata_db を戻しました"; else fail "MySQL への流し込みに失敗"; fi
+      local_ok=false; if om_import "$tmp"; then ok "openmetadata_db を戻しました"; local_ok=true; else fail "MySQL への流し込みに失敗"; fi
       rm -f "$tmp"
       ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=1 >/dev/null && ok "openmetadata を起動しました"
-      warn "このあと、検索インデックスを再構築してください (OpenMetadata の Settings > Search、または openmetadata.sh)"
+      if $local_ok; then
+        echo "  起動を待って、検索インデックスを再構築します"
+        if om_reindex; then ok "検索インデックスを再構築しました"; else warn "再構築できませんでした。OpenMetadata の Settings > Search から実行してください"; fi
+      fi
       fi
     else echo "  [計画] openmetadata を 0 に → openmetadata_db を DROP → mysql-all の openmetadata_db 部分だけを流し込む → 1 に戻す"; fi; }
 fi
@@ -286,7 +296,7 @@ if ! $APPLY; then echo -e "${YELLOW}これは計画の表示です。実際に�
 if [ "$FAILED" -gt 0 ]; then echo -e "${RED}失敗が ${FAILED} 件あります。上の出力を確認してください。${RESET}"; exit 1; fi
 cat <<'EOF'
 完了しました。このあと、確認してください:
-  1. OpenMetadata を開き、検索インデックスを再構築する
+  1. OpenMetadata を開き、検索できることを確認する
   2. A・B・C の ArgoCD で、データプロダクトの Application を Sync する (Apicurio のスキーマが戻る)
   3. Developer Hub、Console、Keycloak にログインできること
   4. A・B・C の Lakekeeper で、Iceberg のテーブルが見えること
