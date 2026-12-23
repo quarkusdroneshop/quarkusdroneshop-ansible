@@ -7,8 +7,10 @@
 #   skip_kinds    マニフェストのうち、ここでは適用しない種類 (Operator の設定 (CR) は、シェル側が作る)
 #   namespaces    先に作る Namespace (マニフェストの OperatorGroup などが入る)
 #   csv_namespace Operator の CSV がある Namespace
-#   csv_prefix    CSV の名前の先頭 (Succeeded になるまで待つ)
-#   crds          Operator が登録する CRD (すべて現れるまで待つ。すべてあれば、導入済みとして何もしない)
+#   csv_prefix    CSV の名前の先頭 (Succeeded になるまで待つ)。subscription を書いたときは、そちらで待つ (CSV の名前を知らなくてよい)
+#   subscription  Subscription の名前。あれば、その installedCSV が Succeeded になるまで待つ
+#   crds          Operator が登録する CRD (すべて現れるまで待つ。すべてあれば、導入済みとして何もしない)。
+#                 空 (書かない) のときは、subscription があれば、導入済みとする
 #   sites         入れるサイト (A / B / C / DH)
 operators:
   - name: OpenShift GitOps (Argo CD)
@@ -47,3 +49,32 @@ operators:
     csv_prefix: serverless-operator
     crds: [knativeservings.operator.knative.dev, knativeeventings.operator.knative.dev]
     sites: [A, B, C]
+
+  # ---- DH (aiagent / Developer Hub が使うもの。A・B・C の AMQ Streams と Crunchy は、ロール (tasks/) が入れる) ----
+  - name: "OpenShift Pipelines (Tekton) - DH (Subscription だけ)"
+    manifest: openshift/openshift-pipline.yaml
+    skip_kinds: [TektonConfig, OperatorGroup]
+    csv_namespace: openshift-operators
+    subscription: openshift-pipelines-operator-rh
+    crds: [tektonconfigs.operator.tekton.dev]
+    sites: [DH]
+
+  - name: Streams for Apache Kafka (AMQ Streams)
+    manifest: openshift/amq-streams-operator.yaml
+    csv_namespace: openshift-operators
+    subscription: amq-streams
+    crds: [kafkas.kafka.strimzi.io, kafkanodepools.kafka.strimzi.io, kafkatopics.kafka.strimzi.io]
+    sites: [DH]
+
+  - name: Streams for Apache Kafka Console
+    manifest: openshift/amq-streams-console-operator.yaml
+    csv_namespace: openshift-operators
+    subscription: amq-streams-console
+    sites: [DH]
+
+  - name: Crunchy Postgres Operator
+    manifest: openshift/crunchy-postgres-operator.yaml
+    csv_namespace: openshift-operators
+    subscription: crunchy-postgres-operator
+    crds: [postgresclusters.postgres-operator.crunchydata.com]
+    sites: [DH]

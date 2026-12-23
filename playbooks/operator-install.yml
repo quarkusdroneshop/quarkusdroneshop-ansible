@@ -1,7 +1,7 @@
 ---
 # 1 つの Operator を入れる (playbooks/operators.yml から、op ごとに呼ばれる)。
-- name: "{{ op.name }}: CRD が既にあるか"
-  ansible.builtin.command: "oc get crd {{ op.crds | join(' ') }} -o name"
+- name: "{{ op.name }}: 導入済みか (CRD が、すべてあるか。CRD を書かないものは、Subscription があるか)"
+  ansible.builtin.command: "{{ ('oc get crd ' + (op.crds | join(' ')) + ' -o name') if (op.crds | default([]) | length > 0) else ('oc get subscription ' + op.subscription + ' -n ' + op.csv_namespace + ' -o name') }}"
   register: crd_now
   changed_when: false
   failed_when: false
@@ -34,9 +34,9 @@
       retries: "{{ operator_wait_retries }}"
       delay: "{{ operator_wait_delay }}"
       changed_when: false
-      loop: "{{ op.crds }}"
+      loop: "{{ op.crds | default([]) }}"
 
-    - name: "{{ op.name }}: CSV が Succeeded になるのを待つ"
+    - name: "{{ op.name }}: CSV が Succeeded になるのを待つ (CSV の名前の先頭)"
       ansible.builtin.shell: >-
         oc get csv -n {{ op.csv_namespace }}
         -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{"\n"}{end}'
@@ -46,3 +46,15 @@
       retries: "{{ operator_wait_retries }}"
       delay: "{{ operator_wait_delay }}"
       changed_when: false
+      when: op.subscription is not defined
+
+    - name: "{{ op.name }}: Subscription の CSV が Succeeded になるのを待つ"
+      ansible.builtin.shell: >-
+        csv=$(oc get subscription {{ op.subscription }} -n {{ op.csv_namespace }} -o jsonpath='{.status.installedCSV}');
+        [ -n "$csv" ] && [ "$(oc get csv "$csv" -n {{ op.csv_namespace }} -o jsonpath='{.status.phase}')" = Succeeded ]
+      register: sub_csv_wait
+      until: sub_csv_wait.rc == 0
+      retries: "{{ operator_wait_retries }}"
+      delay: "{{ operator_wait_delay }}"
+      changed_when: false
+      when: op.subscription is defined

@@ -125,7 +125,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 |---|---|---|---|
 | 1 | `login` | 全サイト | `oc login` |
 | 2 | `monitoring` | 全サイト | `monitoring-retention.sh` (Prometheus の保持を 3 日・5GB に絞る。既存の `cluster-monitoring-config` は他の設定を残してマージ。冪等。Pod が作り直され、メトリクス履歴は消える) |
-| 3 | `operators` | 全サイト | `ansible-playbook playbooks/operators.yml -e site=<サイト>` (Operator の導入は、すべて Ansible。一覧は `vars/operators.yml`: GitOps は A,B,C,DH / Skupper は A,B,C,DH / Pipelines・Flink・Serverless (Knative) は A,B,C。CRD と CSV が揃うまで待つ。導入済みなら何もしない。KnativeServing などの CR と、TektonConfig は作らない。`down` でも Operator は残す。ほかの Operator は、順に移す) |
+| 3 | `operators` | 全サイト | `ansible-playbook playbooks/operators.yml -e site=<サイト>` (Operator の導入は、すべて Ansible。一覧は `vars/operators.yml`: GitOps・Skupper は A,B,C,DH / Pipelines・Flink・Serverless (Knative) は A,B,C / DH だけ: Pipelines (Subscription のみ)・Streams for Apache Kafka・同 Console・Crunchy Postgres。A,B,C の AMQ Streams・Crunchy は、`platform` ステージが Ansible のロール (podman) で入れる。CRD と CSV が揃うまで待つ。導入済みなら何もしない。KnativeServing などの CR と、TektonConfig は作らない。`down` でも Operator は残す。ほかの Operator は、順に移す) |
 | 4 | `rhdh-setup` | DH | `developer-hub.sh setup` |
 | 5 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
 | 6 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Tekton の設定 / Flink・MinIO・Trino。Skupper・Tekton・Flink の Operator は、`operators` ステージで入れ済みのものを使う) |

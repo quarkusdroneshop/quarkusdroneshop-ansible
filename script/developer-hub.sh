@@ -760,27 +760,10 @@ _ensure_keycloak_operator() {
     # PostgresCluster CRD はこのクラスタに Crunchy Postgres Operator が
     # 未導入だと存在しない(droneshopdb は別サイト(A/B/C)由来の環境では
     # あらかじめ入っている前提だったが、このRHOAI/DHクラスタには無い)
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
     if ! oc get crd postgresclusters.postgres-operator.crunchydata.com &>/dev/null; then
-        echo -e "${BLUE}[DB] crunchy-postgres-operator Subscription 確認中...${RESET}"
-        oc apply -f "$REPO_ROOT/openshift/crunchy-postgres-operator.yaml"
-        echo -e "${BLUE}[DB] PostgresCluster CRD の準備を待っています...${RESET}"
-        until oc get crd postgresclusters.postgres-operator.crunchydata.com &>/dev/null; do sleep 5; done
-        local pg_csv_name pg_csv_phase
-        for i in $(seq 1 60); do
-            pg_csv_name=$(oc get sub crunchy-postgres-operator -n openshift-operators -o jsonpath='{.status.installedCSV}' 2>/dev/null)
-            if [ -n "$pg_csv_name" ]; then
-                pg_csv_phase=$(oc get csv "$pg_csv_name" -n openshift-operators -o jsonpath='{.status.phase}' 2>/dev/null)
-                if [ "$pg_csv_phase" == "Succeeded" ]; then
-                    break
-                fi
-            fi
-            sleep 10
-        done
-        if [ "$pg_csv_phase" != "Succeeded" ]; then
-            echo -e "${RED}ERROR: crunchy-postgres-operator CSV が Succeeded になりませんでした (現在: ${pg_csv_phase:-unknown})${RESET}" >&2
-            exit 1
-        fi
-        echo -e "${GREEN}  → crunchy-postgres-operator インストール完了 (${pg_csv_name})${RESET}"
+        echo -e "${RED}ERROR: Crunchy Postgres Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
+        exit 1
     fi
 
     # Keycloak の DB: 素の PostgreSQL (Deployment keycloak-pgsql)。A/B/C/DH の実際の構成と同じ。

@@ -1,0 +1,13 @@
+# Streams for Apache Kafka Console の Operator。DH に、共通コンポーネント (AllNamespaces) として入れる。
+# Ansible (playbooks/operators.yml。droneshop.sh up の operators ステージ) が適用する。
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: amq-streams-console
+  namespace: openshift-operators
+spec:
+  channel: stable
+  name: amq-streams-console
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  installPlanApproval: Automatic

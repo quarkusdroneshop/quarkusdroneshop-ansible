@@ -148,6 +148,19 @@ _wait_ready() {
 }
 
 # Operator の CSV が Succeeded になるまで待機
+# Operator が入っているかを確かめる。入れるのは Ansible (playbooks/operators.yml。droneshop.sh up の operators ステージ)。無ければ案内して失敗する
+_require_operator() { # _require_operator <表示名> <CRD...>
+    local name="$1"; shift
+    if oc get crd "$@" >/dev/null 2>&1; then return 0; fi
+    echo -e "${RED}ERROR: ${name} Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
+    return 1
+}
+_require_subscription() { # _require_subscription <表示名> <Subscription 名> <Namespace>
+    if oc get subscription "$2" -n "$3" >/dev/null 2>&1; then return 0; fi
+    echo -e "${RED}ERROR: ${1} Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
+    return 1
+}
+
 _wait_operator() {
     local ns="$1" display="$2" timeout="${3:-300}"
     echo -e "${BLUE}  Operator 起動待機中: ${display}${RESET}"
@@ -596,24 +609,9 @@ KUBELETCFG
     # 既に別の Namespace (openshift-operators / keycloak 等) にインストール済みであれば
     # 共通コンポーネントとして扱い、ここでの再インストールはスキップする。
     echo -e "${BLUE}=== [3/9] 共通コンポーネントの確認 (Pipelines / Keycloak) ===${RESET}"
-    if grep -q "openshift-pipelines-operator-rh.*Succeeded" <<<"${ALL_CSV}"; then
-        echo -e "${YELLOW}  → OpenShift Pipelines (Tekton) Operator は既に共通導入済みです。スキップします${RESET}"
-    else
-        echo -e "${BLUE}  OpenShift Pipelines (Tekton) Operator をインストールします${RESET}"
-        oc apply -f - <<EOF
-apiVersion: operators.coreos.com/v1alpha1
-kind: Subscription
-metadata:
-  name: openshift-pipelines-operator-rh
-  namespace: openshift-operators
-spec:
-  channel: latest
-  name: openshift-pipelines-operator-rh
-  source: redhat-operators
-  sourceNamespace: openshift-marketplace
-  installPlanApproval: Automatic
-EOF
-    fi
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    _require_operator "OpenShift Pipelines (Tekton)" tektonconfigs.operator.tekton.dev || return 1
+    echo -e "${GREEN}  → OpenShift Pipelines (Tekton) Operator を確認しました ✓${RESET}"
     if grep -qi "rhbk-operator.*Succeeded" <<<"${ALL_CSV}"; then
         echo -e "${YELLOW}  → Keycloak (RHBK) Operator は既に共通導入済みです。スキップします${RESET}"
     else
@@ -625,29 +623,11 @@ EOF
     # このクラスター自体には Streams for Apache Kafka (Strimzi) が未導入のため、
     # openshift-operators (AllNamespaces) に共通コンポーネントとして新規インストールする。
     # (パッケージ名は amq-streams のままだが、表示名は Streams for Apache Kafka)
-    if grep -qi "amqstreams.*Succeeded" <<<"${ALL_CSV}"; then
-        echo -e "${YELLOW}  → Streams for Apache Kafka Operator は既に共通導入済みです。スキップします${RESET}"
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    _require_operator "Streams for Apache Kafka" kafkas.kafka.strimzi.io kafkanodepools.kafka.strimzi.io kafkatopics.kafka.strimzi.io || return 1
+    if oc get kafka aiagent-cluster -n openshift-operators >/dev/null 2>&1; then
+        echo -e "${YELLOW}  → Kafka クラスター aiagent-cluster は既にあります。スキップします${RESET}"
     else
-        oc apply -f - <<EOF
-apiVersion: operators.coreos.com/v1alpha1
-kind: Subscription
-metadata:
-  name: amq-streams
-  namespace: openshift-operators
-spec:
-  channel: stable
-  name: amq-streams
-  source: redhat-operators
-  sourceNamespace: openshift-marketplace
-  installPlanApproval: Automatic
-EOF
-        # Subscription 直後は Kafka 系 CRD が未登録のため、登録されるまで待つ
-        echo -e "${BLUE}  Strimzi CRD の登録を待機中...${RESET}"
-        local _crd_i=0
-        until oc get crd kafkas.kafka.strimzi.io kafkanodepools.kafka.strimzi.io kafkatopics.kafka.strimzi.io &>/dev/null; do
-            _crd_i=$((_crd_i + 1)); [ "${_crd_i}" -gt 90 ] && { echo -e "${RED}Strimzi CRD が登録されません${RESET}" >&2; return 1; }
-            sleep 10
-        done
         oc apply -f - <<EOF
 ---
 apiVersion: kafka.strimzi.io/v1beta2
@@ -732,32 +712,16 @@ spec:
     retention.ms: 604800000
     segment.bytes: 1073741824
 EOF
-        echo -e "${GREEN}  → Streams for Apache Kafka Subscription を openshift-operators に適用しました${RESET}"
-        _wait_operator "openshift-operators" "amqstreams" 300
+
+        echo -e "${GREEN}  → Kafka クラスター aiagent-cluster を openshift-operators に作成しました${RESET}"
     fi
 
     echo -e "${BLUE}=== [5/9] Streams for Apache Kafka Console のインストール ===${RESET}"
 
     # パッケージ名は amq-streams-console のままだが、表示名は Streams for Apache Kafka Console
-    if grep -qi "amq-streams-console.*Succeeded" <<<"${ALL_CSV}"; then
-        echo -e "${YELLOW}  → Streams for Apache Kafka Console は既に共通導入済みです。スキップします${RESET}"
-    else
-        oc apply -f - <<EOF
-apiVersion: operators.coreos.com/v1alpha1
-kind: Subscription
-metadata:
-  name: amq-streams-console
-  namespace: openshift-operators
-spec:
-  channel: stable
-  name: amq-streams-console
-  source: redhat-operators
-  sourceNamespace: openshift-marketplace
-  installPlanApproval: Automatic
-EOF
-        echo -e "${GREEN}  → Streams for Apache Kafka Console Subscription を openshift-operators に適用しました${RESET}"
-        _wait_operator "openshift-operators" "amq-streams-console" 300
-    fi
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    _require_subscription "Streams for Apache Kafka Console" amq-streams-console openshift-operators || return 1
+    _wait_operator "openshift-operators" "amq-streams-console" 300
 
     echo -e "${BLUE}=== [6/9] OpenShift AI Operator (RHOAI) のインストール ===${RESET}"
 
