@@ -321,8 +321,15 @@ sync_site_config() {
             patch="$patch,\"HEALTH_URL_QDCA10\":\"https://qdca10-$DEMO_NS.$dom_b/q/health\""
             patch="$patch,\"HEALTH_URL_QDCA10PRO\":\"https://qdca10pro-$DEMO_NS.$dom_b/q/health\"" ;;
     esac
-    oc_site "$site" get cm droneshop-config -n "$DEMO_NS" >/dev/null 2>&1 \
-        || { warn "  $site: droneshop-config がありません (platform 済みか確認)"; return 1; }
+    # 新しいクラスターでは、droneshop-config は、まだ無い (cicd の pipeline config が作るが、config ステージは、その前)。
+    # 無ければ、同じひな形 (openshift/droneshop-configmap.yaml) だけを適用する。cicd が、あとで、同じものを、適用し直しても、変わらない
+    if ! oc_site "$site" get cm droneshop-config -n "$DEMO_NS" >/dev/null 2>&1; then
+        oc_site "$site" get ns "$DEMO_NS" >/dev/null 2>&1 \
+            || { warn "  $site: namespace $DEMO_NS がありません (platform 済みか確認)"; return 1; }
+        say "  $site: droneshop-config が無いので、ひな形から作ります"
+        oc_site "$site" apply -f "$ROOT_DIR/openshift/droneshop-configmap.yaml" -n "$DEMO_NS" >/dev/null \
+            || { warn "  $site: droneshop-config を作れませんでした"; return 1; }
+    fi
     oc_site "$site" patch cm droneshop-config -n "$DEMO_NS" --type=merge -p "{\"data\":{$patch}}" >/dev/null \
         && ok "  $site: droneshop-config を同期"
 }
