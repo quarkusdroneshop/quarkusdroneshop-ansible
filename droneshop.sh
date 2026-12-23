@@ -640,11 +640,36 @@ cmd_stages() {
 #   パスワードは保存しない。サイトごとの kubeconfig (.droneshop/kubeconfig-<SITE>) に
 #   ログイン済みセッションだけを残し、clusters.env には API URL とパスだけを書く。
 # ----------------------------------------------------------------------------
-# init の続き: ディスク拡張用の AWS プロファイルと、GitHub の認証の確認 (どちらも任意)。
-# AWS のキーや GitHub のトークンは、聞かないし、ファイルにも書かない (プロファイル名と、目標サイズだけを clusters.env に書く)。
+# AWS のキーを、AWS 標準の認証情報ファイル (~/.aws/credentials。AWS_SHARED_CREDENTIALS_FILE があればそれ) の、プロファイルに書く。
+# キーは、引数には載せず、環境変数で python に渡す (ps に出ない)。ファイルは 0600。clusters.env には書かない
+write_aws_profile() { # profile access_key secret_key
+    AWS_P="$1" AWS_AK="$2" AWS_SK="$3" python3 - <<'PY'
+import configparser, os
+path = os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or os.path.expanduser("~/.aws/credentials")
+os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+cp = configparser.RawConfigParser()
+cp.read(path)
+p = os.environ["AWS_P"]
+if not cp.has_section(p):
+    cp.add_section(p)
+cp.set(p, "aws_access_key_id", os.environ["AWS_AK"])
+cp.set(p, "aws_secret_access_key", os.environ["AWS_SK"])
+old = os.umask(0o077)
+with open(path, "w") as f:
+    cp.write(f)
+os.umask(old)
+os.chmod(path, 0o600)
+PY
+}
+
+# init の続き: ディスク拡張用の AWS の認証情報と、GitHub の認証の確認 (どちらも任意)。
+# AWS: サイトごとに Access Key ID と Secret Access Key を聞き、プロファイル droneshop-<サイト> に保存する (~/.aws/credentials)。
+#      clusters.env に書くのは、目標サイズ (DISK_SIZE_GB) と、プロファイル名 (SITE_<X>_AWS_PROFILE) だけ。キーは書かないし、画面にも出さない。
+#      Access Key ID が空のときは、既存のプロファイル名を聞く (それも空なら、そのサイトは飛ばす)。
+# GitHub: 確認だけ。トークンは、聞かないし、保存しない。
 # 結果は INIT_EXTRA (clusters.env に追記する行) に入れる
 init_aws_github() {
-    local sites="$1" size site def prof acct have_aws=0
+    local sites="$1" size site def prof acct ak sk have_aws=0
     INIT_EXTRA=""
     echo
     echo "ノードのルートディスク (EBS) を up の disk ステージで広げる設定 (任意)。広げないときは、空 Enter。"
@@ -658,16 +683,31 @@ init_aws_github() {
         INIT_EXTRA="${INIT_EXTRA}DISK_SIZE_GB=${size}
 "
         if command -v aws >/dev/null 2>&1; then have_aws=1
-        else warn "  aws CLI が無いため、プロファイルの確認はできません (名前だけ保存します)"; fi
+        else warn "  aws CLI が無いため、接続の確認はできません (キーとプロファイル名は保存します)"; fi
         for site in $sites; do
             def="$(site_cfg "$site" AWS_PROFILE)"
-            read -rp "  [$site] AWS プロファイル名${def:+ [$def]} (空 Enter でこのサイトは飛ばす): " prof; prof="${prof:-$def}"
-            if [ -z "$prof" ]; then echo "  → $site のディスク拡張は飛ばします"; continue; fi
+            echo "  [$site] AWS の認証情報 (キーは ~/.aws/credentials に保存。clusters.env には書きません)"
+            read -rp "    Access Key ID (空 Enter: 既存のプロファイルを使う${def:+。今: $def}): " ak
+            prof=""
+            if [ -n "$ak" ]; then
+                read -rsp "    Secret Access Key (非表示): " sk; echo
+                if [ -z "$sk" ]; then warn "    Secret Access Key が空のため、$site は飛ばします"; continue; fi
+                prof="droneshop-$(site_lower "$site")"
+                if write_aws_profile "$prof" "$ak" "$sk"; then
+                    ok "    $site: プロファイル $prof に保存しました"
+                else
+                    warn "    $site: 認証情報ファイルに書けませんでした。飛ばします"; sk=""; ak=""; continue
+                fi
+                sk=""; ak=""
+            else
+                read -rp "    既存の AWS プロファイル名${def:+ [$def]} (空 Enter で、このサイトは飛ばす): " prof; prof="${prof:-$def}"
+                if [ -z "$prof" ]; then echo "    → $site のディスク拡張は飛ばします"; continue; fi
+            fi
             if [ "$have_aws" = 1 ]; then
                 if acct="$(aws sts get-caller-identity --profile "$prof" --query Account --output text 2>&1)"; then
-                    ok "  $site: プロファイル $prof で AWS に接続できました (アカウント $acct)"
+                    ok "    $site: プロファイル $prof で AWS に接続できました (アカウント $acct)"
                 else
-                    warn "  $site: プロファイル $prof で AWS に接続できませんでした (名前は保存します): $(printf '%s' "$acct" | head -1)"
+                    warn "    $site: プロファイル $prof で AWS に接続できませんでした (名前は保存します): $(printf '%s' "$acct" | head -1)"
                 fi
             fi
             INIT_EXTRA="${INIT_EXTRA}SITE_${site}_AWS_PROFILE=${prof}

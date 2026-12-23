@@ -30,7 +30,7 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 4 クラスター (A / B / C / DH) の構築は、`droneshop.sh` で行います。詳しくは [運用手順書](docs/runbook.md) を参照してください。
 
 ```bash
-./droneshop.sh init            # クラスターの API と認証を登録。ディスク拡張の AWS プロファイル、GitHub 認証も確認 (どちらも任意)
+./droneshop.sh init            # クラスターの API と認証を登録。ディスク拡張の AWS キー (~/.aws/credentials に保存)、GitHub 認証も確認 (どちらも任意)
 ./droneshop.sh doctor          # 前提ツール・設定・ログイン状態の点検
 ./droneshop.sh up --dry-run    # 何をどのクラスターで実行するかだけ表示
 ./droneshop.sh up              # 構築
