@@ -19,14 +19,6 @@ on:
         description: 'Configure Postgres'
         default: 'y'
         required: false
-      MONGODB_OPERATOR:
-        description: 'Enable MongoDB Operator'
-        default: 'n'
-        required: false
-      MONGODB:
-        description: 'Enable MongoDB'
-        default: 'n'
-        required: false
       HELM_DEPLOYMENT:
         description: 'Enable Helm Deployment'
         default: 'y'
@@ -81,8 +73,6 @@ jobs:
         echo "CONFIGURE_POSTGRES=${{ github.event.inputs.CONFIGURE_POSTGRES }}" >> $GITHUB_ENV
         echo "HELM_DEPLOYMENT=${{ github.event.inputs.HELM_DEPLOYMENT }}" >> $GITHUB_ENV
         echo "DELETE_DEPLOYMENT=${{ github.event.inputs.DELETE_DEPLOYMENT }}" >> $GITHUB_ENV
-        echo "MONGODB_OPERATOR=${{ github.event.inputs.MONGODB_OPERATOR }}" >> $GITHUB_ENV
-        echo "MONGODB=${{ github.event.inputs.MONGODB }}" >> $GITHUB_ENV
         echo "DEBUG=${{ github.event.inputs.DEBUG }}" >> $GITHUB_ENV
   
 
@@ -91,8 +81,6 @@ jobs:
         echo "ACM_WORKLOADS=${{ github.event.inputs.ACM_WORKLOADS }}" >> env.variables
         echo "AMQ_STREAMS=${{ github.event.inputs.AMQ_STREAMS }}" >> env.variables
         echo "CONFIGURE_POSTGRES=${{ github.event.inputs.CONFIGURE_POSTGRES }}" >> env.variables
-        echo "MONGODB_OPERATOR=${{ github.event.inputs.MONGODB_OPERATOR }}" >> env.variables
-        echo "MONGODB=${{ github.event.inputs.MONGODB }}" >> env.variables
         echo "HELM_DEPLOYMENT=${{ github.event.inputs.HELM_DEPLOYMENT }}" >> env.variables
         echo "DELETE_DEPLOYMENT=${{ github.event.inputs.DELETE_DEPLOYMENT }}" >> env.variables
         echo "DEBUG=${{ github.event.inputs.DEBUG }}" >> env.variables
@@ -109,8 +97,6 @@ jobs:
         ACM_WORKLOADS: ${{ github.event.inputs.ACM_WORKLOADS }}
         AMQ_STREAMS: ${{ github.event.inputs.AMQ_STREAMS }}
         CONFIGURE_POSTGRES: ${{ github.event.inputs.CONFIGURE_POSTGRES }}
-        MONGODB_OPERATOR: ${{ github.event.inputs.MONGODB_OPERATOR }}
-        MONGODB: ${{ github.event.inputs.MONGODB }}
         HELM_DEPLOYMENT: ${{ github.event.inputs.HELM_DEPLOYMENT }}
         DELETE_DEPLOYMENT: ${{ github.event.inputs.DELETE_DEPLOYMENT }}
         DEBUG: ${{ github.event.inputs.DEBUG }}

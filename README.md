@@ -224,9 +224,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 4. Crunchy Postgres Operator インストール
 5. PostgreSQL データベース設定
 6. DB ウォッチドッグ CronJob デプロイ
-7. MongoDB Operator インストール (skip_mongodb_operator_install=false の場合)
-8. MongoDB デプロイ (single_mongodb_install=true の場合)
-9. Helm Chart デプロイ (skip_quarkusdroneshop_helm_install=false の場合)
+7. Helm Chart デプロイ (skip_quarkusdroneshop_helm_install=false の場合)
 ```
 
 ---

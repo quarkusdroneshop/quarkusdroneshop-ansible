@@ -140,8 +140,6 @@ function run_tags(){
     ACM_WORKLOADS) echo -n "acm " >> /tmp/tags.temp ;;
     AMQ_STREAMS) echo -n "amq " >> /tmp/tags.temp ;;
     CONFIGURE_POSTGRES) echo -n "postgres " >> /tmp/tags.temp ;;
-    MONGODB_OPERATOR) echo -n "mongodb-operator " >> /tmp/tags.temp ;;
-    MONGODB) echo -n "mongodb " >> /tmp/tags.temp ;;
     HELM_DEPLOYMENT) echo -n "helm " >> /tmp/tags.temp ;;
   esac
 }
@@ -244,7 +242,7 @@ then
   x=$(for i in $(cat /tmp/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > /tmp/tags
   rm -rf /tmp/tags.temp
 else
-  tags=( "ACM_WORKLOADS" "AMQ_STREAMS" "CONFIGURE_POSTGRES" "MONGODB_OPERATOR" "MONGODB" "HELM_DEPLOYMENT")
+  tags=( "ACM_WORKLOADS" "AMQ_STREAMS" "CONFIGURE_POSTGRES" "HELM_DEPLOYMENT")
   for i in "${tags[@]}"
   do
     modulecheck ${i}

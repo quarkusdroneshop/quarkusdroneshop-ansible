@@ -12,10 +12,9 @@ _NOTE:_ Ansible must be installed https://docs.ansible.com/ansible/latest/instal
 
 The QuarkusDroneshop Ansbile Role performs a basic installation that includes the microservices for a droneshop, installation of the Crunchy PostgreSQL DB, AMQ Streams (Kafka.)
 
-The QuarkusDroneshop Role will deploy an event-driven demo application built with Quarkus, AMQ Streams (Kafka), and MongoDB. The application deploys to OpenShift (Kubernetes.)
+The QuarkusDroneshop Role will deploy an event-driven demo application built with Quarkus, AMQ Streams (Kafka), and PostgreSQL. The application deploys to OpenShift (Kubernetes.)
 The source code for the  [quarkusdroneshop](https://github.com/quarkusdroneshop) application support doc can be found  [here](https://github.com/quarkusdroneshop/quarkusdroneshop-support).
 
-※ MongoDBはテスト用なのでデモでは利用しません。
 
 Requirements
 ------------
@@ -101,8 +100,6 @@ Type  | Description  | Default Value
 --|---|--
 deployment_method | docker or s2i build | docker
 skip_amq_install |  Skip Red Hat AMQ Install  |  false
-skip_mongodb_operator_install |  Skip MongoDB Operator Install  |  false
-single_mongodb_install | Skip single instance mongodb | false
 skip_quarkusdroneshop_helm_install |  Skip quarkusdroneshop helm chart install  |  false
 openshift_token | OpenShift login token  | 123456789
 openshift_url | OpenShift target url  | https://master.example.com
@@ -154,8 +151,6 @@ TOKEN=<<CLUSTER TOKEN>>
 ACM_WORKLOADS=n
 AMQ_STREAMS=y
 CONFIGURE_POSTGRES=y
-MONGODB_OPERATOR=n
-MONGODB=n
 HELM_DEPLOYMENT=n
 DELETE_DEPLOYMENT=false
 DEBUG=-v
