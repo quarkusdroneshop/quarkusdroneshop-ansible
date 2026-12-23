@@ -172,11 +172,13 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `skupper console` | Skupper Network Observer デプロイ |
 | `skupper cleanup` | Skupper 全リソース削除・MirrorMaker2 削除 |
 | `dataproducts setup` | Flink Kubernetes Operator の確認 + Trino (Helm chart) デプロイ |
-| `dataproducts deploy` | Flink Session Cluster 起動 + `dataproducts/*/flink/*.sql` を依存順(OrderEvents → 後続)で投入 |
-| `dataproducts schemas` | `dataproducts/*/schema/*.avsc` を Apicurio Service Registry へ登録(Keycloak OIDC 認証) |
+| `dataproducts deploy [--site asite\|bsite\|csite] [product...]` | Flink Session Cluster 起動 + `datamesh-dataproducts/dataproduct/*/flink/*.sql` を依存順(OrderEvents → 後続)で投入 |
+| `dataproducts schemas` | `datamesh-dataproducts/dataproduct/*/schema/*.avsc` を Apicurio Service Registry へ登録(Keycloak OIDC 認証) |
+| `dataproducts lakekeeper` | Lakekeeper OSS (Iceberg REST Catalog) をこのサイトに構築 |
+| `dataproducts debezium` | inventory Outbox 用 Kafka Connect (Debezium) のビルド + コネクタ登録 |
 | `dataproducts cleanup` | Flink Session Cluster・投入ジョブ・Trino (Helm) の削除 |
 
-`dataproducts` サブコマンドは、リポジトリルートの [`dataproducts/`](../dataproducts/README.md) に定義された 7 つのデータプロダクト(OrderEvents / Real-time Sales Trends / Drone Component Stock / Inventory Analytics / Assembly Lead Time QDCA10 / QDCA10pro / Customer 360)を Apache Flink・Apache Iceberg・Trino 上に構築するためのもの。設計方針(ドメイン越境はデータプロダクト経由に限定、Kafka を中心に据える、Apicurio Service Registry でスキーマ管理、認証は Keycloak に一元化・認可は Trino のアクセス制御)は [`dataproducts/README.md`](../dataproducts/README.md) を参照。
+`dataproducts` サブコマンドは、隣のリポジトリ [`datamesh-dataproducts`](../datamesh-dataproducts/README.md) に定義された 10 のデータプロダクト (OrderEvents / Real-time Sales Trends / Inventory Event / Inventory Analytics / Assembly Order Work / Assembly Line QDCA10・QDCA10pro / Assembly Lead Time QDCA10・QDCA10pro / Customer 360) の基盤を、Apache Flink・Apache Iceberg・Trino 上に構築するためのもの。設計方針(ドメイン越境はデータプロダクト経由に限定、Kafka を中心に据える、Apicurio Service Registry でスキーマ管理、認証は Keycloak に一元化・認可は Trino のアクセス制御)は [`datamesh-dataproducts/README.md`](../datamesh-dataproducts/README.md) を参照。プロダクト自体のリリースは、サイトごとの ArgoCD (`datamesh-<name>`、手動 Sync) が正規の経路 ([`docs/argocd-release.md`](../datamesh-dataproducts/docs/argocd-release.md))。
 
 ### `script/developer-hub.sh` — Red Hat Developer Hub (RHDH) 管理
 
@@ -223,6 +225,11 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `script/sqldump.sh` | OpenMetadata の MySQL をポートフォワード経由でダンプ (`openmetadata_backup.sql`) |
 | `script/sqlimport.sh` | ダンプファイルを OpenMetadata MySQL へインポート |
 | `script/get-rhtoken.sh <refresh_token>` | Red Hat SSO のリフレッシュトークンからアクセストークンを取得 |
+| `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにビルド・デプロイ (`DATAMESH_CONSOLE_DIR` で取り込むソースを指定)。環境変数は、デプロイ前後で保たれているか確かめる |
+| `script/backup-for-rebuild.sh` | クラスター再構築の前に、OpenMetadata (MySQL)・Developer Hub (Postgres)・Console の `/data`・Keycloak と、A/B/C の Postgres・MinIO・YAML をローカルへ保存する (読み取りのみ。既定の出力先は `../../backup-dh-export`。**Secret を含むので Git に入れない**) |
+| `script/restore-from-backup.sh` | 再構築後に、上のバックアップを戻す。既定はドライラン。`--apply` で実行、`--only` で段階を、`--sites` でサイトを絞る |
+| `script/delete-reward.sh` | reward アプリと、関連するトピックの削除 (MirrorMaker2 を止めてから消す) |
+| `script/node-disk-expand.sh` | ノードの EBS を拡張する (`droneshop.sh` の `disk` ステージが呼ぶ) |
 
 ---
 
@@ -358,11 +365,12 @@ export GITHUB_TOKEN=$(gh auth token)
 
 ---
 
-## RHDH データベースの復元 (`developerhub-export/`)
+## RHDH データベースの復元
 
-`../developerhub-export/` に `pg_dumpall` によるフルバックアップがあります。詳細な取得・復元コマンドは
-[`developerhub-export/README.md`](../developerhub-export/README.md) を参照してください。**新規クラスタや
-再デプロイ後にこのダンプをインポートする際は、以下のチェック・手順を必ず踏んでください。**
+> クラスター再構築の通常の経路は、`script/backup-for-rebuild.sh` で取ったバックアップ (`backup-dh-export/rhdh/postgres-all.sql.gz`) を、`script/restore-from-backup.sh --only rhdh` で戻す方法です。以下は、`pg_dumpall` のダンプを手で戻すときのチェックと手順です。
+> なお `developer-hub.sh restore` が参照する `../developerhub-export/` は、現在は存在しません (`DEVELOPERHUB_EXPORT_DIR` で、ダンプのあるディレクトリを指定します)。
+
+`pg_dumpall` によるフルバックアップを、新規クラスタや再デプロイ後にインポートする際は、以下のチェック・手順を必ず踏んでください。
 
 ### 1. インポート前のダンプファイルチェック
 
