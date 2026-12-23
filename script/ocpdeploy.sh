@@ -1217,7 +1217,7 @@ DATAPRODUCTS_CSITE_ORDER=(
     "dataproduct-assembly-lead-time-qdca10pro"
 )
 
-# datamesh-dataproducts/*/flink/*.sql を dataproducts-flink Session Cluster に
+# datamesh-dataproducts/dataproduct/*/flink/*.sql を dataproducts-flink Session Cluster に
 # SQL Client 経由で投入する。引数を指定するとそのプロダクトのみ投入する。
 dataproducts_submit_flink_jobs() {
     local targets=("$@")
@@ -1361,7 +1361,7 @@ dataproducts_submit_flink_jobs() {
             oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-customer-360-topic.yaml" -n "$NAMESPACE"
         fi
 
-        for sql in "${DATAPRODUCTS_DIR}/${product}"/flink/*.sql; do
+        for sql in "${DATAPRODUCTS_DIR}/dataproduct/${product}"/flink/*.sql; do
             [ -e "$sql" ] || continue
             job_name="dataproducts-$(basename "$sql" .sql)"
             echo -e "${BLUE}投入中: ${product}/$(basename "$sql") → ${DATAPRODUCTS_SITE}${RESET}"
@@ -1621,7 +1621,7 @@ dataproducts_register_schemas() {
 
     local product avsc artifact_id schema_json
     for product in "${products[@]}"; do
-        for avsc in "${DATAPRODUCTS_DIR}/${product}"/schema/*.avsc; do
+        for avsc in "${DATAPRODUCTS_DIR}/dataproduct/${product}"/schema/*.avsc; do
             [ -e "$avsc" ] || continue
             artifact_id="$(dataproducts_artifact_id_for "$avsc")"
 
@@ -1763,7 +1763,7 @@ EOF
 # ことがある。その場合は KafkaConnector を削除し、Postgres 側の
 # レプリケーションスロット/パブリケーションも削除した上で、
 # slot.name/publication.name/コネクタ名を変えて再適用すること
-# (詳細: datamesh-dataproducts/dataproduct-inventory-event/README.md)。
+# (詳細: datamesh-dataproducts/dataproduct/dataproduct-inventory-event/README.md)。
 # ---------------------------------------------------------------------------
 dataproducts_debezium_setup() {
     oc project "$NAMESPACE"
