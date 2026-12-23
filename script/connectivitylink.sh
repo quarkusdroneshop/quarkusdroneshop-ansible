@@ -11,7 +11,7 @@
 # Version: 1.0
 #
 # Usage:
-#   ./script/connectivitylink.sh setup     - rhcl-operator のインストール
+#   ./script/connectivitylink.sh setup     - rhcl-operator の確認と Kuadrant の起動 (Operator は Ansible が入れる)
 #   ./script/connectivitylink.sh deploy    - Gateway/HTTPRoute/AuthPolicy/RateLimitPolicy デプロイ
 #   ./script/connectivitylink.sh agent     - (DH) orchestrator API を Gateway 配下に置く (agent-gateway)
 #   ./script/connectivitylink.sh status    - MCP Gateway ステータス確認
@@ -51,7 +51,7 @@ RESET="\033[0m"
 
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
-    echo "  $0 setup                  rhcl-operator のインストール"
+    echo "  $0 setup                  rhcl-operator の確認と Kuadrant の起動 (Operator は Ansible が入れる)"
     echo "  $0 deploy                 Gateway/HTTPRoute/AuthPolicy/RateLimitPolicy デプロイ"
     echo "  $0 agent                  (DH) orchestrator API を Gateway 配下に置く"
     echo "  $0 status                 MCP Gateway ステータス確認"
@@ -92,12 +92,12 @@ setup() {
     oc new-project "$NAMESPACE"
     oc project "$NAMESPACE"
 
-    echo -e "${BLUE}Red Hat Connectivity Link (rhcl-operator) をインストール中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/connectivitylink-operator.yaml"
-
-    echo -e "${BLUE}Connectivity Link CRD の準備を待っています...${RESET}"
-    until oc get crd authpolicies.kuadrant.io &>/dev/null; do sleep 5; done
-    echo -e "${GREEN}  → Connectivity Link CRD 準備完了${RESET}"
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    if ! oc get crd authpolicies.kuadrant.io &>/dev/null; then
+        echo -e "${RED}  Connectivity Link (rhcl-operator) が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}"
+        exit 1
+    fi
+    echo -e "${GREEN}  → Connectivity Link Operator を確認しました ✓${RESET}"
 
     # kuadrant-operator は AuthPolicy/RateLimitPolicy を Accepted にはするが、
     # この Kuadrant CR (Authorino/Limitador を実際に起動するトップレベルリソース) が

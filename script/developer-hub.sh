@@ -728,34 +728,12 @@ _ensure_keycloak_operator() {
         oc new-project keycloak
     fi
 
-    echo -e "${BLUE}[Operator] rhbk-operator Subscription 確認中...${RESET}"
-    # OperatorGroup が既にある namespace へ 2 つ目を作ると CSV が TooManyOperatorGroups で
-    # Failed になるため、既存があれば Subscription だけを適用する。
-    if [ -n "$(oc get operatorgroup -n keycloak -o name 2>/dev/null)" ]; then
-        python3 -c "import sys; print(open(sys.argv[1]).read().split('---')[1])" \
-            "$REPO_ROOT/openshift/keycloak-operator.yaml" | oc apply -f -
-    else
-        oc apply -f "$REPO_ROOT/openshift/keycloak-operator.yaml"
-    fi
-    echo -e "${BLUE}[Operator] Keycloak CRD の準備を待っています...${RESET}"
-    until oc get crd keycloaks.k8s.keycloak.org &>/dev/null; do sleep 5; done
-    echo -e "${BLUE}[Operator] CSV の Succeeded を待っています...${RESET}"
-    local csv_name csv_phase
-    for i in $(seq 1 60); do
-        csv_name=$(oc get sub rhbk-operator -n keycloak -o jsonpath='{.status.installedCSV}' 2>/dev/null)
-        if [ -n "$csv_name" ]; then
-            csv_phase=$(oc get csv "$csv_name" -n keycloak -o jsonpath='{.status.phase}' 2>/dev/null)
-            if [ "$csv_phase" == "Succeeded" ]; then
-                break
-            fi
-        fi
-        sleep 10
-    done
-    if [ "$csv_phase" != "Succeeded" ]; then
-        echo -e "${RED}ERROR: rhbk-operator CSV が Succeeded になりませんでした (現在: ${csv_phase:-unknown})${RESET}" >&2
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    if ! oc get crd keycloaks.k8s.keycloak.org &>/dev/null; then
+        echo -e "${RED}ERROR: Keycloak (RHBK) Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
         exit 1
     fi
-    echo -e "${GREEN}  → rhbk-operator インストール完了 (${csv_name})${RESET}"
+    echo -e "${GREEN}  → rhbk-operator を確認しました ✓${RESET}"
 
     # PostgresCluster CRD はこのクラスタに Crunchy Postgres Operator が
     # 未導入だと存在しない(droneshopdb は別サイト(A/B/C)由来の環境では
@@ -1063,7 +1041,11 @@ setup() {
     oc wait --for=condition=Available deployment --all -n rhdh-operator \
         --timeout=120s 2>/dev/null || true
 
-    oc apply -f "$REPO_ROOT/openshift/developer-hub-operator.yaml" -n rhdh-operator
+    # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
+    if ! oc get crd backstages.rhdh.redhat.com &>/dev/null; then
+        echo -e "${RED}ERROR: Developer Hub (RHDH) Operator が入っていません。先に、Ansible で入れてください: ./droneshop.sh up --only operators (または ansible-playbook playbooks/operators.yml -e site=DH)${RESET}" >&2
+        exit 1
+    fi
 
     echo -e "${GREEN}セットアップ完了${RESET}"
 }

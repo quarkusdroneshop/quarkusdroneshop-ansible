@@ -78,3 +78,27 @@ operators:
     subscription: crunchy-postgres-operator
     crds: [postgresclusters.postgres-operator.crunchydata.com]
     sites: [DH]
+
+  # ---- DH (段階 2b: 認証・開発者ポータル・MCP ゲートウェイ) ----
+  - name: Red Hat build of Keycloak (RHBK)
+    manifest: openshift/keycloak-operator.yaml
+    namespaces: [keycloak]
+    csv_namespace: keycloak
+    subscription: rhbk-operator
+    crds: [keycloaks.k8s.keycloak.org]
+    sites: [DH]
+
+  - name: Red Hat Developer Hub (RHDH)
+    manifest: openshift/developer-hub-operator.yaml
+    namespaces: [rhdh-operator]
+    csv_namespace: rhdh-operator
+    subscription: rhdh-subscription
+    crds: [backstages.rhdh.redhat.com]
+    sites: [DH]
+
+  - name: Red Hat Connectivity Link (rhcl)
+    manifest: openshift/connectivitylink-operator.yaml
+    csv_namespace: openshift-operators
+    subscription: rhcl-operator
+    crds: [authpolicies.kuadrant.io]
+    sites: [DH]
