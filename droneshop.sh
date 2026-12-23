@@ -821,10 +821,29 @@ ensure_logins() {
 
 # SEMAPHORE=1 のとき、up の最初に Semaphore UI (Docker) を起動して、画面の URL を表示する。
 # 画面から見られるだけで、各ステージは、これまでどおり、このシェルが直接実行する。起動に失敗しても、up は続ける (警告だけ)
+# semaphore/.env が無ければ、ランダムな値で作る (権限 0600)。あれば、何も変えない。値 (特にパスワード) は、画面に出さない
+gen_semaphore_env() { # dir
+    local f="$1/.env" pw
+    command -v openssl >/dev/null 2>&1 || { warn "  openssl が無いため、semaphore/.env を作れません。semaphore/.env.example をコピーして、値を入れてください。Semaphore は起動しません"; return 1; }
+    pw="$(openssl rand -base64 24 | tr -d '/+=\n' | cut -c1-24)"
+    ( umask 077
+      {
+        echo "SEMAPHORE_ADMIN=admin"
+        echo "SEMAPHORE_ADMIN_NAME=Admin"
+        echo "SEMAPHORE_ADMIN_EMAIL=admin@localhost"
+        echo "SEMAPHORE_ADMIN_PASSWORD=$pw"
+        echo "SEMAPHORE_ACCESS_KEY_ENCRYPTION=$(openssl rand -base64 32)"
+        echo "SEMAPHORE_COOKIE_HASH=$(openssl rand -base64 32)"
+        echo "SEMAPHORE_COOKIE_ENCRYPTION=$(openssl rand -base64 32)"
+      } > "$f" ) || { warn "  semaphore/.env を作れませんでした。Semaphore は起動しません"; return 1; }
+    say "  semaphore/.env を作りました (管理者 admin。パスワードは、semaphore/.env の SEMAPHORE_ADMIN_PASSWORD にあります。ここには出しません)"
+}
+
 start_semaphore() {
     local dir="$ROOT_DIR/semaphore" compose=()
     if [ ! -f "$dir/.env" ]; then
-        warn "  SEMAPHORE=1 ですが、semaphore/.env がありません。semaphore/.env.example をコピーして、値を入れてください。Semaphore は起動しません"; return 0
+        if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] semaphore/.env を、ランダムな値で作る (権限 0600)"
+        else gen_semaphore_env "$dir" || return 0; fi
     fi
     if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then compose=(docker compose)
     elif command -v docker-compose >/dev/null 2>&1; then compose=(docker-compose)

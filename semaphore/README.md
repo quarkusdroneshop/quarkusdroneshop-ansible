@@ -5,7 +5,7 @@ Ansible の実行画面と履歴が要るときに使う。Ansible の、軽い�
 ## 起動
 ```bash
 cd semaphore
-cp .env.example .env     # 値を入れる (作り方は .env.example に書いてある)
+cp .env.example .env     # 値を入れる (作り方は .env.example に書いてある)。`droneshop.sh up` で起動するなら、この手順は不要 (自動で作る)
 docker compose up -d --build
 ```
 http://localhost:3000 を開き、`.env` の管理者でログインする。止めるときは `docker compose down` (データは、ボリュームに残る)。
@@ -13,7 +13,7 @@ http://localhost:3000 を開き、`.env` の管理者でログインする。止
 ## `droneshop.sh up` と一緒に起動する
 `clusters.env` に `SEMAPHORE=1` を書くと (または `SEMAPHORE=1 ./droneshop.sh up` で)、`up` の最初に、この Semaphore を起動して、URL を表示します。
 各ステージは、これまでどおり、シェルが直接実行します (Semaphore は、画面で見るためのもので、ステージの結果が履歴に残るわけではありません)。
-`semaphore/.env` が無い、または `docker compose` が無いときは、警告して、`up` を続けます。
+`semaphore/.env` が無ければ、ランダムな値で自動的に作ります (権限 0600。管理者 `admin` のパスワードは、画面に出さず、`.env` の `SEMAPHORE_ADMIN_PASSWORD` にあります。すでにあれば、変えません)。`docker compose` が無い、または `openssl` が無いときは、警告して、`up` を続けます。
 
 ## 画面の設定 (1 回だけ)
 1. **Key Store**: 各サイトの kubeconfig (ファイルの値)、AWS のアクセスキーなどを入れる。値は、画面にだけ入れ、Git には入れない。
