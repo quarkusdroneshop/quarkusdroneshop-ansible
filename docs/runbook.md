@@ -317,12 +317,39 @@ APPLY=1 ./script/gpu-ec2-vllm.sh up          # 起動 (GPU の課金が始まり
 APPLY=1 ./script/gpu-ec2-vllm.sh down        # インスタンスとセキュリティグループを消す (課金を止める)
 ```
 
-- **探す順番**: リージョン (既定: 東京 → 大阪 → ソウル → シンガポール → シドニー → ムンバイ) → タイプ (既定: `g6e.12xlarge` → `p5.48xlarge`) → AZ。容量不足 (`InsufficientInstanceCapacity` など) なら、次へ進みます。取れたら、止まります。`GPU_REGIONS` / `GPU_TYPES` で変えられます。
+- **探す順番**: リージョン (既定: 東京 → 大阪 → ソウル → シンガポール → シドニー → ムンバイ) → タイプ (既定: `g6e.12xlarge` → `g6e.24xlarge` → `p4d.24xlarge`。米国の `GPU_TARGETS` と同じ順) → AZ。容量不足 (`InsufficientInstanceCapacity` など) なら、次へ進みます。取れたら、止まります。`GPU_REGIONS` / `GPU_TYPES` で変えられます。
 - **実際の空きは、`up` で起動するまで、分かりません。** `scan` が示すのは、そのタイプを提供する AZ と、vCPU の上限だけです。上限が足りないと (`g6e.12xlarge` は 48、`p5.48xlarge` は 192)、`VcpuLimitExceeded` になります。Service Quotas で、引き上げを申請してください。
 - **モデル**: `g6e.12xlarge` は L40S 48GB × 4 で、`openshift/vllm-qwen4-35b-a3b.yaml` と同じ設定です (KV キャッシュの余裕は、H100 より少ない)。H100 が要るときは、`p5.48xlarge` です。
 - **公開**: Caddy が、`https://<公開 IP>.sslip.io/v1` で、TLS を終端します。vLLM は、API キー (`--api-key`) で守ります。キーは、スクリプトが作り、`.droneshop/gpu-llm.env` (0600) にだけ書きます (画面には出しません)。`ALLOW_CIDR` で、443/80 の接続元を絞れます。
 - **作るもの**: インスタンス 1 台と、セキュリティグループ 1 つ (タグ `Project=droneshop-gpu-llm`)。`down` は、記録したものだけを消します。
 - **DH の AI Agent に渡す**: `status` に出る `LLM_API_BASE_URL`、`LLM_MODEL=qwen4-35b-a3b`、`LLM_API_KEY` (`.droneshop/gpu-llm.env` から) を、`clusters.env` か環境に設定して、`aiagent` を実行します。
+- **自動終了**: `ENSURE_HOURS` (既定 4 時間) で、インスタンスが自分で終了します (`shutdown` と、終了時の動作 terminate)。`status` に、予定の時刻が出ます。
+
+### 米国 → APAC の順で確保する (`script/gpu-acquire.sh`)
+
+```bash
+export AWS_PROFILE=droneshop-dhsite  KUBECONFIG=.droneshop/kubeconfig-DH
+./script/gpu-acquire.sh              # 計画の表示
+APPLY=1 ./script/gpu-acquire.sh      # 確保 (GPU の課金が始まる)
+```
+
+1. 米国のクラスター (DH) で、`gpu-setup.sh node` を実行します (GPU 4 枚以上のノード。タイプ × AZ の MachineSet を順に試し、だめなら 0 台に戻します)。取れたら、そこで終わります。モデルの Deployment (`vllm-qwen4-35b-a3b`) の起動は、これまでどおりです。
+2. だめなら、`gpu-ec2-vllm.sh up` で、APAC のリージョンを順に試します。
+- `GPU_ONLY=us` か `apac` で、片方だけにできます。`GPU_TYPES` で、候補を変えられます (米国も APAC も、同じ順です)。
+
+### AI Agent 用の IAM ユーザー (`script/gpu-iam.sh`)
+
+AI Agent が、APAC の EC2 を自分で確保するための、専用の IAM ユーザーです。クラスターに保存されている AWS の認証情報は、使いません。
+
+```bash
+AWS_PROFILE=<IAM を作れるプロファイル> KUBECONFIG=.droneshop/kubeconfig-DH ./script/gpu-iam.sh plan    # 作るものの表示
+AWS_PROFILE=… KUBECONFIG=… APPLY=1 ./script/gpu-iam.sh apply   # ユーザー・ポリシー・キーを作り、Secret ai-agent-platform/aws-gpu-agent に入れる
+AWS_PROFILE=… KUBECONFIG=… APPLY=1 ./script/gpu-iam.sh delete  # すべて消す
+```
+
+- 権限は、APAC のリージョンだけです。起動と SG の作成のほかは、タグ `Project=droneshop-gpu-llm` のものだけを終了・削除できます。
+- アクセスキーは、画面にもログにも出ません (一時ファイル 0600 を経由して、Secret に入れ、すぐ消します)。Secret があれば、キーは、作り直しません。
+
 - **遅延と料金**: 米国のクラスターから呼ぶと、片道 100〜150 ms 増えます。GPU は、1 時間に数ドルから数十ドルです。使い終わったら、`down` してください。
 
 ## Secret の確認と自動作成 (`droneshop.sh secrets`)

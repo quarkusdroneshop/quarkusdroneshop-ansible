@@ -24,7 +24,8 @@ set -uo pipefail
 #   APPLY=1 ./script/gpu-ec2-vllm.sh down
 #
 #   GPU_REGIONS   見るリージョンの順番 (既定: ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-southeast-1 ap-southeast-2 ap-south-1)
-#   GPU_TYPES     インスタンスタイプの順番 (既定: g6e.12xlarge p5.48xlarge。安い順。p4d は A100 で FP8 のネイティブ対応が無いため、既定に入れない)
+#   GPU_TYPES     インスタンスタイプの順番 (既定: g6e.12xlarge g6e.24xlarge p4d.24xlarge。米国のクラスターの GPU_TARGETS と同じ順)
+#   ENSURE_HOURS  この時間で、インスタンスが自動的に終了する (既定 4。米国側の ENSURE_HOURS と同じ考え方)
 #   VLLM_TP       tensor-parallel-size (既定: タイプ別。g6e.12xlarge=4, p5.48xlarge=8)
 #   ALLOW_CIDR    443/80 を開ける接続元 (既定 0.0.0.0/0。Let's Encrypt の確認に、80 が要る。API キーで守る)
 #   ROOT_GB       ルートボリュームの GiB (既定 300。モデル約 60GB + イメージ)
@@ -41,7 +42,8 @@ OUT_ENV="$STATE_DIR/gpu-llm.env"
 TAG="droneshop-gpu-llm"
 APPLY="${APPLY:-0}"
 GPU_REGIONS="${GPU_REGIONS:-ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-southeast-1 ap-southeast-2 ap-south-1}"
-GPU_TYPES="${GPU_TYPES:-g6e.12xlarge p5.48xlarge}"
+GPU_TYPES="${GPU_TYPES:-g6e.12xlarge g6e.24xlarge p4d.24xlarge}"   # 米国の GPU_TARGETS (MachineSet) と同じ順
+ENSURE_HOURS="${ENSURE_HOURS:-4}"                                      # この時間で、インスタンスが自分で終了する (課金を残さない)
 ALLOW_CIDR="${ALLOW_CIDR:-0.0.0.0/0}"
 ROOT_GB="${ROOT_GB:-300}"
 MODEL_REPO="${MODEL_REPO:-Qwen/Qwen4-35B-A3B-FP8}"
@@ -87,6 +89,7 @@ cat <<EOF
 #!/bin/bash
 set -eux
 exec > /var/log/gpu-llm-init.log 2>&1
+shutdown -h +$((ENSURE_HOURS*60)) 'droneshop gpu-llm: 自動終了'
 if ! command -v docker >/dev/null 2>&1; then
   apt-get update -y && apt-get install -y docker.io
 fi
@@ -137,14 +140,14 @@ up() {
                 echo -e "${BLUE}  試します: $r / $az / $t${RESET}"
                 ud="$(user_data "$tp" "$key")"
                 if iid="$(aws ec2 run-instances --region "$r" --image-id "$ami" --instance-type "$t" --subnet-id "$subnet" --security-group-ids "$sg" \
-                    --associate-public-ip-address --metadata-options HttpTokens=required \
+                    --associate-public-ip-address --metadata-options HttpTokens=required --instance-initiated-shutdown-behavior terminate \
                     --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=$ROOT_GB,VolumeType=gp3,DeleteOnTermination=true}" \
                     --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$TAG},{Key=Project,Value=$TAG}]" \
                     --user-data "$ud" --query 'Instances[0].InstanceId' --output text 2>"$STATE_DIR/.gpu-run.err")"; then
                     echo -e "${GREEN}  起動しました: $iid ($r / $az / $t)${RESET}"
                     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
                     ( umask 077; { echo "GPU_LLM_REGION=$r"; echo "GPU_LLM_INSTANCE_ID=$iid"; echo "GPU_LLM_SG=$sg"; echo "LLM_MODEL=$SERVED_NAME"
-                                   echo "LLM_API_KEY=$key"; echo "# LLM_API_BASE_URL は、公開 IP が決まってから (status で表示): https://<IP>.sslip.io/v1"; } > "$OUT_ENV" )
+                                   echo "GPU_LLM_STOP_AT=$(date -u -v+${ENSURE_HOURS}H +%FT%TZ 2>/dev/null || date -u -d "+${ENSURE_HOURS} hours" +%FT%TZ)"; echo "LLM_API_KEY=$key"; echo "# LLM_API_BASE_URL は、公開 IP が決まってから (status で表示): https://<IP>.sslip.io/v1"; } > "$OUT_ENV" )
                     echo "  モデルのダウンロードと起動に、数十分かかります。接続先は './script/gpu-ec2-vllm.sh status' で確認してください。"
                     return 0
                 fi
@@ -172,6 +175,7 @@ status() {
     echo "インスタンス: $GPU_LLM_INSTANCE_ID ($GPU_LLM_REGION)  状態/IP: $st"
     ip="$(printf '%s' "$st" | awk '{print $2}')"
     if [ -n "$ip" ] && [ "$ip" != None ]; then
+        echo "自動終了の予定 (UTC): $(sed -n 's/^GPU_LLM_STOP_AT=//p' "$OUT_ENV")"
         echo "LLM_API_BASE_URL=https://${ip}.sslip.io/v1   (LLM_MODEL=${SERVED_NAME}。LLM_API_KEY は $OUT_ENV にあります。値は表示しません)"
     fi
 }

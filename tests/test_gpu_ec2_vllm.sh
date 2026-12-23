@@ -48,6 +48,10 @@ check "API キーは、記録ファイルにだけあり、画面には出ない
 check "起動時の設定に、Qwen4 の引数が入る" bash -c "grep -q 'run-instances' '$W/log' && grep -q 'user-data' '$W/log' && grep -q 'qwen4' '$W/log' && grep -q 'tensor-parallel-size=4' '$W/log'"
 check "タグ Project=droneshop-gpu-llm を付ける" grep -q "Value=droneshop-gpu-llm" "$W/log"
 check "IMDSv2 を必須にする" grep -q "HttpTokens=required" "$W/log"
+check "終了時の動作を terminate にする" grep -q "instance-initiated-shutdown-behavior terminate" "$W/log"
+check "起動時の設定に、自動終了 (shutdown -h +240) が入る (ENSURE_HOURS=4)" bash -c "grep -q 'shutdown -h +240' '$W/log'"
+check "既定のタイプは、米国と同じ (g6e.12xlarge → g6e.24xlarge → p4d.24xlarge)" bash -c "grep -q 'g6e.24xlarge' '$W/log' && grep -q 'g6e.12xlarge' '$W/log'"
+check "記録に、自動終了の予定がある" grep -q "^GPU_LLM_STOP_AT=" "$W/state/gpu-llm.env"
 
 o="$(run env APPLY=1 bash "$S" up)"
 check "記録ファイルがあれば、二重に起動しない" grep -q "既にあります" <<<"$o"
