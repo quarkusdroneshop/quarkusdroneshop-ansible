@@ -711,7 +711,9 @@ cmd_doctor() {
     local t miss=0 site
     say "前提ツール"
     for t in oc skupper podman helm kustomize tkn figlet jq python3 curl; do
-        if command -v "$t" >/dev/null 2>&1; then echo "  ✓ $t"; else echo "  ✗ $t  (未インストール)"; miss=1; fi
+        if command -v "$t" >/dev/null 2>&1; then echo "  ✓ $t"
+        elif [ "$t" = figlet ]; then echo "  - $t  (未インストール。見出しの飾りだけ。無くても動く)"
+        else echo "  ✗ $t  (未インストール)"; miss=1; fi
     done
     command -v gh >/dev/null 2>&1 && echo "  ✓ gh (GITHUB_TOKEN 自動取得に利用)" || echo "  - gh なし (GITHUB_TOKEN は clusters.env か入力)"
     if command -v podman >/dev/null 2>&1; then

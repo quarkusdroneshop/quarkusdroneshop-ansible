@@ -50,7 +50,7 @@ esac
 # Step 2: ロゴ表示・OCP 接続確認
 # =============================================================================
 
-figlet "acm"
+figlet "acm" 2>/dev/null || echo "=== acm ==="
 
 oc status
 oc version

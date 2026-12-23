@@ -55,7 +55,7 @@ esac
 # Step 2: ロゴ表示・OCP 接続確認
 # =============================================================================
 
-figlet "droneshop"
+figlet "droneshop" 2>/dev/null || echo "=== droneshop ==="
 
 oc status
 oc version
