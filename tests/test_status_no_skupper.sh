@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# status: skupper CLI が無くても、失敗しない (Rundeck のコンテナには、skupper が無い)
+# status: skupper CLI が無くても、失敗しない
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ok=0; ng=0
 check() { if "${@:2}"; then ok=$((ok+1)); echo "  OK   $1"; else ng=$((ng+1)); echo "  NG   $1"; fi; }

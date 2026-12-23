@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# figlet は、見出しの飾りだけ。無くても、スクリプトが止まらない (Rundeck のコンテナには、figlet が無い)
+# figlet は、見出しの飾りだけ。無くても、スクリプトが止まらない
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ok=0; ng=0
 check() { if "${@:2}"; then ok=$((ok+1)); echo "  OK   $1"; else ng=$((ng+1)); echo "  NG   $1"; fi; }

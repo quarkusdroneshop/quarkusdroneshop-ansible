@@ -111,12 +111,12 @@ valid_site() { case "$1" in A|B|C|DH) return 0 ;; *) return 1 ;; esac; }
 site_cfg()   { local v="SITE_${1}_${2}"; echo "${!v:-}"; }
 # SITE_<X>_KUBECONFIG を指定すると、既存の kubeconfig (例: ~/.kube/config) をそのまま使う
 # (パスワード/トークンを clusters.env に書かずに済む)。未指定なら .droneshop/ 配下に専用ファイルを作る
-# status 用: skupper CLI が無い環境 (Rundeck のコンテナなど) では、飛ばす (status 全体を失敗させない)
+# status 用: skupper CLI が無い環境 (コンテナなど) では、飛ばす (status 全体を失敗させない)
 skupper_status() { # site ns
     if ! command -v skupper >/dev/null 2>&1; then echo "  (skupper CLI が無いため、飛ばします)"; return 0; fi
     KUBECONFIG="$(site_kc "$1")" skupper link status -n "$2" 2>&1 | sed 's/^/  /' || true
 }
-# init が clusters.env に書く既定のパス (…/.droneshop/kubeconfig-X) は、ホストの絶対パス。Rundeck などのコンテナの中では、そのパスが無い。
+# init が clusters.env に書く既定のパス (…/.droneshop/kubeconfig-X) は、ホストの絶対パス。コンテナの中では、そのパスが無い。
 # そのときだけ、この実行の STATE_DIR にある同名のファイルを使う (ホストでは、パスがあるので、何も変わらない。~/.kube/config など別名の指定も、変えない)
 site_kc()    {
     local v="SITE_${1}_KUBECONFIG" p
@@ -1002,47 +1002,9 @@ ensure_logins() {
     done
 }
 
-# RUNDECK=1 のとき、up の最初に Rundeck (Community。Docker) を起動して、画面の URL を表示する。
-# 画面から、ジョブとして実行できる。ステージは、これまでどおり、このシェルが実行することもできる。起動に失敗しても、up は続ける (警告だけ)
-# rundeck/.env と rundeck/realm.properties が無ければ、ランダムなパスワードで作る。あれば、何も変えない。パスワードは、画面に出さない
-gen_rundeck_env() { # dir
-    local pw
-    command -v openssl >/dev/null 2>&1 || { warn "  openssl が無いため、rundeck/.env を作れません。Rundeck は起動しません"; return 1; }
-    pw="$(openssl rand -base64 24 | tr -d '/+=\n' | cut -c1-24)"
-    ( umask 077; { echo "RUNDECK_ADMIN=admin"; echo "RUNDECK_ADMIN_PASSWORD=$pw"; } > "$1/.env" ) \
-        || { warn "  rundeck/.env を作れませんでした。Rundeck は起動しません"; return 1; }
-    # コンテナの Rundeck が読めるよう、realm.properties は、0644 (ホストの利用者だけの Mac を想定。.gitignore 済み)
-    ( umask 022; printf 'admin: %s,user,admin,architect,deploy,build\n' "$pw" > "$1/realm.properties" ) \
-        || { warn "  rundeck/realm.properties を作れませんでした。Rundeck は起動しません"; return 1; }
-    say "  rundeck/.env と realm.properties を作りました (管理者 admin。パスワードは、rundeck/.env の RUNDECK_ADMIN_PASSWORD にあります。ここには出しません)"
-}
-
-start_rundeck() {
-    local dir="$ROOT_DIR/rundeck" compose=()
-    if [ ! -f "$dir/.env" ] || [ ! -f "$dir/realm.properties" ]; then
-        if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] rundeck/.env と realm.properties を、ランダムなパスワードで作る"
-        else gen_rundeck_env "$dir" || return 0; fi
-    fi
-    # docker compose (プラグイン) → docker-compose → Docker Desktop が持つ Compose の順に、実際に動くものを選ぶ。
-    # (Docker Desktop では、docker-compose が壊れたリンクで、docker compose も使えないことがある)
-    local desktop="${DOCKER_COMPOSE_BIN:-/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose}"
-    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then compose=(docker compose)
-    elif command -v docker-compose >/dev/null 2>&1 && docker-compose version >/dev/null 2>&1; then compose=(docker-compose)
-    elif [ -x "$desktop" ] && "$desktop" version >/dev/null 2>&1; then compose=("$desktop")
-    else warn "  動く docker compose が見つかりません。Rundeck は起動しません (docker compose / docker-compose / Docker Desktop の Compose を探しました)"; return 0; fi
-    if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] (cd rundeck && ${compose[*]} up -d --build)"; return 0; fi
-    say "Rundeck を起動します (docker)"
-    if ( cd "$dir" && "${compose[@]}" up -d --build ); then
-        say "  Rundeck: http://localhost:4440  (ジョブの登録: ./script/rundeck-setup.sh。停止: cd rundeck && ${compose[*]} down)"
-    else
-        warn "  Rundeck の起動に失敗しました。up は続けます"
-    fi
-}
-
 case "$CMD" in
     up)
         say "droneshop up  sites=[$(selected_sites)]$([ "$DRY_RUN" = 1 ] && echo ' (dry-run)')"
-        [ "${RUNDECK:-0}" = 1 ] && start_rundeck
         ensure_logins
         run_plan "$PLAN_UP" ;;
     down)
