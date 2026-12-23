@@ -196,25 +196,6 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 
 ## Ansible Playbook
 
-### `ansible-tower.yml` — メインプレイブック
-
-`localhost` に対して `quarkusdroneshop-ansible` ロールを実行します。
-
-```yaml
-- hosts: localhost
-  vars:
-    openshift_token: <トークン>
-    domain: example.com
-    postgres_password: <パスワード>
-    storeid: TOKYO
-    project_namespace: quarkusdroneshop-demo
-    skip_amq_install: false
-    skip_configure_postgres: false
-    skip_quarkusdroneshop_helm_install: true
-  roles:
-    - quarkusdroneshop-ansible
-```
-
 ### `tasks/main.yml` — ロールのタスクフロー
 
 ```

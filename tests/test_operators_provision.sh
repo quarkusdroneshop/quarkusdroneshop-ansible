@@ -173,13 +173,13 @@ for o in ops:
     for k in ("sites","csv_namespace"):
         if not o.get(k): bad.append(o["name"]+": "+k+" がない")
 print("ok" if not bad else "; ".join(bad))
-# Ansible role (tower) 側の Serverless のテンプレートと、マニフェストが同じ
+# Ansible ロール側の Serverless のテンプレートと、マニフェストが同じ
 a=list(yaml.safe_load_all(open(f"{r}/openshift/openshift-serverless.yaml")))
 b=list(yaml.safe_load_all(open(f"{r}/templates/openshift-serverless-sub.yaml.j2")))
 print("same" if a==b else "different")
 PY
 check "一覧の全 Operator に、マニフェスト・CRD・サイトがある" has "$WORK/yaml.out" "^ok$"
-check "Serverless: role (tower) のテンプレートと、マニフェストが同じ" has "$WORK/yaml.out" "^same$"
+check "Serverless: ロールのテンプレートと、マニフェストが同じ" has "$WORK/yaml.out" "^same$"
 
 echo
 echo "結果: ${PASS} 件 OK / ${FAIL} 件 NG"

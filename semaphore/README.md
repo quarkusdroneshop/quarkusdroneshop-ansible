@@ -1,6 +1,6 @@
 # Semaphore UI (Docker)
 
-Ansible の実行画面と履歴が要るときに使う。Tower / AWX の軽い代わり。
+Ansible の実行画面と履歴が要るときに使う。Ansible の、軽い実行画面 (Tower / AWX は使わない)。
 
 ## 起動
 ```bash
