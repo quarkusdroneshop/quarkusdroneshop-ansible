@@ -28,6 +28,7 @@ set -euo pipefail
 #   NODE=<ノード名> 対象ノード (既定: 先頭のノード)
 #   AWS_REGION=...  リージョン (既定: ノードの topology.kubernetes.io/region)
 #   WAIT=600        EBS の拡張を待つ最大秒数 (既定 600)
+#   ONLY_GROW=1     足りていれば、何もせず成功で終わる (縮小のエラーにしない)
 #
 # Prerequisites:
 #   - oc がログイン済みで、`oc debug node` (特権 Pod) を実行できること
@@ -91,6 +92,11 @@ echo "--- ノードの今のディスク:"
 node_sh 'df -h /sysroot | tail -1; lsblk -o NAME,SIZE,TYPE,MOUNTPOINT | grep -E "sysroot|NAME" | head -3' || true
 
 # 拡張が済んでいるか (この実行の前に、拡張だけ済んでいる場合は、ノードの中だけ広げる)
+# ONLY_GROW=1: 足りていれば (今のサイズ >= 指定) 何もせず成功で終わる (droneshop.sh up の disk ステージが使う。縮小のエラーにしない)
+if [ "${ONLY_GROW:-0}" = 1 ] && [ "$CUR_SIZE" -ge "$SIZE" ]; then
+    echo "ルートボリュームは ${CUR_SIZE} GiB あり、指定 (${SIZE} GiB) 以上です。何もしません"
+    exit 0
+fi
 if [ "$CUR_SIZE" -gt "$SIZE" ]; then
     echo "エラー: 今のサイズ (${CUR_SIZE} GiB) が、指定 (${SIZE} GiB) より大きいです。縮小はできません" >&2; exit 1
 fi
