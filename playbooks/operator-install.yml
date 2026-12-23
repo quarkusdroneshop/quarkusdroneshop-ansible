@@ -42,7 +42,8 @@
           {%- set _ = out.append(d) -%}
           {%- endif -%}
           {%- endfor -%}
-          {{ out | map('to_nice_yaml') | join('---\n') }}
+          {#- 複数のドキュメントを、'---\n' でつなぐと、\n が、改行にならず、そのまま入ることがある。List にまとめて、JSON で渡す (oc apply は、List を受け付ける) -#}
+          {{ {'apiVersion': 'v1', 'kind': 'List', 'items': out} | to_json }}
       changed_when: true
 
     - name: "{{ op.name }}: CRD が現れるのを待つ"

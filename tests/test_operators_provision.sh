@@ -27,7 +27,10 @@ case "$1 $2" in
     exit $rc ;;
   "create namespace") echo "kind: Namespace" ;;
   "apply -f")
-    body="$(cat)"; printf '%s\n' "$body" >> "$ST/applied"
+    body="$(cat)"
+    # 実物は、List (JSON) を渡す。以降の確認が、行の形 (name: X) で見られるよう、YAML に直す
+    case "$body" in "{"*) body="$(printf '%s' "$body" | python3 -c 'import sys,json,yaml; [print(yaml.safe_dump(i), "---", sep="") for i in json.load(sys.stdin)["items"]]')" ;; esac
+    printf '%s\n' "$body" >> "$ST/applied"
     # Subscription は、すぐ現れる。CRD は、あとで現れる (SLOW=1 のときは現れない)
     for n in $(printf '%s\n' "$body" | sed -n 's/^ *name: \(.*\)$/\1/p'); do touch "$ST/sub-$n"; done
     if [ "${SLOW:-0}" != 1 ]; then
