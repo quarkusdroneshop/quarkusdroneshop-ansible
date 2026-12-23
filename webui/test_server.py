@@ -1,0 +1,77 @@
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+W = Path(tempfile.mkdtemp())
+(W / "fake.sh").write_text('PLAN_UP="login:ALL cicd:A"\necho "args: $*"\necho "Domain Token: sha256~abcDEF123"\n'
+                           'case "$*" in *--site\\ DH*) sleep 30 ;; esac\nread -r x || echo "no stdin"\n')
+os.environ.update(DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
+import server  # noqa: E402
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def call(self, path, body=None, headers=None):
+        h = {"X-Droneshop-UI": "1"} if headers is None else headers
+        data = None if body is None else json.dumps(body).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.url + path, data=data, headers=h)) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def wait(self):
+        for _ in range(100):
+            run = self.call("/api/runs")[1]["runs"][0]
+            if run["status"] != "running":
+                return run
+            time.sleep(0.05)
+        self.fail("終わりません")
+
+    def test_args(self):
+        self.assertEqual(server.build_args({"command": "up", "sites": ["A"], "stages": ["cicd"]}),
+                         ["up", "--site", "A", "--only", "cicd", "--dry-run"])
+        for bad in ({"command": "down"}, {"command": "up", "sites": ["A;rm"]}, {"command": "up", "stages": ["x"]}):
+            with self.assertRaises(ValueError):
+                server.build_args(bad)
+
+    def test_run_masks_and_has_no_stdin(self):
+        status, meta = self.call("/api/runs", {"command": "status"})
+        self.assertEqual(status, 201)
+        self.assertEqual(self.wait()["status"], "ok")
+        text = self.call(f"/api/runs/{meta['id']}/log")[1]["text"]
+        self.assertIn("args: status", text)
+        self.assertIn("no stdin", text)
+        self.assertNotIn("abcDEF123", text)
+
+    def test_one_at_a_time_and_stop(self):
+        self.assertEqual(self.call("/api/runs", {"command": "status", "sites": ["DH"]})[0], 201)
+        self.assertEqual(self.call("/api/runs", {"command": "status"})[0], 409)
+        self.assertEqual(self.call("/api/stop", {})[1], {"stopped": True})
+        self.assertEqual(self.wait()["status"], "stopped")
+
+    def test_rejects_other_sites(self):
+        self.assertEqual(self.call("/api/runs", {"command": "status"}, headers={})[0], 403)
+        self.assertEqual(self.call("/api/runs", {"command": "status"},
+                                   headers={"X-Droneshop-UI": "1", "Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.call("/api/runs", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.call("/api/runs/..%2Fx/log")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

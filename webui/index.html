@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>droneshop 実行画面</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--line:#dcdfe5;--fg:#1f2430;--sub:#6b7280;--ac:#2563eb;--ng:#c0392b;--ok:#1e874b}
+@media (prefers-color-scheme:dark){:root{--bg:#14161b;--card:#1d2027;--line:#343945;--fg:#e6e8ee;--sub:#9aa1af;--ac:#5b8cff;--ng:#ff6b5e;--ok:#4ccc85}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 -apple-system,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--fg)}
+header{padding:12px 20px;border-bottom:1px solid var(--line);background:var(--card);font-weight:600}
+main{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:16px;padding:16px}
+@media (max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+h2{font-size:12px;margin:12px 0 6px;color:var(--sub)}h2:first-child{margin-top:0}
+label{display:inline-flex;gap:5px;align-items:center;margin:0 10px 4px 0}
+select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+select{width:100%}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+#run{background:var(--ac);border-color:var(--ac);color:#fff}
+pre{margin:8px 0 0;height:60vh;overflow:auto;background:#0f1115;color:#d7dae0;border-radius:6px;padding:10px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
+ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}
+li{border-top:1px solid var(--line);padding:5px 2px;cursor:pointer;overflow-wrap:anywhere}li.sel{font-weight:600}
+.ok{color:var(--ok)}.failed,.stopped{color:var(--ng)}.running{color:var(--ac)}.note{color:var(--sub);font-size:12px}
+</style></head><body>
+<header>droneshop 実行画面</header>
+<main>
+<section>
+  <h2>操作</h2><select id="command"></select>
+  <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
+  <div id="upOnly"><h2>ステージ (未選択なら全部)</h2><div id="stages"></div>
+    <h2>実行方法</h2><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
+  <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
+  <div class="note" id="msg"></div>
+  <h2>履歴</h2><ul id="runs"></ul>
+</section>
+<section><div id="title" class="note">実行するか、履歴を選んでください</div><pre id="log"></pre></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const NAMES={up:"構築 (up)",status:"状態確認 (status)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
+const STATUS={ok:"成功",failed:"失敗",stopped:"停止",running:"実行中",unknown:"不明"};
+let selected=null, offset=0, runs=[];
+async function api(path,body){
+  const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Droneshop-UI":"1"},body:JSON.stringify(body)});
+  const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
+}
+function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=v;l.append(i,v);$(box).append(l);}}
+const picked=box=>[...$(box).querySelectorAll("input:checked")].map(i=>i.value);
+function show(id){selected=id;offset=0;$("log").textContent="";render();tail();}
+function render(){
+  $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span");
+    s.className=r.status;s.textContent=STATUS[r.status];
+    li.append(s," "+new Date(r.started*1000).toLocaleString()+" — "+r.args.join(" "));
+    li.className=r.id===selected?"sel":"";li.onclick=()=>show(r.id);return li;}));
+  const busy=runs.some(r=>r.status==="running");$("run").disabled=busy;$("stop").disabled=!busy;
+  const r=runs.find(r=>r.id===selected); if(r)$("title").textContent="droneshop.sh "+r.args.join(" ")+" — "+STATUS[r.status];
+}
+let tailing=false;
+async function tail(){
+  if(!selected||tailing)return; tailing=true; const id=selected;
+  try{const j=await api(`/api/runs/${id}/log?offset=${offset}`);
+    if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(j.text);offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
+  }finally{tailing=false;}
+}
+async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();}catch(e){$("msg").textContent="サーバーに接続できません";}}
+$("command").onchange=()=>{$("upOnly").hidden=$("command").value!=="up";};
+$("run").onclick=async()=>{
+  const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked};
+  if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.join(",")||"全部"}\nよろしいですか？`))return;
+  try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
+};
+$("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。途中の状態が残ることがあります。")){await api("/api/stop",{});refresh();}};
+(async()=>{const m=await api("/api/meta");
+  for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c];$("command").append(o);}
+  checks("sites",m.sites);checks("stages",m.stages);$("command").onchange();await refresh();setInterval(refresh,1500);})();
+</script></body></html>

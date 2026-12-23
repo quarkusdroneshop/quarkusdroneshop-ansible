@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""droneshop.sh を、ブラウザーから実行する画面 (自分の PC だけで使う)。
+
+  python3 webui/server.py            # http://127.0.0.1:8765
+
+- 127.0.0.1 だけで受け付ける。Host と Origin を確かめ、POST には専用のヘッダーを求める (ほかのサイトからの操作を防ぐ)。
+- 実行できるのは、下の COMMANDS だけ。削除 (down) などは無い。引数はシェルを通さずに渡す。
+- 入力待ちには応えない (標準入力は閉じる)。パスワードやトークンの入力欄は作らない。
+- ログは、トークンなどを伏せてから、画面に出し、保存する。
+- 同時に実行できるのは 1 件。
+"""
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = Path(os.environ.get("DRONESHOP_SCRIPT", ROOT / "droneshop.sh"))
+STATE = Path(os.environ.get("DRONESHOP_STATE_DIR", ROOT / ".droneshop")) / "webui"
+PAGE = Path(__file__).resolve().parent / "index.html"
+SITES = ("A", "B", "C", "DH")
+COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
+    "up": ["up"],
+    "status": ["status"],
+    "doctor": ["doctor"],
+    "secrets-check": ["secrets", "check"],
+    "login": ["login", "--web"],
+}
+HEADER = "X-Droneshop-UI"
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+MASKS = [
+    re.compile(r"sha256~[A-Za-z0-9_\-]+"),
+    re.compile(r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"),
+    re.compile(r"(?i)(?<=bearer )[A-Za-z0-9._~+/=\-]{8,}"),
+    re.compile(r"(?i)(?:(?<=password=)|(?<=password: )|(?<=token=)|(?<=token: )|(?<=secret=)|(?<=secret: )|(?<=--password )|(?<=--token )|(?<=--token=))[^\s\"',]+"),
+]
+
+
+def mask(line):
+    line = ANSI.sub("", line)
+    for m in MASKS:
+        line = m.sub("********", line)
+    return line
+
+
+def stages():
+    """droneshop.sh の PLAN_UP を読む (画面と本体がずれないように)"""
+    m = re.search(r'^PLAN_UP="([^"]*)"', SCRIPT.read_text(encoding="utf-8"), re.M)
+    return [s.split(":")[0] for s in m.group(1).split()] if m else []
+
+
+def build_args(req):
+    """画面からの指定を、droneshop.sh の引数にする。知らない値は ValueError"""
+    command = req.get("command")
+    if command not in COMMANDS:
+        raise ValueError("実行できない操作です")
+    args = list(COMMANDS[command])
+    sites = req.get("sites") or []
+    if not isinstance(sites, list) or any(s not in SITES for s in sites):
+        raise ValueError("サイトの指定が不正です")
+    if sites:
+        args += ["--site", ",".join(sites)]
+    if command == "up":
+        known = stages()
+        only = req.get("stages") or []
+        if not isinstance(only, list) or any(s not in known for s in only):
+            raise ValueError("ステージの指定が不正です")
+        if only:
+            args += ["--only", ",".join(only)]
+        if req.get("dryRun", True) is not False:
+            args.append("--dry-run")
+    return args
+
+
+class Runs:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.current = None  # {"id", "proc"}
+
+    def path(self, run_id, ext):
+        if not re.fullmatch(r"\d{8}-\d{6}-\d{3}", run_id):
+            raise ValueError("ID が不正です")
+        return STATE / f"{run_id}.{ext}"
+
+    def save(self, meta):
+        self.path(meta["id"], "json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+    def list(self, limit=30):
+        out = []
+        for f in sorted(STATE.glob("*.json"), reverse=True)[:limit]:
+            meta = json.loads(f.read_text(encoding="utf-8"))
+            if meta["status"] == "running" and (not self.current or self.current["id"] != meta["id"]):
+                meta["status"] = "unknown"  # サーバーを止めたときに実行中だったもの
+            out.append(meta)
+        return out
+
+    def start(self, args):
+        with self.lock:
+            if self.current:
+                raise RuntimeError("別の実行が終わっていません")
+            STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+            now = time.time()
+            run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}"
+            proc = subprocess.Popen(["bash", str(SCRIPT), *args], cwd=SCRIPT.parent, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+            meta = {"id": run_id, "args": args, "status": "running", "rc": None,
+                    "started": int(now), "finished": None}
+            self.current = {"id": run_id, "proc": proc, "stopped": False}
+            self.save(meta)
+        threading.Thread(target=self._collect, args=(meta, proc), daemon=True).start()
+        return meta
+
+    def _collect(self, meta, proc):
+        log = self.path(meta["id"], "log")
+        with open(log, "w", encoding="utf-8") as out:
+            os.chmod(log, 0o600)
+            for raw in proc.stdout:
+                out.write(mask(raw.decode("utf-8", "replace")))
+                out.flush()
+        rc = proc.wait()
+        with self.lock:
+            stopped = self.current["stopped"]
+            meta.update(status="stopped" if stopped else "ok" if rc == 0 else "failed", rc=rc, finished=int(time.time()))
+            self.save(meta)
+            self.current = None
+
+    def stop(self):
+        with self.lock:
+            if not self.current:
+                return False
+            self.current["stopped"] = True
+            try:
+                os.killpg(self.current["proc"].pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            return True
+
+    def log(self, run_id, offset):
+        path = self.path(run_id, "log")
+        if not path.exists():
+            return "", 0
+        with open(path, "rb") as f:
+            f.seek(offset)
+            data = f.read(512 * 1024)
+        data = data[: data.rfind(b"\n") + 1] or data  # 行の途中 (多バイト文字の途中) で切らない
+        return data.decode("utf-8", "replace"), offset + len(data)
+
+
+RUNS = Runs()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def send(self, code, body, ctype="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local_host(self):
+        port = self.server.server_address[1]
+        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def do_GET(self):
+        if not self.local_host():
+            return self.send(403, {"error": "forbidden"})
+        path, _, query = self.path.partition("?")
+        try:
+            if path == "/":
+                return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/meta":
+                return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(COMMANDS)})
+            if path == "/api/runs":
+                return self.send(200, {"runs": RUNS.list()})
+            m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
+            if m:
+                o = re.search(r"offset=(\d+)", query)
+                text, offset = RUNS.log(m.group(1), int(o.group(1)) if o else 0)
+                return self.send(200, {"text": text, "offset": offset})
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        port = self.server.server_address[1]
+        origin = self.headers.get("Origin")
+        if (not self.local_host() or self.headers.get(HEADER) != "1"
+                or origin not in (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}")):
+            return self.send(403, {"error": "forbidden"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 10000:
+                raise ValueError("大きすぎます")
+            req = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(req, dict):
+                raise ValueError("形式が不正です")
+            if self.path == "/api/runs":
+                return self.send(201, RUNS.start(build_args(req)))
+            if self.path == "/api/stop":
+                return self.send(200, {"stopped": RUNS.stop()})
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
+        except RuntimeError as e:
+            return self.send(409, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+
+def main():
+    port = int(os.environ.get("PORT", "8765"))
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"droneshop の画面: http://127.0.0.1:{port}  (Ctrl+C で終了)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        RUNS.stop()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
