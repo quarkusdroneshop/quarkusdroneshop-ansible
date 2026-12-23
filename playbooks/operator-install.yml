@@ -6,10 +6,36 @@
   changed_when: false
   failed_when: false
 
+- name: "{{ op.name }}: 今の Subscription の channel を調べる"
+  ansible.builtin.command: "oc get subscription {{ op.subscription }} -n {{ op.csv_namespace }} -o jsonpath={.spec.channel}"
+  register: channel_now
+  changed_when: false
+  failed_when: false
+  when: op.enforce_channel is defined and crd_now.rc == 0
+
 - name: "{{ op.name }}: 導入済み"
   ansible.builtin.debug:
     msg: "導入済みです (何もしません)"
-  when: crd_now.rc == 0
+  when: crd_now.rc == 0 and not (op.enforce_channel is defined and channel_now.stdout != op.enforce_channel)
+
+- name: "{{ op.name }}: channel を切り替えて、版を上げる"
+  when: crd_now.rc == 0 and op.enforce_channel is defined and channel_now.stdout != op.enforce_channel
+  block:
+    - name: "{{ op.name }}: Subscription の channel を {{ op.enforce_channel | default('') }} にする"
+      ansible.builtin.command:
+        argv: [oc, patch, subscription, "{{ op.subscription }}", -n, "{{ op.csv_namespace }}", --type=merge, -p, "{{ {'spec': {'channel': op.enforce_channel}} | to_json }}"]
+      changed_when: true
+
+    - name: "{{ op.name }}: 新しい版の CSV が Succeeded になるのを待つ"
+      ansible.builtin.shell: >-
+        csv=$(oc get subscription {{ op.subscription }} -n {{ op.csv_namespace }} -o jsonpath='{.status.installedCSV}');
+        case "$csv" in {{ op.upgrade_csv_prefix }}*) ;; *) exit 1 ;; esac;
+        [ "$(oc get csv "$csv" -n {{ op.csv_namespace }} -o jsonpath='{.status.phase}')" = Succeeded ]
+      register: upgrade_wait
+      until: upgrade_wait.rc == 0
+      retries: "{{ operator_wait_retries }}"
+      delay: "{{ operator_wait_delay }}"
+      changed_when: false
 
 - name: "{{ op.name }}: 導入する"
   when: crd_now.rc != 0

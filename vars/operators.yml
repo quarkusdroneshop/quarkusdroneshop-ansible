@@ -95,6 +95,9 @@ operators:
     csv_namespace: rhdh-operator
     subscription: rhdh-subscription
     crds: [backstages.rhdh.redhat.com]
+    # CRD があっても、Subscription の channel がマニフェストと違えば適用し直す (1.10 → 2.1)
+    enforce_channel: fast-2.1
+    upgrade_csv_prefix: rhdh-operator.v2.1.
     sites: [DH]
 
   - name: Red Hat Connectivity Link (rhcl)
