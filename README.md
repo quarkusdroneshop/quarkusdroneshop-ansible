@@ -44,7 +44,7 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 | A・B・C の AMQ Streams / Crunchy / Apicurio の設定 | `defaults/main.yml` (`platform` ステージのロールが読む) |
 | 接続先・ディスクの目標サイズ・AWS プロファイル | `clusters.env` (`init` が作る。Git には入れない) |
 | ノードのディスク拡張 | `DISK_SIZE_GB` と `SITE_<X>_AWS_PROFILE` を指定すると、`disk` ステージが各ノードの EBS を広げる (`script/node-disk-expand.sh`) |
-| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1`。Qwen4 の GPU は、`script/gpu-acquire.sh` で、米国のクラスター → APAC の EC2 の順に確保する ([運用手順書](docs/runbook.md)) |
+| LLM の接続先 (AI Agent) | `LLM_API_BASE_URL` と `LLM_API_KEY`。vLLM (Qwen3) は廃止。使うときだけ `ENABLE_VLLM=1`。Qwen4 の GPU は、`script/gpu-acquire.sh` で、米国のクラスター → APAC の EC2 の順に確保する。`up` に含めるなら `ENABLE_GPU=1` (`gpu` ステージ。`down` は、APAC の EC2 も終了する) ([運用手順書](docs/runbook.md)) |
 | Ansible の実行画面 (任意) | `SEMAPHORE=1 ./droneshop.sh up`、または `semaphore/` ([README](semaphore/README.md))。画面で見るためのもの |
 
 > `source.env` は、`platform` ステージが、ロールを podman で動かすときに渡す、フラグと接続情報です。Operator の設定ではありません。`droneshop.sh` が自動で作ります。
@@ -529,7 +529,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_init_aws.sh` | `init` の AWS キーと GitHub 認証の確認 |
 | `test_site_detect.sh` | サイトの自動判定 |
 | `test_semaphore_up.sh` | `SEMAPHORE=1` の起動 |
-| `test_gpu_ec2_vllm.sh` / `test_gpu_acquire.sh` | APAC の EC2 の確保・終了、米国 → APAC の順の確保、IAM ユーザーの作成 |
+| `test_gpu_ec2_vllm.sh` / `test_gpu_acquire.sh` / `test_gpu_stage.sh` | APAC の EC2 の確保・終了、米国 → APAC の順の確保、IAM ユーザーの作成、`up` の `gpu` ステージと `down` の `gpu-down` |
 
 `test_gitops_provision.sh` には、既知の失敗が 1 件あります (「品質ゲートの RBAC は、8 つのリポジトリで同一」)。
 

@@ -100,6 +100,7 @@ fi
 : "${KEYCLOAK_SITES:=A B C DH}"
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
+: "${ENABLE_GPU:=0}"     # 1 で、up の gpu ステージが、Qwen4 の GPU を確保する (米国 → APAC。課金が始まる)
 
 # ----------------------------------------------------------------------------
 # サイト関連ヘルパー
@@ -347,6 +348,37 @@ DEBUG=-v
 EOF
 }
 
+# ---------------- GPU (Qwen4)。米国のクラスター → APAC の EC2 の順に確保する (script/gpu-acquire.sh) ----------------
+gpu_state_env() { echo "$STATE_DIR/gpu-llm.env"; }
+gpu_aws_profile() { local p; p="$(site_cfg DH AWS_PROFILE)"; echo "${p:-${AWS_PROFILE:-}}"; }
+
+# APAC の EC2 の記録 (.droneshop/gpu-llm.env) があれば、LLM の接続先 (LLM_API_BASE_URL / LLM_MODEL / LLM_API_KEY) を、環境に設定する。
+# キーは、画面にも引数にも出さない。接続先 (公開 IP) は、AWS に問い合わせる (script/gpu-ec2-vllm.sh url)。設定できたら 0
+load_gpu_llm_env() {
+    local f u k m prof; f="$(gpu_state_env)"
+    [ -f "$f" ] || return 1
+    prof="$(gpu_aws_profile)"
+    u="$(env ${prof:+AWS_PROFILE="$prof"} STATE_DIR="$STATE_DIR" "$SCRIPTS/gpu-ec2-vllm.sh" url 2>/dev/null | grep -m1 '^https://')" || true
+    [ -n "$u" ] || return 1
+    k="$(sed -n 's/^LLM_API_KEY=//p' "$f")"; m="$(sed -n 's/^LLM_MODEL=//p' "$f")"
+    [ -n "$k" ] || return 1
+    export LLM_API_BASE_URL="$u" LLM_MODEL="${m:-qwen4-35b-a3b}" LLM_API_KEY="$k"
+    return 0
+}
+
+# 接続先が応答するまで待つ (モデルのダウンロードと起動に、数十分かかる)。キーは、権限 0600 のヘッダーファイルで渡す (ps に出さない)
+gpu_wait_ready() {
+    local hf code end; hf="$(umask 077; mktemp)"
+    printf 'Authorization: Bearer %s\n' "$LLM_API_KEY" > "$hf"
+    end=$(( $(date +%s) + ${GPU_READY_TIMEOUT:-3600} ))
+    while :; do
+        code="$(curl -sk -m 10 -o /dev/null -w '%{http_code}' -H "@$hf" "${LLM_API_BASE_URL%/}/models" 2>/dev/null)"
+        [ "$code" = 200 ] && { command rm -f "$hf"; return 0; }
+        [ "$(date +%s)" -ge "$end" ] && { command rm -f "$hf"; return 1; }
+        sleep "${GPU_READY_INTERVAL:-30}"
+    done
+}
+
 do_stage() {
     local stage="$1" site="$2" apps lower
     lower="$(site_lower "$site")"
@@ -439,8 +471,27 @@ do_stage() {
             in_site "$site" env $_x "$SCRIPTS/datamesh-console.sh" deploy ;;
         secrets)       run_secrets apply ;;
         gitops)        in_site "$site" "$SCRIPTS/gitops.sh" apply ;;
+        # Qwen4 の GPU を確保する (任意。ENABLE_GPU=1 のときだけ)。米国のクラスターを試し、だめなら APAC の EC2 を順に試す。
+        # APAC で確保したときは、接続先を LLM_API_BASE_URL などに設定して、次の aiagent ステージが使う。確保に時間がかかるので、aiagent の直前に置く
+        gpu)
+            if [ "$ENABLE_GPU" != 1 ]; then say "  ENABLE_GPU!=1 のため、GPU の確保は飛ばします"; return 0; fi
+            if [ -n "${LLM_API_BASE_URL:-}" ]; then say "  LLM_API_BASE_URL があるため、GPU の確保は飛ばします"; return 0; fi
+            say "  Qwen4 の GPU を確保します (米国のクラスター → APAC の EC2。課金が始まります。自動終了: ${ENSURE_HOURS:-4} 時間)"
+            in_site "$site" env APPLY=1 STATE_DIR="$STATE_DIR" ${ENSURE_HOURS:+ENSURE_HOURS="$ENSURE_HOURS"} ${GPU_TYPES:+GPU_TYPES="$GPU_TYPES"} \
+                $( p="$(gpu_aws_profile)"; [ -n "$p" ] && echo "AWS_PROFILE=$p" ) "$SCRIPTS/gpu-acquire.sh" || return 1
+            [ "$DRY_RUN" = 1 ] && return 0
+            if [ -f "$(gpu_state_env)" ]; then
+                load_gpu_llm_env || { warn "  APAC の EC2 の接続先を取得できません。aiagent は、LLM の接続先が無く、失敗することがあります"; return 0; }
+                say "  APAC の EC2 の Qwen4 の応答を待ちます (数十分)"
+                if gpu_wait_ready; then ok "  Qwen4 が応答しました: ${LLM_API_BASE_URL} (model: ${LLM_MODEL})"
+                else warn "  ${GPU_READY_TIMEOUT:-3600} 秒待っても、応答しません。./script/gpu-ec2-vllm.sh status で確認してください (自動終了は、起動から ${ENSURE_HOURS:-4} 時間後)"; fi
+            else
+                warn "  米国のクラスターで確保しました。モデル (vllm-qwen4-35b-a3b) の起動は、AI Agent (チャットの gpu_up) か、手で行ってください。LLM の接続先は、別に LLM_API_BASE_URL で指定してください"
+            fi ;;
         aiagent)
             if [ "$ENABLE_AIAGENT" != 1 ]; then warn "  ENABLE_AIAGENT!=1 のためスキップ"; return 0; fi
+            # gpu ステージで APAC に確保した記録があれば、その接続先を使う (--only aiagent の再実行でも)
+            if [ -z "${LLM_API_BASE_URL:-}" ] && [ "$DRY_RUN" != 1 ] && load_gpu_llm_env; then say "  APAC の EC2 の Qwen4 を、LLM の接続先に使います: ${LLM_API_BASE_URL}"; fi
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
             # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。
             # 既定では vLLM を起動しない (Qwen3 は廃止)。GPU ノード上の Qwen3-32B-FP8 を使うときだけ ENABLE_VLLM=1
@@ -461,6 +512,14 @@ do_stage() {
             fi ;;
         rhdh-update)   in_site "$site" "$SCRIPTS/developer-hub.sh" update-plugin ;;
         # ---------------- down ----------------
+        # APAC の EC2 (クラスターの外にある) を終了する。残すと、課金が続く。記録 (.droneshop/gpu-llm.env) があるときだけ
+        gpu-down)
+            if [ ! -f "$(gpu_state_env)" ]; then say "  APAC の EC2 の記録がありません。何もしません"; return 0; fi
+            if [ -z "$(gpu_aws_profile)" ] && [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
+                warn "  APAC の EC2 の記録がありますが、AWS の認証情報 (SITE_DH_AWS_PROFILE か AWS_PROFILE) が無く、終了できません。課金が続きます: ./script/gpu-ec2-vllm.sh down"; return 0
+            fi
+            in_site "$site" env APPLY=1 STATE_DIR="$STATE_DIR" ${AWS_PROFILE:+AWS_PROFILE="$AWS_PROFILE"} \
+                $( p="$(site_cfg DH AWS_PROFILE)"; [ -n "$p" ] && echo "AWS_PROFILE=$p" ) "$SCRIPTS/gpu-ec2-vllm.sh" down ;;
         console-down)       in_site "$site" "$SCRIPTS/datamesh-console.sh" cleanup ;;
         aiagent-down)       in_site "$site" "$SCRIPTS/aiagent.sh" cleanup ;;
         openmetadata-down)  in_site "$site" "$SCRIPTS/openmetadata.sh" cleanup ;;
@@ -544,8 +603,8 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH aiagent:DH secrets:DH gitops:DH"
-PLAN_DOWN="aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH gitops:DH"
+PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
 
