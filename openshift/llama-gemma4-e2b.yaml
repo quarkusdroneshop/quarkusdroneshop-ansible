@@ -1,4 +1,4 @@
-# 試験用: Gemma 4 E2B を llama.cpp のサーバーで CPU 常設する (OpenAI 互換 API :8080)。
+# 普段使いの LLM (aiagent ステージが配置する): Gemma 4 E2B を llama.cpp のサーバーで CPU 常設する (OpenAI 互換 API :8080)。
 # 普段使い (Chat の応答・振り分け) を小型モデルに任せる案の検証用。GPU は使わない。
 # 起動時に Hugging Face からモデルを取得して emptyDir にキャッシュする (再起動のたびに再取得)。
 apiVersion: apps/v1

@@ -520,17 +520,23 @@ do_stage() {
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
             # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。
             # 既定では vLLM を起動しない (Qwen3 は廃止)。GPU ノード上の Qwen3-32B-FP8 を使うときだけ ENABLE_VLLM=1
+            # 普段使いの LLM は Gemma 4 E2B (CPU、llama.cpp)。GPU も外部 API も無くても動く。常に配置する
+            in_site "$site" "$SCRIPTS/aiagent.sh" gemma || return 1
             if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-0}" != 1 ]; then
-                # 接続先が無いまま deploy すると失敗する。setup (Namespace など) までで、deploy は飛ばし、次のステージに進む
-                warn "  LLM の接続先 (LLM_API_BASE_URL か ENABLE_VLLM=1) がありません。aiagent の deploy は、飛ばします"
-                warn "  決めたら、./droneshop.sh init で設定して、./droneshop.sh up --only aiagent を実行してください"
-                return 0
+                export LLM_API_BASE_URL="http://llama-gemma4-e2b.ai-model-serving.svc.cluster.local:8080/v1" LLM_API_KEY="not-needed" LLM_MODEL="gemma4-e2b"
+                say "  大型モデル (GPU / 外部 API) の指定がないため、接続先は Gemma 4 E2B にします"
             fi
             if [ -z "${LLM_API_BASE_URL:-}" ] && [ "${ENABLE_VLLM:-0}" = 1 ]; then
                 say "  GPU ノード + vLLM (Qwen3-32B-FP8) をデプロイします (GPU 課金: g6e.2xlarge 約\$2.2/時間)"
                 in_site "$site" "$SCRIPTS/aiagent.sh" vllm || return 1
             fi
-            in_site "$site" "$SCRIPTS/aiagent.sh" deploy ;;
+            in_site "$site" "$SCRIPTS/aiagent.sh" deploy || return 1
+            # deploy はイメージを作らない。無いものがあれば、ここでビルドする (無いと ImagePullBackOff のまま)
+            local img missing=0
+            for img in ai-agent-orchestrator mcp-server business-api; do
+                if [ "$DRY_RUN" = 1 ] || ! oc_site "$site" get istag "$img:dev" -n ai-agent-platform &>/dev/null; then missing=1; fi
+            done
+            if [ "$missing" = 1 ]; then in_site "$site" "$SCRIPTS/aiagent.sh" build-agent || return 1; fi ;;
         # ---------------- redeploy ----------------
         skupper-retoken)
             if [ "$site" = DH ]; then

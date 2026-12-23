@@ -65,6 +65,7 @@ RESET="\033[0m"
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 setup         OpenShift AI / Streams for Apache Kafka / Tekton Operator をインストール"
+    echo "  $0 gemma         普段使いの小型モデル (Gemma 4 E2B、CPU) をデプロイ"
     echo "  $0 vllm          vLLM モデルサービングをデプロイ (${MODEL_NAME})"
     echo "  $0 build-agent   ローカルの datamesh-ai-agent-platform から orchestrator イメージを OpenShift 上でビルドして反映"
     echo "                    (LLM_API_BASE_URL/LLM_MODEL/LLM_API_KEY を指定すると外部 LLM API (DeepSeek 等) を使う)"
@@ -83,7 +84,7 @@ usage() {
 # =============================================================================
 
 case "${1:-}" in
-    setup|vllm|build-agent|keycloak|mm2-tokens|deploy|deploy-prod|deploy-latest|status|logs|cleanup) ;;
+    setup|vllm|gemma|build-agent|keycloak|mm2-tokens|deploy|deploy-prod|deploy-latest|status|logs|cleanup) ;;
     *)
         echo -e "${RED}無効なコマンドです: ${1:-（引数なし）}${RESET}"
         usage; exit 1
@@ -796,6 +797,15 @@ EOF
     echo -e "  2. ${CYAN}./script/aiagent.sh deploy${RESET}  — AI Agent Platform をデプロイ"
 }
 
+# ─── gemma: 普段使いの小型モデル (Gemma 4 E2B) を CPU の llama.cpp で常設する ─────
+# 起動時に Hugging Face からモデルを取得するので、Ready まで時間がかかる
+gemma() {
+    _require oc
+    oc create namespace "${MODEL_NAMESPACE}" --dry-run=client -o yaml | oc apply -f - || return 1
+    oc apply -f "${SCRIPT_DIR}/../openshift/llama-gemma4-e2b.yaml" || return 1
+    oc rollout status deployment/llama-gemma4-e2b -n "${MODEL_NAMESPACE}" --timeout=900s
+}
+
 # ─── vllm: オープンモデル (Qwen3-32B-FP8) を GPU ノード上の素の vLLM で提供 ────────
 # KServe/RHOAI は使わない (Service Mesh/Serverless Operator が不要)。
 # 1) gpu-setup.sh で GPU Operator + GPU ノードを確保 (容量不足なら タイプ x AZ を順に試す)
@@ -1415,6 +1425,7 @@ cleanup() {
 case "$1" in
     setup)         setup               ;;
     vllm)          vllm                ;;
+    gemma)         gemma               ;;
     build-agent)   build_agent         ;;
     keycloak)      provision_keycloak  ;;
     mm2-tokens)    mm2_tokens          ;;
