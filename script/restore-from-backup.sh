@@ -204,6 +204,32 @@ om_extract() { # <dump.gz> <out>
     && gzip -dc "$1" | tail -3 | grep -q '^-- Dump completed'
 }
 
+# 展開すると数百 MB になり、手元から流し込むと API の接続が切れる。圧縮して Pod に送り (照合する)、
+# Pod の中で流し込んで、終了コードを待つ (待っている間に接続が切れても、流し込みは続く)
+om_import() { # <sql>
+  local gz="$1.gz" sum remote i rc
+  gzip -c "$1" > "$gz" || return 1
+  sum="$(shasum -a 256 "$gz" | awk '{print $1}')"
+  for i in 1 2 3; do
+    ocs DH -n "$NS_OM" exec -i mysql-84-0 -- sh -c 'cat > /tmp/om.sql.gz' < "$gz"
+    remote="$(ocs DH -n "$NS_OM" exec mysql-84-0 -- sha256sum /tmp/om.sql.gz | awk '{print $1}')"
+    [ "$remote" = "$sum" ] && break
+  done
+  rm -f "$gz"
+  [ "$remote" = "$sum" ] || { warn "ダンプを Pod に送れない"; return 1; }
+  ocs DH -n "$NS_OM" exec mysql-84-0 -- sh -c 'rm -f /tmp/om.rc /tmp/om.err
+    nohup sh -c "gzip -dc /tmp/om.sql.gz | mysql -uroot -p\"\$(cat $MYSQL_ROOT_PASSWORD_FILE)\" 2>/tmp/om.err; echo \$? > /tmp/om.rc" >/dev/null 2>&1 &' || return 1
+  echo "  Pod の中で流し込み中 (数分かかります)"
+  for i in $(seq 1 "${OM_IMPORT_TRIES:-360}"); do
+    rc="$(ocs DH -n "$NS_OM" exec mysql-84-0 -- cat /tmp/om.rc 2>/dev/null)"
+    [ -n "$rc" ] && break
+    sleep "${OM_IMPORT_INTERVAL:-5}"
+  done
+  [ "$rc" = 0 ] || ocs DH -n "$NS_OM" exec mysql-84-0 -- sh -c 'grep -v "Using a password" /tmp/om.err | head -5'
+  [ -z "$rc" ] || ocs DH -n "$NS_OM" exec mysql-84-0 -- rm -f /tmp/om.sql.gz /tmp/om.rc /tmp/om.err
+  [ "$rc" = 0 ]
+}
+
 if has_stage om; then
   say "[om] OpenMetadata の MySQL (openmetadata_db)"
   f="$BACKUP_DIR/openmetadata/mysql-all.sql.gz"; need_file "$f" && {
@@ -213,7 +239,7 @@ if has_stage om; then
       echo "  openmetadata_db のダンプ: $(wc -l < "$tmp" | tr -d ' ') 行"
       ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=0 >/dev/null
       ocs DH -n "$NS_OM" exec mysql-84-0 -- sh -c 'mysql -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)" -e "DROP DATABASE IF EXISTS openmetadata_db" 2>/dev/null'
-      if ocs DH -n "$NS_OM" exec -i mysql-84-0 -- sh -c 'mysql -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)" 2>/dev/null' < "$tmp"; then ok "openmetadata_db を戻しました"; else fail "MySQL への流し込みに失敗"; fi
+      if om_import "$tmp"; then ok "openmetadata_db を戻しました"; else fail "MySQL への流し込みに失敗"; fi
       rm -f "$tmp"
       ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=1 >/dev/null && ok "openmetadata を起動しました"
       warn "このあと、検索インデックスを再構築してください (OpenMetadata の Settings > Search、または openmetadata.sh)"

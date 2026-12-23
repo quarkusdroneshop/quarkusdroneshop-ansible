@@ -14,4 +14,19 @@ check "バイナリを含んでも最後まで取り出す" bash -c "[ $r = 0 ] 
 ex "$W/cut.gz"; r=$?
 check "途中で切れたダンプは失敗" [ $r != 0 ]
 check "スクリプトは LC_ALL=C にしている" grep -qx 'export LC_ALL=C' "$S"
+# Pod の中での流し込み (偽の ocs: ローカルで実行する)
+sed -n '/^om_import() {/,/^}/p' "$S" > "$W/i.sh"
+mkdir -p "$W/bin"
+printf '#!/bin/sh\ncat > "%s/imported"; exit $MYSQL_RC\n' "$W" > "$W/bin/mysql"
+printf '#!/bin/sh\nshasum -a 256 "$@"\n' > "$W/bin/sha256sum"; chmod +x "$W/bin/mysql" "$W/bin/sha256sum"
+: > "$W/pw"
+im() { command rm -f "$W/imported"; MYSQL_RC=$1 PATH="$W/bin:$PATH" MYSQL_ROOT_PASSWORD_FILE="$W/pw" W="$W" bash -c '
+  . "$1"; NS_OM=om; OM_IMPORT_INTERVAL=1; OM_IMPORT_TRIES=20; warn() { echo "$*"; }
+  ocs() { while [ "$1" != -- ]; do shift; done; shift
+    if [ "$1" = sh ]; then sh -c "$(printf %s "$3" | sed "s|/tmp/om\.|$W/om.|g")"; else "$1" $(printf %s "${*:2}" | sed "s|/tmp/om\.|$W/om.|g"); fi; }
+  om_import "$2"' _ "$W/i.sh" "$W/d.sql" >/dev/null 2>&1; }
+im 0; r=$?
+check "Pod の中で流し込み、内容が一致する" bash -c "[ $r = 0 ] && cmp -s '$W/d.sql' '$W/imported'"
+im 1; r=$?
+check "mysql の失敗は失敗にする" [ $r != 0 ]
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]
