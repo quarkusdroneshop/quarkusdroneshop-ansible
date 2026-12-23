@@ -6,18 +6,6 @@
       include_tasks: login-to-cluster.yml
       tags: always 
 
-    - name: Configure ACM (multi-cluster management)
-      include_tasks: acm-multicluster.yml
-      when: not delete_deployment | bool
-      tags:
-        - acm
-
-    - name: remove ACM deployment
-      include_tasks: remove-acm-multicluster.yml
-      when: delete_deployment | bool
-      tags:
-        - acm
-
     - name: Create Quarkus project 
       include_tasks: create-project.yml
       when: not delete_deployment | bool

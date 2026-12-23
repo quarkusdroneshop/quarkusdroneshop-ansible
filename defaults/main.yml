@@ -31,8 +31,3 @@ postgres_logical_slots:
 # Apicurio Registry information
 registry_channel: 2.x
 registry_starting_csv: service-registry-operator.v2.6.13-r2-0.1763986602.p
-
-# Settings for ACM (Advanced Cluster Management) multi-cluster hub
-# acm_channel / acmstartingCSV are resolved at runtime from the operator's
-# PackageManifest (see acm-multicluster.yml) so they always track the
-# latest CSV in the operator's default channel instead of a pinned version.

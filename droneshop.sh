@@ -324,7 +324,6 @@ ensure_source_env() {
     [ "$DRY_RUN" = 1 ] && return 0
     warn "  source.env が無いため既定値で作成します"
     cat > "$ROOT_DIR/source.env" <<'EOF'
-ACM_WORKLOADS=n
 AMQ_STREAMS=y
 CONFIGURE_POSTGRES=y
 DELETE_DEPLOYMENT=false

@@ -6,7 +6,6 @@
   changed_when: false
   tags:
     - amq
-    - acm-workload
 
 - name: create projects 
   command: "{{ oc_location }} adm new-project {{ project_namespace }}"
@@ -14,7 +13,6 @@
   ignore_errors: true 
   tags:
     - amq
-    - acm-workload
 
 - name: Create Opeator group
   kubernetes.core.k8s:
@@ -23,7 +21,6 @@
   when: not delete_deployment | bool
   tags: 
   - amq
-  - acm-workload
     
 - name: Retrieve AMQ Streams PackageManifest
   kubernetes.core.k8s_info:
@@ -35,7 +32,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Determine latest AMQ Streams CSV
   set_fact:
@@ -43,7 +39,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Create AMQ Subscription
   kubernetes.core.k8s:
@@ -53,7 +48,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Wait for AMQ CRD to be ready
   shell: "{{ oc_location }} get csv -n {{ project_namespace }} -o json"
@@ -65,7 +59,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Extract AMQ Streams CSV
   set_fact:
@@ -73,7 +66,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Display AMQ install status
   debug:
@@ -81,7 +73,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: fail when AMQ subscription if not ready
   fail:
@@ -89,7 +80,6 @@
   when: not delete_deployment|bool and (amq_csv_matches | length != 1)
   tags:
     - amq
-    - acm-workload
 
 - name: Setting amq installed fact
   set_fact:
@@ -98,7 +88,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Create kafka instance
   kubernetes.core.k8s:
@@ -108,7 +97,6 @@
   when: not delete_deployment|bool
   tags: 
     - amq
-    - acm-workload
 
 - name: Search for all Pods labeled shop-cluster-kafka
   kubernetes.core.k8s_info:
@@ -125,7 +113,6 @@
   when: not delete_deployment | bool
   tags:
     - amq
-    - acm-workload
 
 - name: Create kafka topics
   kubernetes.core.k8s:
@@ -135,7 +122,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Retrieve AMQ Streams Console PackageManifest
   kubernetes.core.k8s_info:
@@ -147,7 +133,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Determine latest AMQ Streams Console CSV
   set_fact:
@@ -155,7 +140,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Create AMQ Console Subscription
   kubernetes.core.k8s:
@@ -165,7 +149,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Wait for AMQ Streams Console CSV to be ready
   shell: "{{ oc_location }} get csv -n {{ project_namespace }} -o json"
@@ -177,7 +160,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Create Kafka Console
   kubernetes.core.k8s:
@@ -187,7 +169,6 @@
   when: not delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Create Apicurio Registry Subscription
   kubernetes.core.k8s:
@@ -197,7 +178,6 @@
   when: not delete_deployment|bool
   tags: 
     - amq
-    - acm-workload
 
 - name: Create Apicurio Registry
   kubernetes.core.k8s:
@@ -209,14 +189,12 @@
   delay: 60
   tags:
     - amq
-    - acm-workload
 
 - name:  Load Registry Schema
   ansible.builtin.script: files/service-registory.sh
   when: not delete_deployment|bool
   tags: 
     - amq
-    - acm-workload
 
 - name: Remove kafka topics
   command: "{{ oc_location }}  delete -f {{ config_location }}amq-kafka-topics.yaml"
@@ -224,7 +202,6 @@
   when: delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Remove kafka instance
   kubernetes.core.k8s:
@@ -235,7 +212,6 @@
   when: delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Waiting for  kafka instances to be deleted
   shell: |
@@ -250,7 +226,6 @@
     executable: /bin/bash
   tags:
     - amq
-    - acm-workload
 
 - name: Remove AMQ Subscription
   kubernetes.core.k8s:
@@ -260,7 +235,6 @@
   when: delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Remove AMQ Subscription
   command: "{{ oc_location }}  delete -f {{ config_location }}amqstreams.v1.6.1.yaml"
@@ -268,7 +242,6 @@
   when: delete_deployment|bool
   tags:
     - amq
-    - acm-workload
 
 - name: Remove AMQ
   command: "{{ oc_location }}  delete csv {{ amqstartingCSV }} -n {{ project_namespace }}"

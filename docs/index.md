@@ -126,7 +126,6 @@ https://catalog.demo.redhat.com/catalog?search=single&item=babylon-catalog-prod%
 ```
 CLUSTER_DOMAIN_NAME=<<CLUSTER DOMAIN>>
 TOKEN=<<CLUSTER TOKEN>>
-ACM_WORKLOADS=n
 AMQ_STREAMS=y
 CONFIGURE_POSTGRES=y
 DELETE_DEPLOYMENT=false

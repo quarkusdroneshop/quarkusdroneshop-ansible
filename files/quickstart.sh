@@ -15,7 +15,6 @@ fi
 
 echo "********************************************************************************"
 echo "Current Settings are:"
-echo "ACM_WORKLOADS=$(echo $ACM_WORKLOADS)" >> $HOME/env.variables
 echo "AMQ_STREAMS=$(echo $AMQ_STREAMS)" >> $HOME/env.variables
 echo "CONFIGURE_POSTGRES=$(echo $CONFIGURE_POSTGRES)" >> $HOME/env.variables
 echo "DELETE_DEPLOYMENT=$(echo $DELETE_DEPLOYMENT)" >> $HOME/env.variables

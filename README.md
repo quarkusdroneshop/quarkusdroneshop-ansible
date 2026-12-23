@@ -65,7 +65,6 @@ jq          # JSON 処理
 `source.env` をディレクトリ直下に作成します（`script/ocpdeploy.sh setup` が自動更新します）。
 
 ```bash
-ACM_WORKLOADS=n
 AMQ_STREAMS=y
 CONFIGURE_POSTGRES=y
 DELETE_DEPLOYMENT=false

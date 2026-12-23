@@ -126,7 +126,6 @@ function run_tags(){
   fi 
 
   case $1 in
-    ACM_WORKLOADS) echo -n "acm " >> /tmp/tags.temp ;;
     AMQ_STREAMS) echo -n "amq " >> /tmp/tags.temp ;;
     CONFIGURE_POSTGRES) echo -n "postgres " >> /tmp/tags.temp ;;
   esac
@@ -230,7 +229,7 @@ then
   x=$(for i in $(cat /tmp/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > /tmp/tags
   rm -rf /tmp/tags.temp
 else
-  tags=( "ACM_WORKLOADS" "AMQ_STREAMS" "CONFIGURE_POSTGRES")
+  tags=( "AMQ_STREAMS" "CONFIGURE_POSTGRES")
   for i in "${tags[@]}"
   do
     modulecheck ${i}

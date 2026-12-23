@@ -7,19 +7,12 @@ on:
         description: 'Skip TLS verification'
         default: 'true'
         required: false
-      ACM_WORKLOADS:
-        description: 'Enable ACM Workloads'
-        default: 'n'
-        required: false
       AMQ_STREAMS:
         description: 'Enable AMQ Streams'
         default: 'y'
         required: false
       CONFIGURE_POSTGRES:
         description: 'Configure Postgres'
-        default: 'y'
-        required: false
-        description: 'Enable Helm Deployment'
         default: 'y'
         required: false
       DELETE_DEPLOYMENT:
@@ -67,7 +60,6 @@ jobs:
       run: |
         echo "DOMAIN=${{ secrets.CLUSTER_DOMAIN_NAME }}" >> $GITHUB_ENV
         echo "OCP_TOKEN=${{ secrets.OPENSHIFT_TOKEN }}" >> $GITHUB_ENV
-        echo "ACM_WORKLOADS=${{ github.event.inputs.ACM_WORKLOADS }}" >> $GITHUB_ENV
         echo "AMQ_STREAMS=${{ github.event.inputs.AMQ_STREAMS }}" >> $GITHUB_ENV
         echo "CONFIGURE_POSTGRES=${{ github.event.inputs.CONFIGURE_POSTGRES }}" >> $GITHUB_ENV
         echo "DELETE_DEPLOYMENT=${{ github.event.inputs.DELETE_DEPLOYMENT }}" >> $GITHUB_ENV
@@ -76,7 +68,6 @@ jobs:
 
     - name: Create env.variables file
       run: |
-        echo "ACM_WORKLOADS=${{ github.event.inputs.ACM_WORKLOADS }}" >> env.variables
         echo "AMQ_STREAMS=${{ github.event.inputs.AMQ_STREAMS }}" >> env.variables
         echo "CONFIGURE_POSTGRES=${{ github.event.inputs.CONFIGURE_POSTGRES }}" >> env.variables
         echo "DELETE_DEPLOYMENT=${{ github.event.inputs.DELETE_DEPLOYMENT }}" >> env.variables
@@ -91,7 +82,6 @@ jobs:
       env:
         CLUSTER_DOMAIN_NAME: ${{ secrets.CLUSTER_DOMAIN_NAME }}
         TOKEN: ${{ secrets.OPENSHIFT_TOKEN }}
-        ACM_WORKLOADS: ${{ github.event.inputs.ACM_WORKLOADS }}
         AMQ_STREAMS: ${{ github.event.inputs.AMQ_STREAMS }}
         CONFIGURE_POSTGRES: ${{ github.event.inputs.CONFIGURE_POSTGRES }}
         DELETE_DEPLOYMENT: ${{ github.event.inputs.DELETE_DEPLOYMENT }}
