@@ -16,6 +16,24 @@
   tags:
     - postgres
 
+# Subscription は、同じ namespace に OperatorGroup が無いと、OLM に解決されず、CSV ができない
+# (CRD が現れず、あとの "Failed to find exact match for ... PostgresCluster" になる)。
+# -t postgres だけで実行すると、OperatorGroup を作る amq-streams-install.yml は飛ばされ、configure-postgres.yml は、この後なので、ここで作る。
+- name: Ensure project {{ project_namespace }} exists (Crunchy)
+  shell: "{{ oc_location }} get project {{ project_namespace }} || {{ oc_location }} adm new-project {{ project_namespace }}"
+  changed_when: false
+  when: not delete_deployment|bool
+  tags:
+    - postgres
+
+- name: Create OperatorGroup for Crunchy Postgres
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'operator-group.yaml.j2') }}"
+  when: not delete_deployment|bool
+  tags:
+    - postgres
+
 - name: Create Crunchy Postgres for Kubernetes subscription
   kubernetes.core.k8s:
     state: present
@@ -34,6 +52,8 @@
   delay: 20
   until: (csv_status.stdout | from_json).status.phase == "Succeeded"
   when: not delete_deployment|bool
+  tags:
+    - postgres
 
 # CSV が Succeeded になっても PostgresCluster CRD が API discovery に
 # 反映されるまでわずかにラグがある。
@@ -53,6 +73,8 @@
   delay: 15
   until: r_pgo_crd.stdout == "True"
   when: not delete_deployment|bool
+  tags:
+    - postgres
 
 # `oc get crd ... Established` の確認が通っても、kubernetes.core.k8s モジュールは
 # Kubernetes Python クライアント自身が保持する API discovery キャッシュを使うため、
