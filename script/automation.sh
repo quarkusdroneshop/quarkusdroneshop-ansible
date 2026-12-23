@@ -53,6 +53,7 @@ run_release() { # <a|b|c>
     warn "時間内に終わりませんでした: $pr"; return 1
 }
 
+SCRIPT_DIR_AUTOMATION="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 site() {
     local letter="$1" f lower
     lower="$(printf '%s' "$letter" | tr 'A-C' 'a-c')"
@@ -68,7 +69,11 @@ site() {
     for f in "$DP"/dataproduct/*/deploy/argocd/application-"${lower}"site.yaml; do
         if [ -f "$f" ]; then oc apply -f "$f"; fi
     done
-    run_release "$lower"
+    # 品質ゲート (検査の Pipeline) が通ったときだけ Sync する。失敗しても up は止めない
+    if run_release "$lower" && [ "${RUN_PIPELINE:-1}" = 1 ] && [ "${SYNC_DATAPRODUCTS:-1}" = 1 ]; then
+        "$SCRIPT_DIR_AUTOMATION/dataproducts-sync.sh" "$letter" \
+            || warn "データプロダクトの Sync が終わっていません。データを戻す前なら、restore のあとで自動で実行します"
+    fi
 }
 
 hub() {

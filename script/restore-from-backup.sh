@@ -127,6 +127,58 @@ pg_restore_dump() {
   rm -f "$log"
 }
 
+# Lakekeeper の DB は、暗号鍵 (Secret) とそろえないと、接続情報を復号できない (SecretFetchError)。鍵の値は表示しない
+LK_KEY_SECRET=dataproducts-lakekeeper-postgres-encryption
+lk_key_restore() { # <site>
+  local s="$1" f="$BACKUP_DIR/$1/$NS_DEMO.yaml" patch
+  need_file "$f" || return 1
+  patch="$(mktemp)"
+  python3 - "$f" "$LK_KEY_SECRET" > "$patch" <<'PY' || { rm -f "$patch"; fail "Lakekeeper ($s): 鍵を読めない (DB は変えていません)"; return 1; }
+import json, sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    for i in (d or {}).get("items", [d] if d else []):
+        if i.get("kind") == "Secret" and i["metadata"]["name"] == sys.argv[2]:
+            print(json.dumps({"data": {"encryptionKey": i["data"]["encryptionKey"]}})); sys.exit(0)
+sys.exit(1)
+PY
+  if ! $APPLY; then echo "  [計画] Secret $LK_KEY_SECRET の暗号鍵を、バックアップのものにする"; rm -f "$patch"; return 0; fi
+  if ocs "$s" -n "$NS_DEMO" patch secret "$LK_KEY_SECRET" --type=merge --patch-file "$patch" >/dev/null; then
+    rm -f "$patch"; ok "Lakekeeper ($s): 暗号鍵を戻しました"
+  else rm -f "$patch"; fail "Lakekeeper ($s): 鍵を戻せない (DB は変えていません)"; return 1; fi
+}
+lk_restart() { # <site>
+  $APPLY || return 0
+  ocs "$1" -n "$NS_DEMO" rollout restart deploy/dataproducts-lakekeeper >/dev/null \
+    && ocs "$1" -n "$NS_DEMO" rollout status deploy/dataproducts-lakekeeper --timeout=300s >/dev/null \
+    && ok "Lakekeeper ($1): 再起動しました" || fail "Lakekeeper ($1): 再起動できない"
+}
+
+# 戻した Lakekeeper の DB は、以前の MinIO のパスワードを持つ。Secret もそろえないと、S3 が 403 になる。値は表示しない
+MINIO_SECRET=dataproducts-minio-auth
+minio_cred_restore() { # <site>
+  local s="$1" f="$BACKUP_DIR/$1/$NS_DEMO.yaml" patch d
+  need_file "$f" || return 1
+  patch="$(mktemp)"
+  python3 - "$f" "$MINIO_SECRET" > "$patch" <<'PY' || { rm -f "$patch"; fail "MinIO ($s): パスワードを読めない"; return 1; }
+import json, sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    for i in (d or {}).get("items", [d] if d else []):
+        if i.get("kind") == "Secret" and i["metadata"]["name"] == sys.argv[2]:
+            print(json.dumps({"data": {k: i["data"][k] for k in ("rootUser", "rootPassword")}})); sys.exit(0)
+sys.exit(1)
+PY
+  if ! $APPLY; then echo "  [計画] Secret $MINIO_SECRET を、バックアップのものにして、MinIO・Trino・Flink を再起動する"; rm -f "$patch"; return 0; fi
+  ocs "$s" -n "$NS_DEMO" patch secret "$MINIO_SECRET" --type=merge --patch-file "$patch" >/dev/null \
+    || { rm -f "$patch"; fail "MinIO ($s): Secret を戻せない"; return 1; }
+  rm -f "$patch"
+  for d in dataproducts-minio trino-coordinator trino-worker dataproducts-flink dataproducts-flink-taskmanager; do
+    ocs "$s" -n "$NS_DEMO" rollout restart "deploy/$d" >/dev/null \
+      && ocs "$s" -n "$NS_DEMO" rollout status "deploy/$d" --timeout=600s >/dev/null \
+      || { fail "MinIO ($s): $d を再起動できない"; return 1; }
+  done
+  ok "MinIO ($s): パスワードを戻し、MinIO・Trino・Flink を再起動しました"
+}
+
 # --- PVC へ tar を戻す --------------------------------------------------------
 # pvc_restore <site> <ns> <pvc> <mountdir> <tar.gz> <deployment>
 pvc_restore() {
@@ -280,7 +332,7 @@ for s in A B C; do
     say "[minio $s]"; pvc_restore "$s" "$NS_DEMO" dataproducts-minio /export "$BACKUP_DIR/$s/minio-export.tar.gz" dataproducts-minio
   fi
   if has_stage lakekeeper; then
-    say "[lakekeeper $s]"; pg_restore_dump "$s" "$NS_DEMO" lakekeeper-lakekeeper-pg-0 env "$BACKUP_DIR/$s/lakekeeper-pg-all.sql.gz" "Lakekeeper ($s)"
+    say "[lakekeeper $s]"; lk_key_restore "$s" && pg_restore_dump "$s" "$NS_DEMO" lakekeeper-lakekeeper-pg-0 env "$BACKUP_DIR/$s/lakekeeper-pg-all.sql.gz" "Lakekeeper ($s)" && lk_restart "$s" && minio_cred_restore "$s"
   fi
   if has_stage droneshopdb; then
     say "[droneshopdb $s]"; pg_restore_dump "$s" "$NS_DEMO" "$($APPLY && pgo_master "$s")" pgo "$BACKUP_DIR/$s/droneshopdb-all.sql.gz" "droneshopdb ($s)"
@@ -291,13 +343,23 @@ for s in A B C; do
   fi
 done
 
+# Lakekeeper を戻したサイトは、データプロダクトを Sync する (SYNC_DATAPRODUCTS=0 で飛ばす)
+if $APPLY && has_stage lakekeeper && [ "${SYNC_DATAPRODUCTS:-1}" = 1 ] && [ "$FAILED" = 0 ]; then
+  for s in A B C; do
+    has_site "$s" || continue
+    say "[dataproducts-sync $s]"
+    KUBECONFIG="$(kc_of "$s")" \
+      "$(dirname "${BASH_SOURCE[0]}")/dataproducts-sync.sh" "$s" || fail "データプロダクトの Sync ($s)"
+  done
+fi
+
 echo
 if ! $APPLY; then echo -e "${YELLOW}これは計画の表示です。実際に戻すには --apply を付けてください。${RESET}"; exit 0; fi
 if [ "$FAILED" -gt 0 ]; then echo -e "${RED}失敗が ${FAILED} 件あります。上の出力を確認してください。${RESET}"; exit 1; fi
 cat <<'EOF'
 完了しました。このあと、確認してください:
   1. OpenMetadata を開き、検索できることを確認する
-  2. A・B・C の ArgoCD で、データプロダクトの Application を Sync する (Apicurio のスキーマが戻る)
+  2. A・B・C の ArgoCD で、データプロダクトの Application が Synced であることを確認する
   3. Developer Hub、Console、Keycloak にログインできること
   4. A・B・C の Lakekeeper で、Iceberg のテーブルが見えること
 EOF
