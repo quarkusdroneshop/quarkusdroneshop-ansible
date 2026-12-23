@@ -54,6 +54,9 @@ kc_of() { case "$1" in
   C) echo "${KUBECONFIG_C:-$KC_DIR/kubeconfig-C}" ;; DH) echo "${KUBECONFIG_DH:-$KC_DIR/kubeconfig-DH}" ;; esac; }
 BACKUP_DIR="${BACKUP_DIR:-$HERE/../../backup-dh-export}"
 HELPER_IMAGE="${HELPER_IMAGE:-registry.access.redhat.com/ubi9/ubi}"
+# macOS の awk / sed は、UTF-8 のロケールだとダンプの中のバイナリで途中終了する (MySQL の抽出が切れた)
+export LC_ALL=C
+
 NS_DEMO="quarkusdroneshop-demo"; NS_KC="keycloak"; NS_OM="openmetadata"; NS_RHDH="quarkusdroneshop-rhdh"; NS_CON="datamesh-console"
 
 ALL_STAGES="om-secrets,om,rhdh,console,minio,lakekeeper,droneshopdb,keycloak"
@@ -193,19 +196,28 @@ PY
     fi; }
 fi
 
+# mysqldump 全体から openmetadata_db の部分を取り出す。gzip/awk の失敗や、途中で切れたダンプは失敗にする
+om_extract() { # <dump.gz> <out>
+  gzip -dc "$1" | awk '/^-- Current Database: `/{p = ($0 ~ /`openmetadata_db`/)} p' > "$2"
+  local st=("${PIPESTATUS[@]}")
+  [ "${st[0]}" = 0 ] && [ "${st[1]}" = 0 ] && grep -q '^CREATE TABLE' "$2" \
+    && gzip -dc "$1" | tail -3 | grep -q '^-- Dump completed'
+}
+
 if has_stage om; then
   say "[om] OpenMetadata の MySQL (openmetadata_db)"
   f="$BACKUP_DIR/openmetadata/mysql-all.sql.gz"; need_file "$f" && {
     if $APPLY; then
-      ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=0 >/dev/null
       tmp="$(mktemp)"
-      gzip -dc "$f" | awk '/^-- Current Database: `/{p = ($0 ~ /`openmetadata_db`/)} p' > "$tmp"
+      if ! om_extract "$f" "$tmp"; then fail "openmetadata_db のダンプを取り出せない (何も変更していません)"; rm -f "$tmp"; else
       echo "  openmetadata_db のダンプ: $(wc -l < "$tmp" | tr -d ' ') 行"
+      ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=0 >/dev/null
       ocs DH -n "$NS_OM" exec mysql-84-0 -- sh -c 'mysql -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)" -e "DROP DATABASE IF EXISTS openmetadata_db" 2>/dev/null'
       if ocs DH -n "$NS_OM" exec -i mysql-84-0 -- sh -c 'mysql -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)" 2>/dev/null' < "$tmp"; then ok "openmetadata_db を戻しました"; else fail "MySQL への流し込みに失敗"; fi
       rm -f "$tmp"
       ocs DH -n "$NS_OM" scale deploy openmetadata --replicas=1 >/dev/null && ok "openmetadata を起動しました"
       warn "このあと、検索インデックスを再構築してください (OpenMetadata の Settings > Search、または openmetadata.sh)"
+      fi
     else echo "  [計画] openmetadata を 0 に → openmetadata_db を DROP → mysql-all の openmetadata_db 部分だけを流し込む → 1 に戻す"; fi; }
 fi
 
