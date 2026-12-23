@@ -54,6 +54,10 @@ tekton-pipelines/  datamesh-dataproducts/  developerhub-skeleton/  datamesh-ai-a
 - ユーザー名は既定で `admin` です (変更は `./droneshop.sh init --user NAME`)。パスワードの入力を求める行を表示してから `oc login` が `Password:` を出します。
 - **パスワードはどこにも保存しません** (`oc login` の標準プロンプトで入力)。`clusters.env` には API URL と
   kubeconfig のパスだけが入ります。セッションが切れたら `./droneshop.sh login` で再入力します。
+- サイトの登録のあと、続けて、次の 2 つを確認します (どちらも任意)。
+  - **ディスク拡張**: 目標サイズ (GiB) と、サイトごとの AWS プロファイル名を聞きます。`aws sts get-caller-identity --profile <名前>` で接続を確かめ、アカウントを表示します。`clusters.env` に書くのは、`DISK_SIZE_GB` と `SITE_<X>_AWS_PROFILE` (プロファイル名) だけです。空 Enter なら、広げません。
+  - **GitHub の認証**: `GITHUB_TOKEN` の環境変数か、`gh auth login` 済みかを確かめるだけです。**トークンは、聞かず、保存しません。**
+  - AWS のアクセスキーも、聞かず、書きません (プロファイルは、`aws configure --profile <名前>` などで、先に用意します)。
 - 再実行すると既存の `clusters.env` を `clusters.env.bak` に退避し、`SITE_*` 以外の設定 (`APPS_*` など) は引き継ぎます。
 
 手で作る場合:

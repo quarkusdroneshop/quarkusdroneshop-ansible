@@ -640,6 +640,47 @@ cmd_stages() {
 #   パスワードは保存しない。サイトごとの kubeconfig (.droneshop/kubeconfig-<SITE>) に
 #   ログイン済みセッションだけを残し、clusters.env には API URL とパスだけを書く。
 # ----------------------------------------------------------------------------
+# init の続き: ディスク拡張用の AWS プロファイルと、GitHub の認証の確認 (どちらも任意)。
+# AWS のキーや GitHub のトークンは、聞かないし、ファイルにも書かない (プロファイル名と、目標サイズだけを clusters.env に書く)。
+# 結果は INIT_EXTRA (clusters.env に追記する行) に入れる
+init_aws_github() {
+    local sites="$1" size site def prof acct have_aws=0
+    INIT_EXTRA=""
+    echo
+    echo "ノードのルートディスク (EBS) を up の disk ステージで広げる設定 (任意)。広げないときは、空 Enter。"
+    def="${DISK_SIZE_GB:-}"
+    read -rp "目標サイズ GiB${def:+ [$def]}: " size; size="${size:-$def}"
+    case "$size" in
+        '') ;;
+        *[!0-9]*) warn "  整数ではないため、飛ばします"; size="" ;;
+    esac
+    if [ -n "$size" ]; then
+        INIT_EXTRA="${INIT_EXTRA}DISK_SIZE_GB=${size}
+"
+        if command -v aws >/dev/null 2>&1; then have_aws=1
+        else warn "  aws CLI が無いため、プロファイルの確認はできません (名前だけ保存します)"; fi
+        for site in $sites; do
+            def="$(site_cfg "$site" AWS_PROFILE)"
+            read -rp "  [$site] AWS プロファイル名${def:+ [$def]} (空 Enter でこのサイトは飛ばす): " prof; prof="${prof:-$def}"
+            if [ -z "$prof" ]; then echo "  → $site のディスク拡張は飛ばします"; continue; fi
+            if [ "$have_aws" = 1 ]; then
+                if acct="$(aws sts get-caller-identity --profile "$prof" --query Account --output text 2>&1)"; then
+                    ok "  $site: プロファイル $prof で AWS に接続できました (アカウント $acct)"
+                else
+                    warn "  $site: プロファイル $prof で AWS に接続できませんでした (名前は保存します): $(printf '%s' "$acct" | head -1)"
+                fi
+            fi
+            INIT_EXTRA="${INIT_EXTRA}SITE_${site}_AWS_PROFILE=${prof}
+"
+        done
+    fi
+    echo
+    echo "GitHub の認証 (確認だけ。トークンは、保存しません):"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then ok "  GITHUB_TOKEN: 環境変数にあります"
+    elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then ok "  gh: ログイン済みです (up の中で、トークンを自動で取得します)"
+    else warn "  GitHub の認証がありません。\`gh auth login\` を実行するか、GITHUB_TOKEN を環境に設定してください (無くても、deploy 中に聞かれます)"; fi
+}
+
 cmd_init() {
     local site label api choice kc user cur_server cfg_sites="" lines="" tmp
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
@@ -692,15 +733,17 @@ SITE_${site}_KUBECONFIG=${kc}
     done
 
     [ -n "$cfg_sites" ] || die "登録されたサイトがありません"
+    init_aws_github "${cfg_sites# }"
 
     tmp="$(mktemp)"
     {
         echo "# droneshop.sh init で生成 ($(date '+%Y-%m-%d %H:%M'))。認証情報は含みません (kubeconfig のパスのみ)"
         echo "SITES=\"${cfg_sites# }\""
         printf '%s' "$lines"
+        printf '%s' "$INIT_EXTRA"
         if [ -f "$CONFIG_FILE" ]; then
             echo
-            grep -vE '^(SITES|SITE_[A-Z]+_(API|TOKEN|USER|PASSWORD|KUBECONFIG))=' "$CONFIG_FILE" | grep -vE '^# droneshop.sh init' || true
+            grep -vE '^(SITES|DISK_SIZE_GB|SITE_[A-Z]+_(API|TOKEN|USER|PASSWORD|KUBECONFIG|AWS_PROFILE))=' "$CONFIG_FILE" | grep -vE '^# droneshop.sh init' || true
         fi
     } > "$tmp"
     if [ -f "$CONFIG_FILE" ]; then cp -p "$CONFIG_FILE" "$CONFIG_FILE.bak"; fi
