@@ -455,16 +455,6 @@ finalizer を除去して強制削除します。`jq` が必要です。
 
 ---
 
-## E2E テスト (Cypress)
-
-全商品を購入する E2E テストが含まれています。
-
-```bash
-./cypress-tests.sh
-```
-
----
-
 ## ライセンス
 
 GPLv3

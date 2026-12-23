@@ -190,14 +190,6 @@ Webアプリをデプロイしたドメインに「quarkusdroneshop-web」とい
 オーダが成功すれば「Orders」のリストに表示され、バックエンドサービスがオーダを処理していきます。
 Readyになったオーダは削除されていきます。
 
-#### Cypressによる自動テスト
-上記の一連の操作をE2Eテストツールにより実行します。
-すべての商品を購入していきます。
-
-```
-./cypress-tests.sh
-```
-
 ### OpenMetadataの準備
 最適なドメインににて、OpenMetadataをインストールします。
 openmetadataプロジェクトが作成され、OpenMetadataがインストールされます。
