@@ -14,7 +14,6 @@ consolechannel: stable
 config_location: "/tmp/"
 kafka_cluster_name: shop-cluster
 domain: ocp4.example.com
-ocp_apps_domain: "apps.{{ domain }}"
 branch: master # for developmemt change to dev
 
 # Helm Chart Version 
@@ -62,9 +61,6 @@ storeid: TOKYO
 #Quarkus counter logging level
 quarkus_log_level: INFO
 quarkusdroneshop_log_level: DEBUG
-
-# OpenShift Storage
-odf_version: "stable-4.12"
 
 # Settings for ACM (Advanced Cluster Management) multi-cluster hub
 # acm_channel / acmstartingCSV are resolved at runtime from the operator's
