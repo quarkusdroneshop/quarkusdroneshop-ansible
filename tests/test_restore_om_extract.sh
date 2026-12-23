@@ -5,12 +5,13 @@ ok=0; ng=0
 check() { if "${@:2}"; then ok=$((ok+1)); echo "  OK   $1"; else ng=$((ng+1)); echo "  NG   $1"; fi; }
 W="$(mktemp -d)"; trap 'command rm -rf "$W"' EXIT
 sed -n '/^om_extract() {/,/^}/p' "$S" > "$W/f.sh"
-{ echo '-- Current Database: `other`'; echo 'x'; echo '-- Current Database: `openmetadata_db`'; echo 'CREATE TABLE t (a int);'
+{ echo '/*!40014 SET FOREIGN_KEY_CHECKS=0 */;'; echo '-- Current Database: `other`'; echo 'x'; echo '-- Current Database: `openmetadata_db`'; echo 'CREATE TABLE t (a int);'
   printf "INSERT INTO t VALUES ('\\377\\376\\200');\n"; echo 'LAST;'; echo '-- Dump completed on 2026'; } > "$W/d.sql"
-gzip -c "$W/d.sql" > "$W/ok.gz"; head -5 "$W/d.sql" | gzip -c > "$W/cut.gz"
+gzip -c "$W/d.sql" > "$W/ok.gz"; head -6 "$W/d.sql" | gzip -c > "$W/cut.gz"
 ex() { LANG=ja_JP.UTF-8 bash -c 'export LC_ALL=C; . "$1"; om_extract "$2" "$3"' _ "$W/f.sh" "$1" "$W/out"; }
 ex "$W/ok.gz"; r=$?
 check "バイナリを含んでも最後まで取り出す" bash -c "[ $r = 0 ] && LC_ALL=C grep -q '^LAST;' '$W/out' && ! grep -q '^x$' '$W/out'"
+check "先頭の設定を残す" grep -aq 'FOREIGN_KEY_CHECKS=0' "$W/out"
 ex "$W/cut.gz"; r=$?
 check "途中で切れたダンプは失敗" [ $r != 0 ]
 check "スクリプトは LC_ALL=C にしている" grep -qx 'export LC_ALL=C' "$S"

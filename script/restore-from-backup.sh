@@ -198,7 +198,8 @@ fi
 
 # mysqldump 全体から openmetadata_db の部分を取り出す。gzip/awk の失敗や、途中で切れたダンプは失敗にする
 om_extract() { # <dump.gz> <out>
-  gzip -dc "$1" | awk '/^-- Current Database: `/{p = ($0 ~ /`openmetadata_db`/)} p' > "$2"
+  # 先頭の設定 (FOREIGN_KEY_CHECKS=0、SET NAMES など) も残す。無いと、外部キーの順序で失敗する
+  gzip -dc "$1" | awk 'BEGIN{p=1} /^-- Current Database: `/{p = ($0 ~ /`openmetadata_db`/)} p' > "$2"
   local st=("${PIPESTATUS[@]}")
   [ "${st[0]}" = 0 ] && [ "${st[1]}" = 0 ] && grep -q '^CREATE TABLE' "$2" \
     && gzip -dc "$1" | tail -3 | grep -q '^-- Dump completed'
