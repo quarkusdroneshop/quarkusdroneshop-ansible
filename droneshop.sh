@@ -1014,9 +1014,13 @@ start_semaphore() {
         if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] semaphore/.env を、ランダムな値で作る (権限 0600)"
         else gen_semaphore_env "$dir" || return 0; fi
     fi
+    # docker compose (プラグイン) → docker-compose → Docker Desktop が持つ Compose の順に、実際に動くものを選ぶ。
+    # (Docker Desktop では、docker-compose が壊れたリンクで、docker compose も使えないことがある)
+    local desktop="${DOCKER_COMPOSE_BIN:-/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose}"
     if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then compose=(docker compose)
-    elif command -v docker-compose >/dev/null 2>&1; then compose=(docker-compose)
-    else warn "  docker compose が見つかりません。Semaphore は起動しません"; return 0; fi
+    elif command -v docker-compose >/dev/null 2>&1 && docker-compose version >/dev/null 2>&1; then compose=(docker-compose)
+    elif [ -x "$desktop" ] && "$desktop" version >/dev/null 2>&1; then compose=("$desktop")
+    else warn "  動く docker compose が見つかりません。Semaphore は起動しません (docker compose / docker-compose / Docker Desktop の Compose を探しました)"; return 0; fi
     if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "  [dry-run] (cd semaphore && ${compose[*]} up -d --build)"; return 0; fi
     say "Semaphore UI を起動します (docker)"
     if ( cd "$dir" && "${compose[@]}" up -d --build ); then
