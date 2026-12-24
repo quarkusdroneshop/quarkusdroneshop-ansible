@@ -52,7 +52,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #result .lk a{display:inline-block;margin:0 12px 3px 0;font-size:12px;color:#3b6fd4}#result .lk span{font-size:11px;color:var(--sub);margin-right:4px}
 #result pre{background:#f3f3f6;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
 #result .fl{border-color:#e9a39d}#result button{font-size:12px;padding:5px 10px;margin-right:6px}
-</style></head><body>
+.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}#anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}</style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="cfgBtn" class="setbtn" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
 <main>
 <section>
@@ -60,7 +60,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
   <p><button id="tsave" title="いまの操作・サイト・ステージ・入力項目を、テンプレートとして保存します">現在の条件を保存</button> <button id="tdel" hidden>このテンプレートを削除</button></p>
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
-  <div id="upOnly"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details>
+  <div id="upOnly"><div id="stagePart"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details></div>
     <h2>実行方法</h2><label title="チェックしたステージ (複数なら、いちばん上のもの) から、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button></p>
@@ -192,20 +192,22 @@ function tplVars(){const o={};document.querySelectorAll("#tvars [data-n]").forEa
 function applyReq(r){$("command").value=r.command;$("command").onchange();
   document.querySelectorAll("#sites input,#stages input").forEach(i=>{const set=i.closest("#sites")?r.sites:r.stages;i.checked=(set||[]).includes(i.value);});
   $("dry").checked=r.dryRun!==false;$("fromHere").checked=!!r.fromHere;$("stages").onchange();}
-$("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();$("tdel").hidden=!(t&&t.user);if(!t)return;
+$("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();$("tdel").hidden=!(t&&t.user);if(!t)return;if(t.problems&&t.problems.length){const w=document.createElement("div");w.className="loginres ng";w.textContent="⚠ いまの droneshop.sh と合いません: "+t.problems.join(" / ");$("tvars").append(w);}
   applyReq(t);
   for(const v of t.vars){const l=document.createElement("label"),sp=document.createElement("span");sp.textContent=v.label||v.name;
     let e;if(v.choices){e=document.createElement("select");for(const c of v.choices){const o=document.createElement("option");o.value=o.textContent=c;e.append(o);}}
     else{e=document.createElement("input");e.type="text";if(v.pattern)e.pattern=v.pattern;}
     e.value=v.default||e.value;e.dataset.n=v.name;l.append(sp,e);$("tvars").append(l);}};
-$("command").onchange=()=>{$("upOnly").hidden=$("command").value!=="up";};
+let RISK={};
+$("command").onchange=()=>{const c=$("command").value;$("upOnly").hidden=!(c==="up"||RISK[c]);$("stagePart").hidden=c!=="up";};
 $("run").onclick=async()=>{
   const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked,template:$("tpl").value||undefined,vars:tplVars()};
+  if(RISK[req.command]&&!req.dryRun){if(!confirm(`実際に実行します: ${NAMES[req.command]||req.command}\nサイト: ${req.sites.join(",")||"全部"}\n${RISK[req.command]==="danger"?"破壊的になりうる操作です。元に戻せないことがあります。\n":""}よろしいですか？`))return;if(RISK[req.command]==="danger")req.confirmDanger=true;}
   if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
 async function loadTpls(sel){const m=await api("/api/meta");TPLS=m.templates||[];$("tpl").replaceChildren(new Option("(使わない)",""));
-  for(const t of TPLS)$("tpl").append(new Option((t.user?"★ ":"")+t.name,t.id));$("tpl").value=sel||"";$("tpl").onchange();}
+  for(const t of TPLS)$("tpl").append(new Option((t.problems&&t.problems.length?"⚠ ":"")+(t.user?"★ ":"")+t.name,t.id));$("tpl").value=sel||"";$("tpl").onchange();}
 $("tsave").onclick=async()=>{const name=prompt("テンプレートの名前 (40 文字まで)");if(!name)return;
   const vars=tplVars(),keep=vars?Object.assign({},vars):undefined;
   try{const t=await api("/api/templates",{name,command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked,template:vars?$("tpl").value:undefined,vars});
@@ -213,6 +215,38 @@ $("tsave").onclick=async()=>{const name=prompt("テンプレートの名前 (40 
     await loadTpls(t.id);$("msg").textContent="保存しました: "+t.name;}catch(e){$("msg").textContent=e.message;}};
 $("tdel").onclick=async()=>{const id=$("tpl").value;if(!id||!confirm("このテンプレートを削除します。"))return;
   try{await api(`/api/templates/${id}/delete`,{});await loadTpls("");$("msg").textContent="削除しました";}catch(e){$("msg").textContent=e.message;}};
+
+// 解析タブ: droneshop.sh を読んだ結果。許可したコマンドだけが、実行できる
+let AN=null;
+const RISKT={safe:"読み取り",change:"変更する",danger:"破壊的"};
+function analysisPane(){const box=el("div");box.id="anBox";box.append(el("p","note","解析しています…"));
+  api("/api/analysis").then(v=>{AN=v;drawAnalysis(box,v);}).catch(e=>{box.replaceChildren(el("p","note","解析できません: "+e.message));});return [box];}
+function drawAnalysis(box,v){box.replaceChildren();const c=v.current,d=v.diff;
+  box.append(el("p","note",`${c.script}  sha256 ${c.scriptSha256.slice(0,8)}  ·  最後に採用: ${v.adoptedAt?new Date(v.adoptedAt*1000).toLocaleString():"まだ採用していません"}`));
+  if(!d.first){const ch=[];for(const k of ["commands","options","vars"])for(const x of ["added","removed"])if(d[k]&&d[k][x].length)ch.push(`${{commands:"コマンド",options:"オプション",vars:"設定変数"}[k]} ${x==="added"?"増":"減"}: ${d[k][x].join(", ")}`);
+    if(d.stages.added.length)ch.push("ステージ 増: "+d.stages.added.join(", "));if(d.stages.removed.length)ch.push("ステージ 減: "+d.stages.removed.join(", "));if(d.stages.reordered)ch.push("ステージの順番が変わりました");
+    box.append(el("div","loginres "+(ch.length?"ng":"ok"),ch.length?"採用したときからの変更: "+ch.join(" / "):"✓ 採用したときから、変更はありません"));}
+  box.append(el("h4","","コマンド"));const t=el("table");t.className="antab";
+  for(const x of c.commands){const tr=el("tr"),ck=document.createElement("input");ck.type="checkbox";ck.dataset.cmd=x.name;
+    const fx=document.createElement("input");fx.type="text";fx.placeholder="固定の引数 (任意)";fx.dataset.fix=x.name;fx.value=x.fixedArgs||"";
+    const badge=el("span","rk "+x.risk,RISKT[x.risk]);let state;
+    if(x.builtin){ck.checked=true;ck.disabled=true;state=el("span","note","最初から使えます");}
+    else if(!x.runnable){ck.disabled=true;fx.disabled=true;state=el("span","note",x.interactive?"対話が要るため、使えません":"本体に分岐がないため、使えません");}
+    else{ck.checked=x.allowed;state=el("span","note","");}
+    const nm=el("td");nm.append(el("b","",x.name),document.createTextNode(" "),badge);const sm=el("td","",x.summary||"");sm.append(el("div","note",x.args||""));
+    const al=el("td");al.append(ck);const fxc=el("td");if(!x.builtin&&x.runnable)fxc.append(fx);else fxc.append(state);
+    tr.append(nm,sm,al,fxc);t.append(tr);}
+  box.append(t);
+  box.append(el("h4","","オプション"));box.append(el("div","note",c.options.map(o=>o.flag+(o.takesValue?" <値>":"")+(o.summary?`  (${o.summary})`:"")).join("\n")));box.lastChild.style.whiteSpace="pre-wrap";
+  box.append(el("h4","","ステージ (up の順)"));box.append(el("div","note",c.stages.map((s,i)=>`${i+1}. ${s}`).join("  ")));
+  box.append(el("h4","","設定変数 (秘密らしい名前は、除いています)"));box.append(el("div","note",c.vars.map(x=>`${x.name}=${x.default||"(なし)"}${x.description?"  # "+x.description:""}`).join("\n")));box.lastChild.style.whiteSpace="pre-wrap";
+  const bt=el("div","awsbtn");const ad=el("button","","採用して保存"),tp=el("button","","解析結果をテンプレートに登録"),rs=el("button","","再解析");[ad,tp,rs].forEach(b=>b.type="button");
+  ad.onclick=async()=>{const allow={};box.querySelectorAll("[data-cmd]").forEach(k=>{if(k.disabled)return;allow[k.dataset.cmd]={enabled:k.checked,args:(box.querySelector(`[data-fix="${k.dataset.cmd}"]`)||{value:""}).value.trim()};});
+    try{const r=await api("/api/analysis/adopt",{allow});$("cfgMsg").textContent="採用しました。許可したコマンド: "+(r.enabled.join(", ")||"なし");const m=await api("/api/meta");RISK=m.risk||{};$("command").replaceChildren();for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}$("command").onchange();
+      TPLS=m.templates||[];await loadTpls($("tpl").value);AN=await api("/api/analysis");drawAnalysis(box,AN);}catch(e){$("cfgMsg").textContent=e.message;}};
+  tp.onclick=async()=>{const name=prompt("テンプレートの名前 (例: 標準構成)");if(!name)return;try{const r=await api("/api/analysis/template",{name});$("cfgMsg").textContent="テンプレートに登録しました: "+r.name;await loadTpls(r.id);}catch(e){$("cfgMsg").textContent=e.message;}};
+  rs.onclick=()=>{box.replaceChildren(el("p","note","解析しています…"));api("/api/analysis").then(x=>{AN=x;drawAnalysis(box,x);});};
+  bt.append(ad,tp,rs);box.append(bt);}
 let CFG=null;
 // ログインの結果を、設定画面の、サイトの行に出す
 function setLogin(site,cls,text){const e=$("lg-"+site);if(e){e.className="loginres "+cls;e.textContent=text;}}
@@ -260,6 +294,7 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
     ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
     ["プラットフォーム",()=>Object.keys(CFG.source.vars).map(k=>row(k,null,CFG.source)),"source.env: platform ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。接続情報 (CLUSTER_DOMAIN_NAME・TOKEN) は、script/ocpdeploy.sh setup が自動で書くので、ここには出しません。"+(CFG.source.exists?"":" source.env はまだありません。保存すると、作られます。")],
+    ["解析",()=>analysisPane(),"droneshop.sh を読んで、コマンド・オプション・ステージ・設定変数を一覧にします。実行してよいコマンドは、ここで許可したものだけです (許可は、採用して保存したときに有効になります)。"],
     ["LLM",()=>Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k)),"外部 LLM の接続先です。API キー (LLM_API_KEY) は、ここでは扱いません。"]];
   const bar=document.createElement("div");bar.className="tabs";const panes=TABS.map(([name,mk,note],n)=>{
     const p=document.createElement("div");p.className="pane";p.hidden=n>0;const nt=document.createElement("p");nt.className="note";nt.textContent=note;p.append(nt,...mk());
@@ -279,8 +314,8 @@ $("cmp").onclick=async()=>{try{$("msg").textContent="";const m=await api("/api/r
 $("prune").onclick=async()=>{if(confirm("新しい 10 件を残して、古い履歴とログを削除します。")){try{const j=await api("/api/runs/prune",{keep:10});$("msg").textContent=j.deleted+" 件を削除しました";refresh();}catch(e){$("msg").textContent=e.message;}}};
 $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。途中の状態が残ることがあります。")){await api("/api/stop",{});refresh();}};
 (async()=>{const m=await api("/api/meta");
-  TPLS=m.templates||[];for(const t of TPLS){const o=document.createElement("option");o.value=t.id;o.textContent=t.name;$("tpl").append(o);}
-  for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c];$("command").append(o);}
+  RISK=m.risk||{};TPLS=m.templates||[];for(const t of TPLS){const o=document.createElement("option");o.value=t.id;o.textContent=(t.problems&&t.problems.length?"⚠ ":"")+(t.user?"★ ":"")+t.name;$("tpl").append(o);}
+  for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}
   checks("sites",m.sites);checks("stages",m.stages);
   const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};$("stages").onchange=sum;$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>

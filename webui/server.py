@@ -37,6 +37,8 @@ COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "login": ["login", "--web"],
 }
 HEADER = "X-Droneshop-UI"
+import analyze  # noqa: E402  (droneshop.sh の解析)
+EXAMPLE = ROOT / "clusters.env.example"
 CONFIG = Path(os.environ.get("DRONESHOP_CONFIG", ROOT / "clusters.env"))
 # 画面から変えられる設定 (clusters.env の、秘密でないもの)。名前 → (説明, 値の形式)。サイトごとの API URL と AWS プロファイルは、別に扱う
 URL = r"https://[A-Za-z0-9.-]+(:[0-9]{2,5})?/?"
@@ -294,9 +296,14 @@ def load_json_list(path):
 def templates():
     """テンプレート (templates.json + 画面から保存した分)。秘密らしい名前の変数は、読み込まない (秘密は、キーチェーンに入れる)"""
     out = []
+    cur = current_analysis()
+    cmds = {**COMMANDS, **allowed_commands(cur)}
     mine = [dict(t, user=True) for t in load_json_list(user_file()) if isinstance(t, dict)]
     for t in load_json_list(TEMPLATES_FILE) + mine:
-        if not isinstance(t, dict) or t.get("command") not in COMMANDS or not isinstance(t.get("id"), str):
+        if not isinstance(t, dict) or not isinstance(t.get("id"), str):
+            continue
+        t["problems"] = template_problems(t, cur, cmds)  # いまの droneshop.sh と合わない点 (画面に ⚠ で出す)
+        if t.get("command") not in cmds:
             continue
         t["vars"] = [v for v in t.get("vars", []) if isinstance(v, dict) and VAR_NAME.fullmatch(str(v.get("name", "")))
                      and not SECRETISH.search(v["name"])]
@@ -380,12 +387,143 @@ def stages():
     return [s.split(":")[0] for s in m.group(1).split()] if m else []
 
 
+# ---- droneshop.sh の解析 (マニフェスト) と、実行を許可したコマンド ----------------------------------------------------
+def manifest_file():
+    return STATE.parent / "webui-manifest.json"   # 「採用」した解析結果。差の確認と、テンプレートの古さの検査に使う
+
+
+def allow_file():
+    return STATE.parent / "webui-allow.json"      # 実行を許可したコマンド {名前: {"enabled": true, "args": "固定の引数"}}
+
+
+def current_analysis():
+    return analyze.analyze(SCRIPT, EXAMPLE)
+
+
+def adopted_manifest():
+    try:
+        return json.loads(manifest_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def allowed_commands(cur=None):
+    """許可したコマンド → droneshop.sh の引数。いまの droneshop.sh に分岐があり、対話が要らないものだけ (消えたコマンドは、自動で無効)"""
+    try:
+        allow = json.loads(allow_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    cur = cur or current_analysis()
+    ok = {c["name"]: c for c in cur["commands"] if c["runnable"]}
+    out = {}
+    for name, a in (allow if isinstance(allow, dict) else {}).items():
+        if isinstance(a, dict) and a.get("enabled") and name in ok and name not in COMMANDS:
+            out[name] = [name, *str(a.get("args", "")).split()]
+    return out
+
+
+def commands():
+    return {**COMMANDS, **allowed_commands()}
+
+
+ARGS_OK = re.compile(r"[A-Za-z0-9 ._:/=,-]{0,60}")
+
+
+def save_adoption(req):
+    """解析結果を採用する。許可するコマンドは、いまの解析で実行できるものだけ。固定の引数は、検査する"""
+    cur = current_analysis()
+    ok = {c["name"]: c for c in cur["commands"] if c["runnable"]}
+    allow = req.get("allow") or {}
+    if not isinstance(allow, dict):
+        raise ValueError("許可の指定が不正です")
+    clean = {}
+    for name, a in allow.items():
+        if name in COMMANDS:
+            continue  # 最初から使えるものは、対象外
+        if name not in ok or not isinstance(a, dict):
+            raise ValueError(f"許可できないコマンドです: {name}")
+        args = a.get("args", "")
+        if not isinstance(args, str) or not ARGS_OK.fullmatch(args) or any(t.startswith("-") and t not in ("--dry-run", "--yes") and not re.fullmatch(r"--[a-z-]+", t) for t in args.split()):
+            raise ValueError(f"固定の引数が不正です: {name}")
+        clean[name] = {"enabled": bool(a.get("enabled")), "args": args.strip()}
+    base = STATE.parent
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    manifest_file().write_text(json.dumps(cur, ensure_ascii=False, indent=1), encoding="utf-8")
+    allow_file().write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+    extend_config_vars()
+    return {"adopted": True, "enabled": sorted(k for k, v in clean.items() if v["enabled"])}
+
+
+def analysis_view():
+    cur = current_analysis()
+    old = adopted_manifest()
+    try:
+        allow = json.loads(allow_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        allow = {}
+    for c in cur["commands"]:
+        c["builtin"] = c["name"] in COMMANDS
+        c["allowed"] = bool((allow.get(c["name"]) or {}).get("enabled")) if not c["builtin"] else True
+        c["fixedArgs"] = (allow.get(c["name"]) or {}).get("args", "")
+    return {"current": cur, "adoptedAt": old.get("analyzedAt") if old else None, "diff": analyze.diff(old, cur), "builtin": list(COMMANDS)}
+
+
+def extend_config_vars():
+    """採用した解析で見つかった設定変数を、設定画面で編集できるようにする (形式は、安全な文字だけ。秘密らしい名前は、解析の時点で除く)"""
+    m = adopted_manifest()
+    for v in (m or {}).get("vars", []):
+        n = v["name"]
+        if n not in CONFIG_VARS and not SECRETISH.search(n) and VAR_NAME.fullmatch(n):
+            CONFIG_VARS[n] = (v.get("description") or n, r"[A-Za-z0-9 ._:/,=+-]{0,200}")
+            CONFIG_HINTS.setdefault(n, (v.get("default") or "", v.get("default") or "(未設定)", (v.get("description") or "解析で見つかった設定です") + " (解析で追加)"))
+
+
+def template_problems(t, cur=None, cmds=None):
+    """テンプレートが、いまの droneshop.sh と合っているか。合わない点を、文で返す (空なら、合っている)"""
+    cur = cur or current_analysis()
+    out = []
+    if t.get("command") not in (cmds or commands()):
+        out.append(f"コマンド {t.get('command')} が、いまは使えません")
+    known = cur["stages"]
+    for s in t.get("stages") or []:
+        if s not in known:
+            out.append(f"ステージ {s} が、いまの droneshop.sh にありません")
+    base = t.get("baseline")
+    if base:
+        added = [s for s in known if s not in base.get("stages", [])]
+        gone = [s for s in base.get("stages", []) if s not in known]
+        if gone:
+            out.append("解析のときから無くなったステージ: " + ", ".join(gone))
+        if added:
+            out.append("解析のときから増えたステージ: " + ", ".join(added))
+    return out
+
+
+def save_analysis_template(req):
+    """いまの解析結果 (全ステージの順番・設定変数の既定値・オプション) を、テンプレートとして登録する"""
+    name = req.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+        raise ValueError("名前は 1〜40 文字で入力してください")
+    cur = current_analysis()
+    mine = load_json_list(user_file())
+    if len(mine) >= 50:
+        raise ValueError("保存できるのは 50 件までです。不要なものを削除してください")
+    t = {"id": "a-" + time.strftime("%Y%m%d%H%M%S") + f"-{len(mine)}", "name": name.strip(), "command": "up", "sites": [], "stages": [],
+         "fromHere": False, "dryRun": True, "vars": [],
+         "baseline": {"scriptSha256": cur["scriptSha256"], "analyzedAt": cur["analyzedAt"], "stages": cur["stages"],
+                      "options": [o["flag"] for o in cur["options"]], "vars": {v["name"]: v["default"] for v in cur["vars"]}}}
+    user_file().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    user_file().write_text(json.dumps(mine + [t], ensure_ascii=False, indent=1), encoding="utf-8")
+    return t
+
+
 def build_args(req):
     """画面からの指定を、droneshop.sh の引数にする。知らない値は ValueError"""
     command = req.get("command")
-    if command not in COMMANDS:
+    table = commands()
+    if command not in table:
         raise ValueError("実行できない操作です")
-    args = list(COMMANDS[command])
+    args = list(table[command])
     sites = req.get("sites") or []
     if not isinstance(sites, list) or any(s not in SITES for s in sites):
         raise ValueError("サイトの指定が不正です")
@@ -404,6 +542,17 @@ def build_args(req):
             args += ["--only", ",".join(only)]
         if req.get("dryRun", True) is not False:
             args.append("--dry-run")
+    elif command not in COMMANDS:
+        # 解析で見つかって、許可したコマンド。変更するもの (change・danger) は、既定で --dry-run。実際の実行は、画面で確認した印 (confirmDanger) が要る
+        risk = analyze.risk_of(command)
+        if risk != "safe":
+            if req.get("dryRun", True) is not False:
+                args.append("--dry-run")
+            else:
+                if risk == "danger" and req.get("confirmDanger") is not True:
+                    raise ValueError("破壊的になりうる操作です。画面で確認してから実行してください")
+                if risk == "danger":
+                    args.append("--yes")
     return args
 
 
@@ -596,12 +745,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if path == "/api/meta":
-                return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(COMMANDS), "templates": templates()})
+                return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(commands()), "risk": {c: analyze.risk_of(c) for c in commands() if c not in COMMANDS}, "templates": templates()})
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
             m = re.fullmatch(r"/api/login-status/([A-Z]+)", path)
             if m:
                 return self.send(200, check_login(m.group(1)))
+            if path == "/api/analysis":
+                return self.send(200, analysis_view())
             if path == "/api/config":
                 return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "source": {"values": read_config(SOURCE_ENV, SOURCE_VARS), "vars": {k: v[0] for k, v in SOURCE_VARS.items()},
                                                                       "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "sites": list(SITES),
@@ -638,6 +789,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
+            if self.path == "/api/analysis/adopt":
+                return self.send(200, save_adoption(req))
+            if self.path == "/api/analysis/template":
+                return self.send(201, save_analysis_template(req))
             if self.path == "/api/source-env":
                 return self.send(200, {"changed": write_config(req.get("set"), SOURCE_ENV, SOURCE_VARS, quote=False)})
             if self.path == "/api/aws":  # 保存して、接続を確かめる。応答に Secret は含めない
@@ -663,6 +818,9 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as e:
             return self.send(409, {"error": str(e)})
         self.send(404, {"error": "not found"})
+
+
+extend_config_vars()  # 採用済みの解析で見つかった設定変数を、設定画面に出す
 
 
 def main():

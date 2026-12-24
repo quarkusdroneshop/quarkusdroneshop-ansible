@@ -203,6 +203,93 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.call("/api/runs/20261224-130000-222/result")[1], {"available": False})
         self.assertEqual(self.call("/api/runs/20261224-1300/result")[0], 400)
 
+    SAMPLE = """#!/usr/bin/env bash
+# ====
+#   ./droneshop.sh up         [opts]      構築
+#   ./droneshop.sh sync       [opts]      同期する
+#   ./droneshop.sh wipe-all   [opts]      全部消す
+#   ./droneshop.sh init                   対話で登録
+#   ./droneshop.sh ghost                  分岐の無いコマンド
+#
+# 共通オプション:
+#   --site A,B     対象サイトを絞る
+#   -n, --dry-run  実行せず表示
+# ====
+set -uo pipefail
+PLAN_UP="login:ALL build:A,B deploy:ALL"
+: "${NEW_FLAG:=on}"   # 新しい設定です
+: "${API_TOKEN:=x}"
+CMD="${1:-}"; [ $# -gt 0 ] && shift
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --site)    S="$2"; shift 2 ;;
+        -n|--dry-run) DRY_RUN=1; shift ;;
+    esac
+done
+case "$CMD" in
+    up)    echo up ;;
+    sync)  echo sync ;;
+    wipe-all) echo wipe ;;
+    init)  echo init ;;
+esac
+"""
+
+    def with_script(self, text):
+        old = server.SCRIPT
+        p = W / "analyzed.sh"
+        p.write_text(text)
+        server.SCRIPT = p
+        self.addCleanup(lambda: setattr(server, "SCRIPT", old))
+        for f in (server.manifest_file(), server.allow_file()):
+            f.unlink(missing_ok=True)
+
+    def test_analysis_and_allow(self):
+        self.with_script(self.SAMPLE)
+        v = self.call("/api/analysis")[1]
+        cmds = {c["name"]: c for c in v["current"]["commands"]}
+        self.assertEqual((cmds["sync"]["risk"], cmds["wipe-all"]["risk"], cmds["up"]["risk"]), ("change", "danger", "change"))
+        self.assertFalse(cmds["init"]["runnable"])    # 対話が要るものは、実行できない
+        self.assertFalse(cmds["ghost"]["runnable"])   # 分岐が無いものは、実行できない
+        self.assertEqual(v["current"]["stages"], ["login", "build", "deploy"])
+        self.assertEqual([o["flag"] for o in v["current"]["options"]], ["--site", "--dry-run"])
+        names = [x["name"] for x in v["current"]["vars"]]
+        self.assertIn("NEW_FLAG", names); self.assertNotIn("API_TOKEN", names)  # 秘密らしい名前は、除く
+        self.assertTrue(v["diff"]["first"])
+        # 許可していないコマンドは、実行できない
+        self.assertEqual(self.call("/api/runs", {"command": "sync"})[0], 400)
+        # 許可の指定: 実行できないものと、不正な引数は、拒否する
+        self.assertEqual(self.call("/api/analysis/adopt", {"allow": {"init": {"enabled": True}}})[0], 400)
+        self.assertEqual(self.call("/api/analysis/adopt", {"allow": {"ghost": {"enabled": True}}})[0], 400)
+        self.assertEqual(self.call("/api/analysis/adopt", {"allow": {"sync": {"enabled": True, "args": "a;rm -rf"}}})[0], 400)
+        status, r = self.call("/api/analysis/adopt", {"allow": {"sync": {"enabled": True, "args": ""}, "wipe-all": {"enabled": True}}})
+        self.assertEqual((status, r["enabled"]), (200, ["sync", "wipe-all"]))
+        self.assertIn("sync", self.call("/api/meta")[1]["commands"])
+        self.assertEqual(server.build_args({"command": "sync"}), ["sync", "--dry-run"])             # 既定は dry-run
+        self.assertEqual(server.build_args({"command": "sync", "dryRun": False, "sites": ["A"]}), ["sync", "--site", "A"])
+        with self.assertRaises(ValueError):                                                          # 破壊的なものは、確認の印が要る
+            server.build_args({"command": "wipe-all", "dryRun": False})
+        self.assertEqual(server.build_args({"command": "wipe-all", "dryRun": False, "confirmDanger": True}), ["wipe-all", "--yes"])
+        # droneshop.sh が変わると、許可は自動で無効になり、差が出る
+        self.with_script(self.SAMPLE.replace("    sync)  echo sync ;;\n", "").replace("login:ALL ", ""))
+        server.manifest_file().write_text(json.dumps(server.analyze.analyze(W / "analyzed.sh")))
+        with self.assertRaises(ValueError):
+            server.build_args({"command": "sync"})
+
+    def test_template_stale_and_analysis_template(self):
+        self.with_script(self.SAMPLE)
+        status, t = self.call("/api/analysis/template", {"name": "標準構成"})
+        self.assertEqual(status, 201)
+        self.assertEqual(t["baseline"]["stages"], ["login", "build", "deploy"])
+        got = next(x for x in self.call("/api/meta")[1]["templates"] if x["id"] == t["id"])
+        self.assertEqual(got["problems"], [])
+        self.with_script(self.SAMPLE.replace("build:A,B ", "build:A,B package:ALL "))
+        got = next(x for x in self.call("/api/meta")[1]["templates"] if x["id"] == t["id"])
+        self.assertTrue(any("増えたステージ: package" in p for p in got["problems"]))
+        self.with_script(self.SAMPLE.replace("login:ALL ", ""))
+        old = {"id": "x", "command": "up", "stages": ["login"]}
+        self.assertTrue(any("ステージ login が" in p for p in server.template_problems(old)))
+        self.call(f"/api/templates/{t['id']}/delete", {})
+
     def test_delete_and_prune(self):
         ids = []
         for _ in range(3):
