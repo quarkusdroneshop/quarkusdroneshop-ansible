@@ -46,7 +46,7 @@
 # =============================================================================
 set -uo pipefail
 
-RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KC_DIR="$HERE/../.droneshop"
 # macOS の bash 3.2 でも動くよう、連想配列は使わない

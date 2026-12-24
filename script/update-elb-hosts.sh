@@ -42,11 +42,7 @@ NAMESPACE="quarkusdroneshop-demo"
 LISTENERS_DIR="${REPO_ROOT}/openshift"
 NETWORKPOLICY_FILE="${WORKSPACE_ROOT}/datamesh-ai-agent-platform/deployment/kustomize/base/networkpolicy.yaml"
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[0;33m'
-RESET='\033[0m'
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 
 usage() {
     echo "Usage: $0 <a|b|c>" >&2

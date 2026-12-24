@@ -23,7 +23,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 WORKSPACE="${WORKSPACE_DIR:-$(cd "$REPO_ROOT/.." && pwd)}"
-GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; RED='\033[0;31m'; RESET='\033[0m'
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 DEMO_NS="${DEMO_NS:-quarkusdroneshop-demo}"
 GITOPS_NS="openshift-gitops"
 ARGOCD_CR="openshift-gitops"

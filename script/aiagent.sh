@@ -55,12 +55,7 @@ MODEL_NAME="${VLLM_MODEL_NAME:-Qwen/Qwen3-8B}"
 MODEL_DISPLAY_NAME="${VLLM_MODEL_DISPLAY_NAME:-qwen3-8b}"
 
 # ─── カラー定義 ────────────────────────────────────────────────────────────────
-RED="\033[31m"
-GREEN="\033[32m"
-BLUE="\033[34m"
-YELLOW="\033[33m"
-CYAN="\033[36m"
-RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"

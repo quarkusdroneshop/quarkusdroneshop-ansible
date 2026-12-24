@@ -20,7 +20,7 @@ set -uo pipefail
 #   ENSURE_HOURS  確保したあと、自動で止まる時間 (EC2 側。既定 4)
 # =============================================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 APPLY="${APPLY:-0}"
 export GPU_TYPES="${GPU_TYPES:-g6e.12xlarge g6e.24xlarge p4d.24xlarge}"
 GPU_ONLY="${GPU_ONLY:-}"

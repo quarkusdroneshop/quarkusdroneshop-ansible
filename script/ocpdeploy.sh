@@ -45,11 +45,7 @@ ENV_FILE="source.env"
 source "${SCRIPT_DIR}/lib/noninteractive.sh"
 
 # 色を変数に格納
-RED="\033[31m"
-GREEN="\033[32m"
-BLUE="\033[34m"
-YELLOW="\033[33m"
-RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"

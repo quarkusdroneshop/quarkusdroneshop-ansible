@@ -44,7 +44,7 @@ KC_NS="keycloak"
 KC_REALM="sso"                         # A/B/C の Keycloak のレルム (Trino 用クライアントがある)
 TRINO_CLIENT="datamesh-console-trino"
 
-RED=$'\033[31m'; GREEN=$'\033[32m'; BLUE=$'\033[34m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 say()  { printf '%s\n' "${BLUE}$*${RESET}"; }
 ok()   { printf '%s\n' "${GREEN}$*${RESET}"; }
 warn() { printf '%s\n' "${YELLOW}$*${RESET}" >&2; }

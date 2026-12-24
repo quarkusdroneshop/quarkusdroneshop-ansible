@@ -31,7 +31,7 @@ CONSOLE_DIR="${DATAMESH_CONSOLE_DIR:-$REPO_ROOT/../datamesh-console}"
 NS="${DATAMESH_CONSOLE_NS:-datamesh-console}"
 APP="datamesh-console"
 
-RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 
 usage() {
     echo "使用方法: $0 {deploy|status|cleanup}"

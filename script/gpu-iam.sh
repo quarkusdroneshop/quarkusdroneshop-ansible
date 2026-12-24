@@ -17,7 +17,7 @@ set -uo pipefail
 # =============================================================================
 CMD="${1:-plan}"
 case "$CMD" in plan|apply|delete) ;; *) echo "使用方法: $0 {plan|apply|delete}   (apply / delete は APPLY=1)"; exit 1 ;; esac
-RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 APPLY="${APPLY:-0}"
 IAM_USER="${GPU_IAM_USER:-droneshop-gpu-agent}"
 POLICY_NAME="droneshop-gpu-llm"

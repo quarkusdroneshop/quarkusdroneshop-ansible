@@ -21,7 +21,7 @@ set -euo pipefail
 
 GPU_REPLICAS="${GPU_REPLICAS:-1}"
 MAPI_NS="openshift-machine-api"
-RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 
 case "${1:-}" in operators|node|all|status|cleanup) ;; *) echo "使用方法: $0 {operators|node|all|status|cleanup}"; exit 1 ;; esac
 oc whoami &>/dev/null || { echo -e "${RED}OpenShift にログインしていません${RESET}" >&2; exit 1; }

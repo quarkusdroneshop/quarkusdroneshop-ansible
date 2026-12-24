@@ -34,7 +34,7 @@ set -uo pipefail
 
 CMD="${1:-}"
 case "$CMD" in scan|up|status|url|down) ;; *) echo "使用方法: $0 {scan|up|status|url|down}   (up / down は APPLY=1 で実行。url は、接続先の URL だけを出す)"; exit 1 ;; esac
-RED="\033[31m"; GREEN="\033[32m"; BLUE="\033[34m"; YELLOW="\033[33m"; RESET="\033[0m"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 STATE_DIR="${STATE_DIR:-$ROOT_DIR/.droneshop}"
