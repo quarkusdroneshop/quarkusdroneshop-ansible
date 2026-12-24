@@ -166,6 +166,9 @@ platform_native() {
     )
 }
 
+# sed -i は、BSD (macOS) と GNU (Linux のコンテナ) で、引数が違う。GNU で sed -i '' と書くと、'' が式になり、何も書き換わらずに、古い値が残る
+sed_i() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi; }
+
 ocp_setup() {
     echo "セットアップ開始..."
 
@@ -177,12 +180,12 @@ ocp_setup() {
     source "$REPO_ROOT/script/lib/env-file.sh"; env_file_repair "$REPO_ROOT/$ENV_FILE"
     # source.env の CLUSTER_DOMAIN_NAME と TOKEN を更新（行が無ければ追加する）
     if grep -q "^CLUSTER_DOMAIN_NAME=" "$REPO_ROOT/$ENV_FILE"; then
-        sed -i '' "s/^CLUSTER_DOMAIN_NAME=.*$/CLUSTER_DOMAIN_NAME=$DOMAIN_NAME/" "$REPO_ROOT/$ENV_FILE"
+        sed_i "s/^CLUSTER_DOMAIN_NAME=.*$/CLUSTER_DOMAIN_NAME=$DOMAIN_NAME/" "$REPO_ROOT/$ENV_FILE"
     else
         echo "CLUSTER_DOMAIN_NAME=$DOMAIN_NAME" >> "$REPO_ROOT/$ENV_FILE"
     fi
     if grep -q "^TOKEN=" "$REPO_ROOT/$ENV_FILE"; then
-        sed -i '' "s/^TOKEN=.*$/TOKEN=$DOMAIN_TOKEN/" "$REPO_ROOT/$ENV_FILE"
+        sed_i "s/^TOKEN=.*$/TOKEN=$DOMAIN_TOKEN/" "$REPO_ROOT/$ENV_FILE"
     else
         echo "TOKEN=$DOMAIN_TOKEN" >> "$REPO_ROOT/$ENV_FILE"
     fi
