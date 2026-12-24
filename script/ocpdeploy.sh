@@ -268,7 +268,8 @@ pipeline_setup() {
     fi
     # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
     require_operator "OpenShift Pipelines (Tekton)" tektonconfigs.operator.tekton.dev || return 1
-    oc delete tektonconfig config -n $CICD_NAMESPACE --ignore-not-found
+    # TektonConfig は削除しない。削除すると全 namespace の pipeline ServiceAccount が消え、
+    # 作り直した後に Operator が配り直さないことがある (B・C サイトで 0 件になった)
     oc apply -f "$REPO_ROOT/openshift/tektonconfig.yaml" -n $CICD_NAMESPACE
 
     # Tekton coschedule 無効化（複数 PVC の並列マウントを許可）
