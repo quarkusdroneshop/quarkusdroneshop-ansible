@@ -41,6 +41,17 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #cfgBody .row{display:grid;grid-template-columns:290px 1fr auto;gap:10px;align-items:start;margin:8px 0;font-size:14px}#cfgBody input{width:100%;box-sizing:border-box;font-size:15px;padding:9px 11px;border:1px solid var(--line);border-radius:6px}#cfgBody .row button{font-size:14px;padding:8px 14px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:8px 0 6px}.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:var(--sub);font-size:14px;padding:8px 16px;border-radius:0;cursor:pointer}.tabs button.on{color:inherit;border-bottom-color:#6e56cf;font-weight:600}.pane{min-height:300px}.aws{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}.aws .row{grid-template-columns:170px 1fr}.awsbtn{display:flex;gap:8px;margin-top:6px}.awsbtn button{font-size:14px;padding:8px 14px}.loginres{font-size:12px;margin-top:4px;font-weight:400;word-break:break-all}.loginres.ok{color:#2e9e5b}.loginres.ng{color:#d9443a}.awsres{margin-top:8px;font-size:13px;word-break:break-all}.awsres.ok{color:#2e9e5b}.awsres.ng{color:#d9443a}#cfgBody input.ch{border-color:#6ea8ff}#cfgBody h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}
 .note{font-size:11px;color:var(--sub)}.hint{font-size:11px;color:var(--sub);margin-top:3px;font-weight:400;line-height:1.4}#cfgBody .row label{display:block;margin:0;font-weight:600}#cfgBody input::placeholder{color:#aab;font-style:italic}
+
+#result{margin:8px 0 12px}#result .rp{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px;background:var(--card)}
+#result h4{margin:0 0 8px;font-size:12px;color:var(--sub);font-weight:600}#result .kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#result .kp div{background:#f3f3f6;border-radius:8px;padding:7px 10px}#result .kp small{display:block;font-size:11px;color:var(--sub)}#result .kp b{font-size:16px}
+#result .bd{display:inline-block;font-size:11px;padding:2px 9px;border-radius:8px;margin-right:8px}.bd.ok{background:#e3f6ea;color:#1f7a45}.bd.ng{background:#fde8e6;color:#b3362d}
+#result .sc{overflow-x:auto}#result table{border-collapse:collapse;font-size:11px;white-space:nowrap}#result th{font-weight:400;color:var(--sub);padding:3px 8px;text-align:center}
+#result td{padding:3px 8px;text-align:center;border-top:1px solid var(--line)}#result td:first-child,#result th:first-child{text-align:left;position:sticky;left:0;background:var(--card);color:var(--sub)}
+#result .o{color:#2e9e5b}#result .x{color:#d9443a;font-weight:600}#result .n{color:#aaa}
+#result .lk a{display:inline-block;margin:0 12px 3px 0;font-size:12px;color:#3b6fd4}#result .lk span{font-size:11px;color:var(--sub);margin-right:4px}
+#result pre{background:#f3f3f6;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
+#result .fl{border-color:#e9a39d}#result button{font-size:12px;padding:5px 10px;margin-right:6px}
 </style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="cfgBtn" class="setbtn" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
 <main>
@@ -56,7 +67,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
   <div class="note" id="msg"></div>
   <div class="hh"><h2>履歴</h2><button id="prune" title="新しい 10 件を残して消す">古いものを消す</button></div><ul id="runs"></ul>
 </section>
-<section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
+<section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="result" hidden></div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
 </main>
 <dialog id="cfg"><form method="dialog" id="cfgForm">
   <h3>接続先と設定 (clusters.env)</h3>
@@ -115,7 +126,46 @@ function paint(text){
   }
   return out;
 }
-function show(id){selected=id;offset=0;color="";prog=null;drawProgress();$("log").textContent="";render();tail();}
+function show(id){resKey="";$("result").hidden=true;selected=id;offset=0;color="";prog=null;drawProgress();$("log").textContent="";render();tail();}
+
+// 構築結果 (up が終わったとき)。記録 (droneshop.sh の runs/*.json) と、起動確認・失敗ログから、サーバーが作る
+let resKey="";
+const fm=s=>Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+async function loadResult(){const r=runs.find(x=>x.id===selected),box=$("result");
+  if(!r||r.status==="running"||r.args[0]!=="up"||r.args.includes("--dry-run")){box.hidden=true;resKey="";return;}
+  const key=r.id+r.status;if(key===resKey)return;resKey=key;
+  try{const j=await api(`/api/runs/${r.id}/result`);if(!j.available){box.hidden=true;return;}renderResult(j);}catch(e){box.hidden=true;}}
+function renderResult(j){const box=$("result");box.replaceChildren();box.hidden=false;
+  const okAll=j.result==="ok",v=j.verify||{};let dOk=0,dAll=0,rOk=0,rAll=0;
+  for(const s of Object.values(v)){dOk+=s.deploy_ok;dAll+=s.deploy_total;for(const x of s.routes){rAll++;rOk+=x.state==="ok";}}
+  const g=j.git["quarkusdroneshop-ansible"]||{};
+  const p1=el("div","rp"),top=el("div");top.append(el("span","bd "+(okAll?"ok":"ng"),{ok:"成功",fail:"失敗",timeout:"時間切れ",stopped:"中断"}[j.result]||j.result),
+    el("span","note",`${j.command} ${j.args.join(" ")}  ·  ${new Date(j.started*1000).toLocaleString()}  ·  Git ${g.sha||"-"}${g.dirty?"*":""}`));p1.append(top);
+  const kp=el("div","kp");kp.style.marginTop="8px";const nOk=j.stages.filter(x=>x.state==="ok").length;
+  for(const [a,b] of [["所要時間",fm(j.seconds)],["ステージ",`${nOk} / ${j.stages.length}`],["稼働アプリ",dAll?`${dOk} / ${dAll}`:"-"],["Route",rAll?`${rOk} / ${rAll} 応答`:"-"]]){const d=el("div");d.append(el("small","",a),el("b","",b));kp.append(d);}
+  p1.append(kp);box.append(p1);
+  if(j.failure){const f=j.failure,p=el("div","rp fl");p.append(el("h4","",`✗ 失敗したステージ: ${f.stage} / ${f.site} (${f.state==="timeout"?"時間切れ":"exit "+f.rc}, ${fm(f.seconds)})`));
+    if(f.tail)p.append(el("pre","",f.tail));
+    const b=el("button","","ここから再開 (--from "+f.stage+" --site "+f.site+")");b.onclick=async()=>{if(!confirm(`${f.stage} から最後まで、${f.site} サイトで、もう一度実際に実行します。よろしいですか？`))return;
+      try{const m=await api("/api/runs",{command:"up",sites:[f.site],stages:[f.stage],fromHere:true,dryRun:false});runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
+    p.append(b);box.append(p);}
+  const p2=el("div","rp");p2.append(el("h4","","サイト × ステージ"));const sc=el("div","sc"),t=el("table");
+  const hr=el("tr");hr.append(el("th"));for(const c of j.columns)hr.append(el("th","",c));t.append(hr);
+  for(const s of j.sites){const tr=el("tr");tr.append(el("td","",s));for(const c of j.columns){const st=j.stages.find(x=>x.stage===c&&x.site===s);
+    tr.append(st?el("td",st.state==="ok"?"o":st.state==="start"?"n":"x",(st.state==="ok"?"✓ ":st.state==="start"?"… ":"✗ ")+fm(st.seconds)):el("td","n","—"));}t.append(tr);}
+  sc.append(t);p2.append(sc);box.append(p2);
+  if(Object.keys(v).length){const p=el("div","rp");p.append(el("h4","","起動確認 (verify)"));const t2=el("table");
+    for(const [s,d] of Object.entries(v)){const tr=el("tr");tr.append(el("td","",s));
+      const ng=d.ng.length||d.routes.some(x=>x.state!=="ok");
+      tr.append(el("td",d.ng.length?"x":"o",`${d.ng.length?"✗":"✓"} ${d.deploy_ok} / ${d.deploy_total}`+(d.ng.length?`  (${d.ng.join(", ")})`:"")+(d.stopped.length?`  停止中 ${d.stopped.length}`:"")));
+      const bad=d.routes.filter(x=>x.state!=="ok");tr.append(el("td",bad.length?"x":"o",bad.length?"✗ "+bad.map(x=>x.name.split("/").pop()+" "+x.code).join(", "):`✓ Route ${d.routes.length} 件`));t2.append(tr);}
+    p.append(t2);box.append(p);}
+  if(j.links.length){const p=el("div","rp lk");p.append(el("h4","","アクセス先"));let cur="",row=null;
+    for(const l of j.links){if(l.site!==cur){cur=l.site;row=el("div");row.append(el("span","",l.site));p.append(row);}
+      const a=el("a","",l.name);a.href=l.url;a.target="_blank";a.rel="noopener noreferrer";row.append(a);}box.append(p);}
+  if(j.compare){const p=el("div","rp"),d=el("details");d.append(el("summary","","前回との差"),el("pre","",j.compare));p.append(d);box.append(p);}
+}
 function render(){
   const sel=runs.find(r=>r.id===selected),busy0=runs.some(r=>r.status==="running");$("again").disabled=!(sel&&sel.req)||busy0;
   $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span"),t=document.createElement("span");
@@ -136,7 +186,7 @@ async function tail(){
     if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(paint(j.text));drawProgress();offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
   }finally{tailing=false;}
 }
-async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();}catch(e){$("msg").textContent="サーバーに接続できません";}}
+async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();await loadResult();}catch(e){$("msg").textContent="サーバーに接続できません";}}
 let TPLS=[];
 function tplVars(){const o={};document.querySelectorAll("#tvars [data-n]").forEach(e=>{o[e.dataset.n]=e.value;});return Object.keys(o).length?o:undefined;}
 function applyReq(r){$("command").value=r.command;$("command").onchange();

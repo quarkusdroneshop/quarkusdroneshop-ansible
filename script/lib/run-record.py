@@ -47,6 +47,19 @@ def read_stages(logs: Path, rid: str) -> list:
     return list(rows.values())
 
 
+def read_verify(logs: Path, rid: str) -> list:
+    """起動確認の記録 (.verify): @@VERIFY <時刻> <サイト> <deploy|route|login> <名前> <ok|ng|stopped> <詳細> [<ホスト>]"""
+    f = logs / f"{rid}.verify"
+    rows = []
+    if f.exists():
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            p = line.split()
+            if len(p) >= 7 and p[0] == "@@VERIFY":
+                rows.append({"site": p[2], "kind": p[3], "name": p[4], "state": p[5], "detail": p[6],
+                             **({"host": p[7]} if len(p) > 7 else {})})
+    return rows
+
+
 def cmd_write(sd, rid, result, rc, command, args):
     sd = Path(sd); root = Path(os.environ.get("RUN_ROOT", "."))
     logs = sd / "logs"; runs = sd / "runs"; runs.mkdir(parents=True, exist_ok=True)
@@ -54,7 +67,7 @@ def cmd_write(sd, rid, result, rc, command, args):
     stages = read_stages(logs, rid)
     rec = {"id": rid, "started": started, "finished": now, "seconds": now - started, "command": command, "args": args,
            "sites": os.environ.get("RUN_SITES", "").split(), "result": result, "rc": int(rc), "stages": stages,
-           "git": git_info(root),
+           "git": git_info(root), "tag": os.environ.get("RUN_TAG", ""), "verify": read_verify(logs, rid),
            # 変数: 値は、画面の入力 (秘密ではないもの) だけ。秘密 (キーチェーン) は、名前だけ
            "vars": dict(kv.split("=", 1) for kv in os.environ.get("RUN_VARS", "").split("\x1f") if "=" in kv),
            "secrets": os.environ.get("RUN_SECRETS", "").split()}

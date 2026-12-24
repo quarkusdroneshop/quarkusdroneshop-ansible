@@ -170,6 +170,39 @@ class ServerTest(unittest.TestCase):
         for bad in ({"TOKEN": "x"}, {"CLUSTER_DOMAIN_NAME": "x"}, {"DEBUG": "-v rm"}, {"AMQ_STREAMS": "yes"}, {"DELETE_DEPLOYMENT": "1"}):
             self.assertEqual(self.call("/api/source-env", {"set": bad})[0], 400)
 
+    def seed_result(self, tag="20261224-120000-111"):
+        base = W / "state"
+        (base / "runs").mkdir(parents=True, exist_ok=True)
+        (base / "logs").mkdir(parents=True, exist_ok=True)
+        old = {"id": "20261224-110000", "started": 1, "finished": 2, "seconds": 100, "command": "up", "args": [], "sites": ["A"], "result": "ok", "rc": 0,
+               "stages": [{"stage": "login", "site": "A", "state": "ok", "seconds": 5}], "git": {"quarkusdroneshop-ansible": {"sha": "aaa1111", "branch": "m", "dirty": False}},
+               "tag": "", "verify": [], "vars": {}, "secrets": []}
+        new = {**old, "id": "20261224-120000", "seconds": 200, "result": "fail", "rc": 1, "tag": tag, "sites": ["A", "B"],
+               "git": {"quarkusdroneshop-ansible": {"sha": "bbb2222", "branch": "m", "dirty": False}},
+               "stages": [{"stage": "login", "site": "A", "state": "ok", "seconds": 7}, {"stage": "console", "site": "B", "state": "fail", "seconds": 130}],
+               "verify": [{"site": "A", "kind": "deploy", "name": "ns/web", "state": "ok", "detail": "1/1"},
+                          {"site": "A", "kind": "deploy", "name": "ns/old", "state": "stopped", "detail": "replicas=0"},
+                          {"site": "A", "kind": "route", "name": "ns/web", "state": "ok", "detail": "HTTP-200", "host": "web.example.test"},
+                          {"site": "A", "kind": "route", "name": "ns/bad", "state": "ng", "detail": "HTTP-503", "host": "bad.example.test"}]}
+        (base / "runs" / "20261224-110000.json").write_text(json.dumps(old))
+        (base / "runs" / "20261224-120000.json").write_text(json.dumps(new))
+        (base / "logs" / "20261224-120000-console-B.log").write_text("start\n\x1b[31mERR\x1b[0m token sha256~abcDEF123 failed\nlast line\n")
+
+    def test_result(self):
+        self.seed_result()
+        status, r = self.call("/api/runs/20261224-120000-111/result")
+        self.assertEqual((status, r["available"], r["result"]), (200, True, "fail"))
+        self.assertEqual(r["columns"], ["login", "console"])
+        self.assertEqual(r["failure"]["stage"], "console")
+        self.assertIn("last line", r["failure"]["tail"])
+        self.assertNotIn("abcDEF123", r["failure"]["tail"])  # ログの末尾も、伏せる
+        self.assertNotIn("\x1b", r["failure"]["tail"])
+        self.assertEqual(r["links"], [{"site": "A", "name": "web", "url": "https://web.example.test/"}])  # 応答がある Route だけ
+        self.assertEqual((r["verify"]["A"]["deploy_ok"], r["verify"]["A"]["deploy_total"], r["verify"]["A"]["stopped"]), (1, 1, ["ns/old"]))
+        self.assertIn("aaa1111", r["compare"]); self.assertIn("bbb2222", r["compare"])
+        self.assertEqual(self.call("/api/runs/20261224-130000-222/result")[1], {"available": False})
+        self.assertEqual(self.call("/api/runs/20261224-1300/result")[0], 400)
+
     def test_delete_and_prune(self):
         ids = []
         for _ in range(3):

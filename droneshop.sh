@@ -755,7 +755,7 @@ run_stage_limited() { # stage site limit log
 # 実行の記録 (.droneshop/runs/<時刻>.json): 誰が何を・どの Git の版で・結果がどうだったか。値は秘密を含まない (script/lib/run-record.py)
 record_run() { # result rc
     [ "$DRY_RUN" = 1 ] && return 0
-    RUN_ROOT="$ROOT_DIR" RUN_STARTED="${RUN_T0:-$(date +%s)}" RUN_SITES="$(selected_sites)" RUN_VARS="${DRONESHOP_RUN_VARS:-}" RUN_SECRETS="${SECRET_NAMES# }" \
+    RUN_ROOT="$ROOT_DIR" RUN_STARTED="${RUN_T0:-$(date +%s)}" RUN_SITES="$(selected_sites)" RUN_TAG="${DRONESHOP_RUN_TAG:-}" RUN_VARS="${DRONESHOP_RUN_VARS:-}" RUN_SECRETS="${SECRET_NAMES# }" \
         python3 -I "$SCRIPTS/lib/run-record.py" write "$STATE_DIR" "$RUN_TS" "$1" "$2" "$CMD" ${OPT_SITES:+--site "$(echo "$OPT_SITES" | tr ' ' ',')"} ${OPT_ONLY:+--only "$(echo "$OPT_ONLY" | tr ' ' ',')"} ${OPT_SKIP:+--skip "$(echo "$OPT_SKIP" | tr ' ' ',')"} ${OPT_FROM:+--from "$OPT_FROM"} 2>/dev/null || true
 }
 
@@ -846,10 +846,10 @@ run_plan() {
         ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回、合計 $(fmt_dur $(( $(date +%s) - run_t0 ))))"
         say "  ステージごとの所要時間:$timings"
         say "  進み具合の記録: $STAGES_FILE"
-        record_run ok 0
         if [ "${VERIFY_AFTER:-1}" = 1 ] && [ "$CMD" = up ] && [ -z "$OPT_ONLY" ] && [ -z "${DRONESHOP_TEST_PLAN:-}" ]; then
             cmd_verify || warn "  起動に時間がかかるアプリは、少し待って ./droneshop.sh verify で確かめ直せます (VERIFY_AFTER=0 で、この確認を省く)"
         fi
+        record_run ok 0   # 起動確認 (.verify) のあとに残す。記録に、起動確認の結果と、Route の URL が入る
     fi
 }
 
@@ -880,8 +880,8 @@ cmd_verify() {
                 [ -n "$name" ] && [ -n "$host" ] || continue
                 code="$(curl -sk -m 8 -o /dev/null -w '%{http_code}' "https://$host/" 2>/dev/null)" || code=000
                 case "$code" in
-                    000|5??) n_ng=$((n_ng+1)); err "  ✗ route $ns/$name: HTTP $code (https://$host/)"; vmark "$site route $ns/$name ng HTTP-$code" ;;
-                    *)       n_ok=$((n_ok+1)); ok "  ✓ route $ns/$name: HTTP $code"; vmark "$site route $ns/$name ok HTTP-$code" ;;
+                    000|5??) n_ng=$((n_ng+1)); err "  ✗ route $ns/$name: HTTP $code (https://$host/)"; vmark "$site route $ns/$name ng HTTP-$code $host" ;;
+                    *)       n_ok=$((n_ok+1)); ok "  ✓ route $ns/$name: HTTP $code"; vmark "$site route $ns/$name ok HTTP-$code $host" ;;
                 esac
             done <<<"$out"
         done

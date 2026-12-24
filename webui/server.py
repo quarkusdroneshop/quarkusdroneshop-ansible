@@ -407,6 +407,67 @@ def build_args(req):
     return args
 
 
+def run_result(run_id):
+    """構築 (up) の結果。droneshop.sh が残した実行の記録 (runs/<時刻>.json。タグ = この画面の実行 ID) と、起動確認・ログから作る"""
+    if not re.fullmatch(r"\d{8}-\d{6}-\d{3}", run_id):
+        raise ValueError("ID が不正です")
+    base = STATE.parent
+    recs = []
+    for f in sorted((base / "runs").glob("*.json")):
+        try:
+            recs.append(json.loads(f.read_text(encoding="utf-8")))
+        except ValueError:
+            pass
+    idx = next((i for i, r in enumerate(recs) if r.get("tag") == run_id), None)
+    if idx is None:
+        return {"available": False}
+    r = recs[idx]
+    cols = []
+    for st in r["stages"]:
+        if st["stage"] not in cols:
+            cols.append(st["stage"])
+    verify, links = {}, []
+    for v in r.get("verify", []):
+        d = verify.setdefault(v["site"], {"deploy_ok": 0, "deploy_total": 0, "stopped": [], "ng": [], "routes": []})
+        if v["kind"] == "deploy":
+            if v["state"] == "stopped":
+                d["stopped"].append(v["name"])
+            else:
+                d["deploy_total"] += 1
+                d["deploy_ok"] += v["state"] == "ok"
+                if v["state"] != "ok":
+                    d["ng"].append(f'{v["name"]} {v["detail"]}')
+        elif v["kind"] == "route":
+            d["routes"].append({"name": v["name"], "state": v["state"], "code": v["detail"].replace("HTTP-", "")})
+            if v.get("host") and v["state"] == "ok":
+                links.append({"site": v["site"], "name": v["name"].split("/")[-1], "url": f'https://{v["host"]}/'})
+        else:
+            d["ng"].append(f'{v["kind"]} {v["detail"]}')
+    failure = None
+    bad = next((st for st in r["stages"] if st["state"] in ("fail", "timeout")), None)
+    if bad:
+        tail = ""
+        lf = base / "logs" / f'{r["id"]}-{bad["stage"]}-{bad["site"]}.log'
+        if lf.exists():
+            lines = [ANSI.sub("", x) for x in lf.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()][-8:]
+            tail = "\n".join(mask_plain(x) for x in lines)
+        failure = {"stage": bad["stage"], "site": bad["site"], "state": bad["state"], "seconds": bad["seconds"], "tail": tail, "rc": r.get("rc")}
+    compare = ""
+    if idx > 0:
+        p = subprocess.run([sys.executable, "-I", str(ROOT / "script" / "lib" / "run-record.py"), "compare", str(base), recs[idx - 1]["id"], r["id"]],
+                           capture_output=True, text=True, timeout=20)
+        compare = p.stdout.strip()
+    return {"available": True, "id": r["id"], "result": r["result"], "rc": r.get("rc"), "seconds": r["seconds"], "started": r["started"],
+            "command": r["command"], "args": r["args"], "sites": r["sites"], "git": r.get("git", {}), "vars": r.get("vars", {}),
+            "stages": r["stages"], "columns": cols, "verify": verify, "links": links, "failure": failure, "compare": compare}
+
+
+def mask_plain(line):
+    for m in MASKS:
+        line = m.sub("********", line)
+    return line
+
+
 class Runs:
     def __init__(self):
         self.lock = threading.Lock()
@@ -459,7 +520,7 @@ class Runs:
             proc = subprocess.Popen(["bash", str(SCRIPT), *args], cwd=SCRIPT.parent, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
                                     # パイプでも色を付ける (script/lib/colors.sh は、端末のときだけ色を付けるため)
-                                    env={**os.environ, "FORCE_COLOR": "1", **(env_vars or {}),
+                                    env={**os.environ, "FORCE_COLOR": "1", "DRONESHOP_RUN_TAG": run_id, **(env_vars or {}),
                                          # 実行の記録 (droneshop.sh history) に、変数を残す。秘密は入れない
                                          "DRONESHOP_RUN_VARS": "\x1f".join(f"{k}={v}" for k, v in (env_vars or {}).items())})
             meta = {"id": run_id, "args": args, "status": "running", "rc": None,
@@ -545,6 +606,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "source": {"values": read_config(SOURCE_ENV, SOURCE_VARS), "vars": {k: v[0] for k, v in SOURCE_VARS.items()},
                                                                       "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "sites": list(SITES),
                                        "exists": CONFIG.exists()})
+            m = re.fullmatch(r"/api/runs/([0-9-]+)/result", path)
+            if m:
+                return self.send(200, run_result(m.group(1)))
             m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
             if m:
                 o = re.search(r"offset=(\d+)", query)
