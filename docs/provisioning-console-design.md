@@ -1,6 +1,6 @@
 # プロビジョニング実行を楽にする仕組み (設計)
 
-状態: **第 1 版 (1〜6) は実装済み** (`droneshop.sh`、`tests/test_stage_progress.sh`、`tests/test_verify.sh`)。Droneshop Runner (`webui/`) は、ログから進み具合 (n / 全体の帯・実行中・失敗) を表示する。第 2 版 (実行の記録・サイトの一覧・認証情報の分離・入力フォーム) は、まだ。 「Ansible Tower の簡易版」を検討したチャットの結論を、`droneshop.sh` に当てはめてまとめたもの。
+状態: **第 1 版 (1〜6)・第 2 版 (7〜11) は実装済み** (`droneshop.sh`、`tests/test_stage_progress.sh`、`tests/test_verify.sh`)。Droneshop Runner (`webui/`) は、ログから進み具合 (n / 全体の帯・実行中・失敗) を表示する。第 2 版 (実行の記録・サイトの一覧・認証情報の分離・入力フォーム) は、まだ。 「Ansible Tower の簡易版」を検討したチャットの結論を、`droneshop.sh` に当てはめてまとめたもの。
 
 ## 前提と結論
 

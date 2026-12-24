@@ -1,0 +1,8 @@
+[
+  {"id": "dryrun-all", "name": "全サイトを確認だけ (dry-run)", "command": "up", "sites": [], "stages": [], "fromHere": false, "dryRun": true, "vars": []},
+  {"id": "from-stage", "name": "指定したステージから最後まで", "command": "up", "sites": [], "stages": [], "fromHere": true, "dryRun": true,
+   "vars": [{"name": "STAGE_TIMEOUT", "label": "ステージごとの制限時間 (秒)", "choices": ["1800", "3600", "7200"], "default": "3600"}]},
+  {"id": "one-site", "name": "1 サイトだけ構築", "command": "up", "sites": ["A"], "stages": [], "fromHere": false, "dryRun": true,
+   "vars": [{"name": "VERIFY_AFTER", "label": "終わったら verify する", "choices": ["1", "0"], "default": "1"}]},
+  {"id": "preflight", "name": "実行前の確認 (preflight)", "command": "preflight", "sites": [], "stages": [], "fromHere": false, "dryRun": false, "vars": []}
+]

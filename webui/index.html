@@ -41,11 +41,13 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div></header>
 <main>
 <section>
+  <h2>テンプレート</h2><select id="tpl"><option value="">(使わない)</option></select><div id="tvars"></div>
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
   <div id="upOnly"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details>
     <h2>実行方法</h2><label title="チェックしたステージ (複数なら、いちばん上のもの) から、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
+  <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button></p>
   <div class="note" id="msg"></div>
   <div class="hh"><h2>履歴</h2><button id="prune" title="新しい 10 件を残して消す">古いものを消す</button></div><ul id="runs"></ul>
 </section>
@@ -53,7 +55,7 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const NAMES={up:"構築 (up)",status:"状態確認 (status)",verify:"起動確認 (verify)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
+const NAMES={overview:"4 サイトの一覧 (overview)",preflight:"実行前の確認 (preflight)","history-compare":"前回との比較 (history)",up:"構築 (up)",status:"状態確認 (status)",verify:"起動確認 (verify)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
 const STATUS={ok:"成功",failed:"失敗",stopped:"停止",running:"実行中",unknown:"不明"};
 let selected=null, offset=0, runs=[];
 // 所要時間: 1 分未満は「N秒」、それ以上は「N分」(端数の秒があれば「N分M秒」)
@@ -104,6 +106,7 @@ function paint(text){
 }
 function show(id){selected=id;offset=0;color="";prog=null;drawProgress();$("log").textContent="";render();tail();}
 function render(){
+  const sel=runs.find(r=>r.id===selected),busy0=runs.some(r=>r.status==="running");$("again").disabled=!(sel&&sel.req)||busy0;
   $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span"),t=document.createElement("span");
     s.className=r.status;s.textContent=STATUS[r.status];
     const end=r.finished||(r.status==="running"?Math.floor(Date.now()/1000):null);
@@ -123,15 +126,31 @@ async function tail(){
   }finally{tailing=false;}
 }
 async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();}catch(e){$("msg").textContent="サーバーに接続できません";}}
+let TPLS=[];
+function tplVars(){const o={};document.querySelectorAll("#tvars [data-n]").forEach(e=>{o[e.dataset.n]=e.value;});return Object.keys(o).length?o:undefined;}
+function applyReq(r){$("command").value=r.command;$("command").onchange();
+  document.querySelectorAll("#sites input,#stages input").forEach(i=>{const set=i.closest("#sites")?r.sites:r.stages;i.checked=(set||[]).includes(i.value);});
+  $("dry").checked=r.dryRun!==false;$("fromHere").checked=!!r.fromHere;$("stages").onchange();}
+$("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();if(!t)return;
+  applyReq(t);
+  for(const v of t.vars){const l=document.createElement("label"),sp=document.createElement("span");sp.textContent=v.label||v.name;
+    let e;if(v.choices){e=document.createElement("select");for(const c of v.choices){const o=document.createElement("option");o.value=o.textContent=c;e.append(o);}}
+    else{e=document.createElement("input");e.type="text";if(v.pattern)e.pattern=v.pattern;}
+    e.value=v.default||e.value;e.dataset.n=v.name;l.append(sp,e);$("tvars").append(l);}};
 $("command").onchange=()=>{$("upOnly").hidden=$("command").value!=="up";};
 $("run").onclick=async()=>{
-  const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked};
+  const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked,template:$("tpl").value||undefined,vars:tplVars()};
   if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
+$("again").onclick=async()=>{const r=runs.find(x=>x.id===selected);if(!r||!r.req)return;
+  if(r.req.command==="up"&&r.req.dryRun===false&&!confirm("選んだ履歴と同じ条件で、実際に構築します。よろしいですか？"))return;
+  try{$("msg").textContent="";const m=await api("/api/runs",r.req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
+$("cmp").onclick=async()=>{try{$("msg").textContent="";const m=await api("/api/runs",{command:"history-compare"});runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
 $("prune").onclick=async()=>{if(confirm("新しい 10 件を残して、古い履歴とログを削除します。")){try{const j=await api("/api/runs/prune",{keep:10});$("msg").textContent=j.deleted+" 件を削除しました";refresh();}catch(e){$("msg").textContent=e.message;}}};
 $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。途中の状態が残ることがあります。")){await api("/api/stop",{});refresh();}};
 (async()=>{const m=await api("/api/meta");
+  TPLS=m.templates||[];for(const t of TPLS){const o=document.createElement("option");o.value=t.id;o.textContent=t.name;$("tpl").append(o);}
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c];$("command").append(o);}
   checks("sites",m.sites);checks("stages",m.stages);
   const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};$("stages").onchange=sum;$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();

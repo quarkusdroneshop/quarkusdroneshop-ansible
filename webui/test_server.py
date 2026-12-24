@@ -61,6 +61,22 @@ class ServerTest(unittest.TestCase):
         self.assertIn("no stdin", text)
         self.assertNotIn("abcDEF123", text)
 
+    def test_template_vars(self):
+        self.assertTrue(any(t["id"] == "from-stage" for t in server.templates()))
+        ok = {"command": "up", "template": "from-stage", "vars": {"STAGE_TIMEOUT": "1800"}}
+        self.assertEqual(server.build_vars(ok), {"STAGE_TIMEOUT": "1800"})
+        for bad in ({"template": "from-stage", "vars": {"STAGE_TIMEOUT": "9"}},   # 選択肢にない
+                    {"template": "from-stage", "vars": {"PATH": "x"}},           # 定義にない名前
+                    {"template": "nothing", "vars": {"A": "1"}},
+                    {"template": "from-stage", "vars": {"STAGE_TIMEOUT": "1800\n"}}):
+            with self.assertRaises(ValueError):
+                server.build_vars(bad)
+        status, meta = self.call("/api/runs", {**ok, "dryRun": True})
+        self.assertEqual(status, 201)
+        run = self.wait()
+        self.assertEqual(run["req"]["vars"], {"STAGE_TIMEOUT": "1800"})  # 「同じ条件で実行」のために、条件を残す
+        self.assertEqual(self.call("/api/runs", {"command": "overview"})[0], 201); self.wait()
+
     def test_delete_and_prune(self):
         ids = []
         for _ in range(3):

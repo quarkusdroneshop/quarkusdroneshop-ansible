@@ -29,11 +29,55 @@ COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "up": ["up"],
     "status": ["status"],
     "verify": ["verify"],
+    "overview": ["overview"],
+    "preflight": ["preflight"],
+    "history-compare": ["history", "compare"],
     "doctor": ["doctor"],
     "secrets-check": ["secrets", "check"],
     "login": ["login", "--web"],
 }
 HEADER = "X-Droneshop-UI"
+TEMPLATES_FILE = Path(__file__).resolve().parent / "templates.json"
+VAR_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,40}")
+SECRETISH = re.compile(r"TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL", re.I)
+
+
+def templates():
+    """テンプレート (templates.json)。秘密らしい名前の変数は、読み込まない (秘密は、キーチェーンに入れる)"""
+    try:
+        data = json.loads(TEMPLATES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for t in data if isinstance(data, list) else []:
+        if not isinstance(t, dict) or t.get("command") not in COMMANDS or not isinstance(t.get("id"), str):
+            continue
+        t["vars"] = [v for v in t.get("vars", []) if isinstance(v, dict) and VAR_NAME.fullmatch(str(v.get("name", "")))
+                     and not SECRETISH.search(v["name"])]
+        out.append(t)
+    return out
+
+
+def build_vars(req):
+    """テンプレートの変数を検査して、{名前: 値} にする。定義にない名前・選択肢にない値・形式に合わない値は ValueError"""
+    given = req.get("vars") or {}
+    if not given:
+        return {}
+    t = next((x for x in templates() if x["id"] == req.get("template")), None)
+    if not t or not isinstance(given, dict):
+        raise ValueError("入力項目が不正です")
+    defs = {v["name"]: v for v in t["vars"]}
+    out = {}
+    for k, val in given.items():
+        d = defs.get(k)
+        if d is None or not isinstance(val, str) or len(val) > 100 or re.search(r"[\x00-\x1f]", val):
+            raise ValueError(f"入力項目が不正です: {k}")
+        if "choices" in d and val not in d["choices"]:
+            raise ValueError(f"選べない値です: {k}")
+        if "pattern" in d and not re.fullmatch(d["pattern"], val):
+            raise ValueError(f"形式が合いません: {k}")
+        out[k] = val
+    return out
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 NOT_COLOR = re.compile(r"\x1b\[[0-9;?]*[A-Za-ln-z]")  # 色 (…m) 以外の制御
@@ -131,7 +175,7 @@ class Runs:
             self.delete(rid)
         return len(old)
 
-    def start(self, args):
+    def start(self, args, env_vars=None, req=None):
         with self.lock:
             if self.current:
                 raise RuntimeError("別の実行が終わっていません")
@@ -141,9 +185,11 @@ class Runs:
             proc = subprocess.Popen(["bash", str(SCRIPT), *args], cwd=SCRIPT.parent, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
                                     # パイプでも色を付ける (script/lib/colors.sh は、端末のときだけ色を付けるため)
-                                    env={**os.environ, "FORCE_COLOR": "1"})
+                                    env={**os.environ, "FORCE_COLOR": "1", **(env_vars or {}),
+                                         # 実行の記録 (droneshop.sh history) に、変数を残す。秘密は入れない
+                                         "DRONESHOP_RUN_VARS": "\x1f".join(f"{k}={v}" for k, v in (env_vars or {}).items())})
             meta = {"id": run_id, "args": args, "status": "running", "rc": None,
-                    "started": int(now), "finished": None}
+                    "started": int(now), "finished": None, "req": req}
             self.current = {"id": run_id, "proc": proc, "stopped": False}
             self.save(meta)
         threading.Thread(target=self._collect, args=(meta, proc), daemon=True).start()
@@ -215,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if path == "/api/meta":
-                return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(COMMANDS)})
+                return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(COMMANDS), "templates": templates()})
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
@@ -241,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(req, dict):
                 raise ValueError("形式が不正です")
             if self.path == "/api/runs":
-                return self.send(201, RUNS.start(build_args(req)))
+                return self.send(201, RUNS.start(build_args(req), build_vars(req), {k: req.get(k) for k in ("command", "sites", "stages", "dryRun", "fromHere", "template", "vars")}))
             m = re.fullmatch(r"/api/runs/([0-9-]+)/delete", self.path)
             if m:
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})

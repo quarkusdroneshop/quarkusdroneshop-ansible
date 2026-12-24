@@ -12,6 +12,8 @@
 #   ./droneshop.sh verify     [opts]      起動確認 (Deployment が揃っているか、Route が応答するか。読み取りだけ。NG があれば終了コード 1)
 #   ./droneshop.sh secrets    check|apply  必要な Secret の確認 (check) / 足りないものだけ作成 (apply)。--rotate NAME で作り直し
 #   ./droneshop.sh login      [opts]      各クラスタへ oc login (サイト別 kubeconfig に保存)
+#   ./droneshop.sh overview               4 サイトの一覧 (接続・OpenShift の版・アプリ数・最後の実行・verify)
+#   ./droneshop.sh preflight              実行前の確認 (API・ログイン・権限・StorageClass・Operator・ノード。読み取りだけ)
 #   ./droneshop.sh history    [list [N]|show <id>|compare [<id> <id>]|delete <id>...|prune <N>|clear]   実行の記録 (Git の版・結果・時間)。前回との比較・削除
 #   ./droneshop.sh keychain   set|check|delete <名前> / list   認証情報をキーチェーンに入れる。clusters.env には SITE_A_TOKEN=keychain:<名前> と書く
 #   ./droneshop.sh doctor                 前提ツール・設定・ログイン状態の点検
@@ -911,6 +913,61 @@ cmd_status() {
 }
 
 # ----------------------------------------------------------------------------
+# overview: 4 サイトの一覧 (接続・OpenShift の版・アプリの数・最後に適用した Git の版・verify の結果)。ログインしていなくても動く (未ログインと表示)
+# ----------------------------------------------------------------------------
+cmd_overview() {
+    local site ns ver ready total last sha vr
+    last="$(ls -1 "$STATE_DIR"/runs/*.json 2>/dev/null | tail -1)"
+    sha="-"; [ -n "$last" ] && sha="$(python3 -I -c "import json,sys;r=json.load(open(sys.argv[1]));g=r['git'].get('quarkusdroneshop-ansible',{});print(r['id'][4:8]+'-'+r['id'][9:13]+' '+g.get('sha','-')+('*' if g.get('dirty') else '')+' '+{'ok':'成功','fail':'失敗','timeout':'時間切れ','stopped':'中断'}.get(r['result'],r['result']))" "$last" 2>/dev/null || echo -)"
+    vr="$(ls -1t "$LOG_DIR"/*.verify 2>/dev/null | head -1)"
+    printf '%-4s %-8s %-10s %-10s\n' サイト 接続 OpenShift アプリ
+    for site in $(selected_sites); do
+        local conn="未ログイン" ver="-" apps="-"
+        if oc_site "$site" whoami &>/dev/null; then
+            conn="接続中"
+            ver="$(oc_site "$site" get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null)"; ver="${ver:--}"
+            ns="$DEMO_NS"; [ "$site" = DH ] && ns="$RHDH_NS"
+            read -r ready total < <(oc_site "$site" get deploy -n "$ns" --no-headers 2>/dev/null | awk '{split($2,a,"/"); r+=(a[1]==a[2]&&a[2]>0); t++} END{print r+0, t+0}')
+            apps="${ready:-0}/${total:-0} 稼働"
+        fi
+        printf '%-4s %-8s %-10s %-10s\n' "$site" "$conn" "$ver" "$apps"
+    done
+    echo
+    say "最後の実行: $sha"
+    if [ -n "$vr" ]; then
+        local ng; ng="$(grep -c ' NG ' "$vr" 2>/dev/null)"; say "最後の verify: $(basename "$vr" .verify) (NG ${ng:-0} 件)"
+    else say "verify: まだ実行していません (./droneshop.sh verify)"; fi
+}
+
+# ----------------------------------------------------------------------------
+# preflight: 実行の前に、接続と前提を確かめる (読み取りだけ。何も変更しない)。NG があれば exit 1
+# ----------------------------------------------------------------------------
+cmd_preflight() {
+    local site api bad=0 v n sc
+    pf() { # ok|ng 説明
+        if [ "$1" = ok ]; then ok "  ✓ $2"; else err "  ✗ $2"; bad=1; fi
+    }
+    for site in $(selected_sites); do
+        echo; say "━━ preflight site=$site ━━"
+        api="$(site_cfg "$site" API)"
+        if [ -z "$api" ]; then pf ng "API の URL が設定されていません (SITE_${site}_API)"; continue; fi
+        if curl -sk --max-time 8 -o /dev/null "$api/version"; then pf ok "API に届く ($api)"; else pf ng "API に届きません (VPN・ネットワークを確認): $api"; continue; fi
+        if oc_site "$site" whoami &>/dev/null; then pf ok "ログイン済み ($(oc_site "$site" whoami 2>/dev/null))"; else pf ng "未ログイン (./droneshop.sh login --site $site)"; continue; fi
+        v="$(oc_site "$site" get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null)"
+        if [ -n "$v" ]; then pf ok "OpenShift $v"; else pf ng "OpenShift の版を読めません"; fi
+        if [ "$(oc_site "$site" auth can-i create subscriptions.operators.coreos.com -n openshift-operators 2>/dev/null)" = yes ]; then pf ok "権限: Operator を入れられる"; else pf ng "権限が足りません (cluster-admin が必要): oc auth can-i create subscriptions -n openshift-operators"; fi
+        sc="$(oc_site "$site" get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{end}' 2>/dev/null)"
+        if [ -n "$sc" ]; then pf ok "既定の StorageClass: $sc"; else pf ng "既定の StorageClass がありません"; fi
+        n="$(oc_site "$site" get csv -A --no-headers 2>/dev/null | awk '$NF!="Succeeded"' | wc -l | tr -d ' ')"
+        if [ "${n:-0}" = 0 ]; then pf ok "Operator はすべて Succeeded"; else pf ng "Succeeded でない Operator が ${n} 個あります (oc get csv -A)"; fi
+        n="$(oc_site "$site" get nodes --no-headers 2>/dev/null | awk '$2!="Ready"' | wc -l | tr -d ' ')"
+        if [ "${n:-0}" = 0 ]; then pf ok "ノードはすべて Ready"; else pf ng "Ready でないノードが ${n} 個あります"; fi
+    done
+    echo
+    if [ "$bad" = 0 ]; then ok "preflight: すべて OK"; else err "preflight: NG があります。直してから実行してください"; exit 1; fi
+}
+
+# ----------------------------------------------------------------------------
 # doctor
 # ----------------------------------------------------------------------------
 cmd_doctor() {
@@ -1230,6 +1287,8 @@ case "$CMD" in
         esac ;;
     status)  ensure_logins; cmd_status ;;
     verify)  ensure_logins; cmd_verify ;;
+    overview)  cmd_overview ;;
+    preflight) cmd_preflight ;;
     history)
         set -- $POSITIONAL
         sub="${1:-list}"; [ $# -gt 0 ] && shift

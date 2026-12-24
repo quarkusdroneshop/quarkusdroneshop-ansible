@@ -401,3 +401,17 @@ AWS_PROFILE=… KUBECONFIG=… APPLY=1 ./script/gpu-iam.sh delete  # すべて�
 ## Keycloak の DB
 
 A/B/C/DH の `keycloak` namespace では、素の PostgreSQL (`openshift/keycloak-pgsql.yaml`: Deployment `keycloak-pgsql` + PVC + Service) を使う。Secret `keycloak-pgsql-user` は、`developer-hub.sh keycloak` が、無いときだけ乱数で作る (既にあるものは、上書きしない)。Crunchy の PostgresCluster (`openshift/keycloak-db.yaml`) は、SCC (fsGroup) の問題が出やすいため、使わない旧案。
+
+
+## 第 2 版の機能 (認証情報・実行の記録・一覧・事前確認・テンプレート)
+
+| コマンド | 内容 |
+|---|---|
+| `./droneshop.sh keychain set <名前>` | 認証情報を macOS のキーチェーンに入れる (入力は画面に出ない)。`clusters.env` には `SITE_A_TOKEN=keychain:<名前>` と書く。`check` / `delete` / `list` もある |
+| `./droneshop.sh history` | 実行の記録 (`.droneshop/runs/`)。`list [N]` / `show <id>` / `compare [<id> <id>]` / `delete <id>...` / `prune <残す件数>` / `clear [--yes]`。削除は、同じ実行のログも消す |
+| `./droneshop.sh overview` | 4 サイトの一覧 (接続・OpenShift の版・稼働アプリ数・最後の実行の Git の版と結果・verify)。未ログインでも動く |
+| `./droneshop.sh preflight` | 実行前の確認 (API・ログイン・版・権限・既定の StorageClass・Operator・ノード)。読み取りだけ。NG があれば exit 1 |
+
+- ログ・画面・履歴には、キーチェーンから取り出した値と `sha256~…` を出さない (`********` に置き換える)。実行の記録には、変数の値 (秘密でないもの) と、秘密の **名前だけ** を残す。
+- 実行の記録には、`quarkusdroneshop-ansible` ほかのリポジトリの Git の版 (未コミットの変更があれば `*`) が入る。「前回と違うのは何か」を `history compare` で見られる。
+- Runner では、テンプレート (`webui/templates.json`)・入力項目・「同じ条件で実行」・「前回と比較」が使える。
