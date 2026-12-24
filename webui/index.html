@@ -173,7 +173,7 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
   b.append(h4("構成"));for(const k of Object.keys(CFG.vars))if(!/^SITE_/.test(k))b.append(row(k));
   b.append(h4("AWS プロファイル (disk ステージ用)"));for(const s of CFG.sites)b.append(row(`SITE_${s}_AWS_PROFILE`));
   if(!$("cfg").open)$("cfg").showModal();}
-$("cfgBtn").onclick=()=>openCfg().catch(e=>{$("msg").textContent=e.message;});
+$("cfgBtn").onclick=()=>openCfg().catch(e=>{const t=/not found/.test(e.message)?"サーバーが古いままです。python3 webui/server.py を止めて、起動し直してください":e.message;$("msg").textContent=t;alert(t);});
 $("cfgSave").onclick=async ev=>{ev.preventDefault();const set={};document.querySelectorAll("#cfgBody input").forEach(i=>{if(i.value!==i.dataset.orig)set[i.dataset.k]=i.value.trim();});
   if(!Object.keys(set).length){$("cfgMsg").textContent="変更がありません";return;}
   try{const j=await api("/api/config",{set});$("cfgMsg").textContent="保存しました: "+j.changed.join(", ")+(j.changed.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");await openCfg();}catch(e){$("cfgMsg").textContent=e.message;}};
