@@ -879,12 +879,20 @@ cmd_verify() {
                 elif [ "$ready" = "$want" ]; then n_ok=$((n_ok+1)); ok "  ✓ $ns/$name: $ready/$want"; vmark "$site deploy $ns/$name ok $ready/$want"
                 else n_ng=$((n_ng+1)); err "  ✗ $ns/$name: $ready/$want が準備できています"; vmark "$site deploy $ns/$name ng $ready/$want"; fi
             done <<<"$out"
-            out="$(oc_site "$site" get route -n "$ns" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.host}{"\n"}{end}' 2>/dev/null)" || out=""
-            while read -r name host; do
+            out="$(oc_site "$site" get route -n "$ns" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.host} {.spec.tls.termination}{"\n"}{end}' 2>/dev/null)" || out=""
+            while read -r name host tls; do
                 [ -n "$name" ] && [ -n "$host" ] || continue
-                code="$(curl -sk -m 8 -o /dev/null -w '%{http_code}' "https://$host/" 2>/dev/null)" || code=000
+                local scheme=https crc
+                [ -n "$tls" ] || scheme=http     # TLS の設定が無い route は、平文の HTTP だけ。https で呼ぶと、ルーターが 503 を返す
+                code="$(curl -sk -m 8 -o /dev/null -w '%{http_code}' "$scheme://$host/" 2>/dev/null)"; crc=$?
+                [ -n "$code" ] || code=000
+                if [ "$tls" = passthrough ] && [ "$code" = 000 ] && { [ "$crc" = 56 ] || [ "$crc" = 52 ]; }; then
+                    # passthrough の route (Skupper のルーターなど) は、HTTP ではなく AMQP。TLS で繋がり、HTTP の応答が無いのが、正常
+                    n_ok=$((n_ok+1)); ok "  ✓ route $ns/$name: TLS 接続 OK (passthrough。HTTP の応答は無い)"; vmark "$site route $ns/$name ok TLS-passthrough $host"
+                    continue
+                fi
                 case "$code" in
-                    000|5??) n_ng=$((n_ng+1)); err "  ✗ route $ns/$name: HTTP $code (https://$host/)"; vmark "$site route $ns/$name ng HTTP-$code $host" ;;
+                    000|5??) n_ng=$((n_ng+1)); err "  ✗ route $ns/$name: HTTP $code ($scheme://$host/)"; vmark "$site route $ns/$name ng HTTP-$code $host" ;;
                     *)       n_ok=$((n_ok+1)); ok "  ✓ route $ns/$name: HTTP $code"; vmark "$site route $ns/$name ok HTTP-$code $host" ;;
                 esac
             done <<<"$out"
