@@ -10,8 +10,20 @@ RUN dnf install -y --setopt=install_weak_deps=0 git tar gzip procps-ng findutils
     && arch="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')}" \
     && case "$arch" in arm64) f=openshift-client-linux-arm64.tar.gz ;; *) f=openshift-client-linux.tar.gz ;; esac \
     && curl -fsSL "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/$f" | tar -xz -C /usr/local/bin oc kubectl \
-    && pip install --no-cache-dir awscli \
-    && oc version --client >/dev/null && aws --version >/dev/null
+    && pip install --no-cache-dir awscli ansible-core \
+    && oc version --client >/dev/null && aws --version >/dev/null && ansible-playbook --version >/dev/null
+# up の各ステージが使う道具 (helm・tkn は OpenShift のミラー、skupper・kustomize は GitHub のリリース)。dig は bind-utils。
+ARG SKUPPER_VERSION=2.3.0
+ARG KUSTOMIZE_VERSION=v5.8.3
+RUN dnf install -y --setopt=install_weak_deps=0 bind-utils && dnf clean all \
+    && arch="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')}" \
+    && M=https://mirror.openshift.com/pub/openshift-v4/clients \
+    && curl -fsSL "$M/helm/latest/helm-linux-$arch" -o /usr/local/bin/helm && chmod 755 /usr/local/bin/helm \
+    && curl -fsSL "$M/pipelines/latest/tkn-linux-$arch.tar.gz" | tar -xz -C /usr/local/bin tkn \
+    && curl -fsSL "https://github.com/skupperproject/skupper/releases/download/${SKUPPER_VERSION}/skupper-cli-${SKUPPER_VERSION}-linux-$arch.tgz" | tar -xz -C /usr/local/bin skupper \
+    && curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_$arch.tar.gz" | tar -xz -C /usr/local/bin kustomize \
+    && helm version --short && tkn version && kustomize version && test -x /usr/local/bin/skupper
+
 # ホストのユーザー (--userns=keep-id) で動かすので、HOME は、書き込める場所にする
 ENV HOME=/tmp/runner-home \
     RUNNER_BIND=0.0.0.0 \

@@ -113,7 +113,7 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 
 ## コンテナ (Podman) で動かす
 
-`./runner.sh` が、Runner を Podman のコンテナで動かします (`webui/Containerfile`)。イメージには、道具 (`oc`・`aws`・`git`・`python3`) だけを入れ、Runner と `droneshop.sh` のコードは、ホストのディレクトリをマウントして使います。そのため、コードを変えたら、再起動 (`restart`) するだけです。
+`./runner.sh` が、Runner を Podman のコンテナで動かします (`webui/Containerfile`)。イメージには、道具 (`oc`・`aws`・`ansible-core`・`helm`・`tkn`・`skupper`・`kustomize`・`dig`・`git`・`python3`) だけを入れ、Runner と `droneshop.sh` のコードは、ホストのディレクトリをマウントして使います。そのため、コードを変えたら、再起動 (`restart`) するだけです。
 
 ```bash
 ./runner.sh build     # 初回だけ (oc・aws をダウンロードします)
