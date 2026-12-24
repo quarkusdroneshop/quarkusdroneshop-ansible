@@ -28,6 +28,7 @@ SITES = ("A", "B", "C", "DH")
 COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "up": ["up"],
     "status": ["status"],
+    "verify": ["verify"],
     "doctor": ["doctor"],
     "secrets-check": ["secrets", "check"],
     "login": ["login", "--web"],

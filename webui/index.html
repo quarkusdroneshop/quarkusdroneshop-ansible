@@ -23,6 +23,8 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 #stages{max-height:45vh;overflow:auto;border-top:1px solid var(--line);padding:4px 10px;counter-reset:st}
 #stages label{display:flex;margin:0;padding:3px 0;counter-increment:st}#stages label::after{content:counter(st);margin-left:auto;color:var(--sub);font-size:11px}
 /* 配色: コマンド=緑 / 見出し=青 / エラー=赤 / 警告と結果=オレンジ (script/lib/colors.sh と同じ) */
+#prog{margin:8px 0 0}.pl{display:flex;justify-content:space-between;align-items:baseline}#pcnt{font-size:20px}#pcnt small{font-size:12px;color:var(--sub);font-weight:400}
+#pbar{display:flex;gap:3px;margin:6px 0}#pbar i{flex:1;height:8px;border-radius:2px;background:var(--line)}#pbar i.d{background:#4ccc85}#pbar i.r{background:#6ea8ff}#pbar i.f{background:#ff6b5e}
 .c31{color:#ff6b5e}.c32{color:#4ccc85}.c33,.c208{color:#ff9f43}.c34{color:#6ea8ff}
 </style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div></header>
@@ -36,11 +38,11 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
   <div class="note" id="msg"></div>
   <h2>履歴</h2><ul id="runs"></ul>
 </section>
-<section><div id="title" class="note">実行するか、履歴を選んでください</div><pre id="log"></pre></section>
+<section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const NAMES={up:"構築 (up)",status:"状態確認 (status)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
+const NAMES={up:"構築 (up)",status:"状態確認 (status)",verify:"起動確認 (verify)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
 const STATUS={ok:"成功",failed:"失敗",stopped:"停止",running:"実行中",unknown:"不明"};
 let selected=null, offset=0, runs=[];
 async function api(path,body){
@@ -50,10 +52,27 @@ async function api(path,body){
 function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=v;l.append(i,v);$(box).append(l);}}
 const picked=box=>[...$(box).querySelectorAll("input:checked")].map(i=>i.value);
 let color="";
+let prog=null;
 // 色の指定 (ESC[…m) を span にする (31 赤 / 32 緑 / 33 と 38;5;208 オレンジ / 34 青)
+// 進み具合: droneshop.sh が出す「━━ [stage] site=X (n/N) ━━」「✓ [stage] site=X 0:32 (n/N)」「✗ ステージ 'stage' …」を読む
+function progress(plain){
+  let m;
+  if((m=plain.match(/^━━ \[([^\]]+)\] site=(\S+) \((\d+)\/(\d+)\)/))){prog=prog||{done:[],fail:null};prog.total=+m[4];prog.cur=m[1]+" / "+m[2];prog.n=+m[3];}
+  else if(prog&&(m=plain.match(/^✓ \[([^\]]+)\] site=(\S+) (\d+:\d+) \((\d+)\/(\d+)\)/))){prog.done.push(m[1]+" / "+m[2]+" "+m[3]);prog.cur=null;}
+  else if(prog&&(m=plain.match(/^✗ ステージ '([^']+)' \(site=(\S+)\)/))){prog.fail=m[1]+" / "+m[2];prog.cur=null;}
+}
+function drawProgress(){
+  const box=$("prog");if(!prog||!prog.total){box.hidden=true;return;}box.hidden=false;
+  const d=prog.done.length;
+  $("pcnt").replaceChildren(String(d)," ",Object.assign(document.createElement("small"),{textContent:"/ "+prog.total}));
+  $("pnow").textContent=prog.fail?"失敗: "+prog.fail:prog.cur?"実行中: "+prog.cur:d>=prog.total?"完了":"";
+  $("pbar").replaceChildren(...Array.from({length:prog.total},(_,i)=>{const e=document.createElement("i");e.className=i<d?"d":i===d&&prog.fail?"f":i===d&&prog.cur?"r":"";return e;}));
+  $("pdone").textContent=prog.done.slice(-3).map(x=>"✓ "+x).join("　");
+}
 function paint(text){
   const out=document.createDocumentFragment();
   for(const line of text.split(/(?<=\n)/)){
+    progress(line.replace(/\x1b\[[0-9;]*m/g,""));
     line.split(/\x1b\[([0-9;]*)m/).forEach((part,i)=>{
       if(i%2){const p=part.split(";");color=p[0]==="38"&&p[1]==="5"&&p[2]==="208"?"c208":(p.find(n=>/^3[1-4]$/.test(n))?"c"+p.find(n=>/^3[1-4]$/.test(n)):"");return;}
       if(!part)return;
@@ -62,7 +81,7 @@ function paint(text){
   }
   return out;
 }
-function show(id){selected=id;offset=0;color="";$("log").textContent="";render();tail();}
+function show(id){selected=id;offset=0;color="";prog=null;drawProgress();$("log").textContent="";render();tail();}
 function render(){
   $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span");
     s.className=r.status;s.textContent=STATUS[r.status];
@@ -75,7 +94,7 @@ let tailing=false;
 async function tail(){
   if(!selected||tailing)return; tailing=true; const id=selected;
   try{const j=await api(`/api/runs/${id}/log?offset=${offset}`);
-    if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(paint(j.text));offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
+    if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(paint(j.text));drawProgress();offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
   }finally{tailing=false;}
 }
 async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();}catch(e){$("msg").textContent="サーバーに接続できません";}}

@@ -112,6 +112,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | `stop` / `start` | アプリを replicas=0 にする / 元の数に戻す (クラスタ・オペレーターは残す) |
 | `redeploy [apps\|dataproducts\|skupper\|rhdh\|all]` | 部分的な再デプロイ (既定: `apps`) |
 | `status` | 各クラスタの状態確認 |
+| `verify` | 起動確認 (読み取りだけ)。Deployment が揃っているか (replicas=0 は「停止中」)、Route が応答するか (HTTP。401/403/302 は応答あり、000 と 5xx は NG) を、サイトごとに確かめる。NG があれば終了コード 1。`up` の最後にも自動で実行する (`VERIFY_AFTER=0` で省く)。結果は `.droneshop/logs/<時刻>.verify` に `@@VERIFY …` で残る |
 | `init` | 対話で 4 クラスタを登録し `clusters.env` を作成 |
 | `login` | 各クラスタへ `oc login` (サイト別 kubeconfig に保存)。トークンやパスワードが未設定なら、ブラウザでログイン (`--web`) |
 | `doctor` | 前提ツール・設定・ログイン状態の点検 |

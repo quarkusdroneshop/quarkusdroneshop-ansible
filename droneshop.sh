@@ -9,6 +9,7 @@
 #   ./droneshop.sh stop       [opts]      アプリを replicas=0 に (クラスタ/オペレーターは残す)
 #   ./droneshop.sh start      [opts]      stop したアプリを元の replicas に戻す
 #   ./droneshop.sh status     [opts]      各クラスタの状態確認
+#   ./droneshop.sh verify     [opts]      起動確認 (Deployment が揃っているか、Route が応答するか。読み取りだけ。NG があれば終了コード 1)
 #   ./droneshop.sh secrets    check|apply  必要な Secret の確認 (check) / 足りないものだけ作成 (apply)。--rotate NAME で作り直し
 #   ./droneshop.sh login      [opts]      各クラスタへ oc login (サイト別 kubeconfig に保存)
 #   ./droneshop.sh doctor                 前提ツール・設定・ログイン状態の点検
@@ -70,7 +71,7 @@ DRY_RUN=0; YES=0
 OPT_WEB="${LOGIN_WEB:-auto}"; OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""; OPT_ROTATE=""
 POSITIONAL=""
 
-usage() { sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -822,7 +823,49 @@ run_plan() {
         ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回、合計 $(fmt_dur $(( $(date +%s) - run_t0 ))))"
         say "  ステージごとの所要時間:$timings"
         say "  進み具合の記録: $STAGES_FILE"
+        if [ "${VERIFY_AFTER:-1}" = 1 ] && [ "$CMD" = up ] && [ -z "$OPT_ONLY" ] && [ -z "${DRONESHOP_TEST_PLAN:-}" ]; then
+            cmd_verify || warn "  起動に時間がかかるアプリは、少し待って ./droneshop.sh verify で確かめ直せます (VERIFY_AFTER=0 で、この確認を省く)"
+        fi
     fi
+}
+
+# ----------------------------------------------------------------------------
+# verify (起動確認。読み取りだけ)
+# ----------------------------------------------------------------------------
+# サイトごとに、Deployment が揃っているか (準備できた数 = 望む数。0 台は「停止中」)、Route が応答するか (HTTP。401/403/302 も「応答あり」。000 と 5xx は NG) を確かめる。
+# 結果は、画面と、`.droneshop/logs/<時刻>.verify` (@@VERIFY <時刻> <サイト> <deploy|route> <名前> <ok|ng|stopped> <詳細>) に出す。NG があれば 1
+verify_namespaces() { if [ "$1" = DH ]; then echo "$RHDH_NS openmetadata datamesh-console"; else echo "$DEMO_NS"; fi; }
+cmd_verify() {
+    local site ns line name want ready host code n_ok=0 n_ng=0 n_stop=0 vf="" out
+    [ "$DRY_RUN" = 1 ] || { mkdir -p "$LOG_DIR"; vf="$LOG_DIR/$(date +%Y%m%d-%H%M%S).verify"; }
+    vmark() { [ -n "$vf" ] && printf '@@VERIFY %s %s\n' "$(date +%s)" "$*" >> "$vf"; return 0; }
+    for site in $(selected_sites); do
+        echo; say "━━ 起動確認 site=$site ━━"
+        if ! oc_site "$site" whoami &>/dev/null; then err "  未ログイン (./droneshop.sh login --site $site)"; n_ng=$((n_ng+1)); vmark "$site login - ng 未ログイン"; continue; fi
+        for ns in $(verify_namespaces "$site"); do
+            out="$(oc_site "$site" get deploy -n "$ns" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.replicas} {.status.readyReplicas}{"\n"}{end}' 2>/dev/null)" || out=""
+            while read -r name want ready; do
+                [ -n "$name" ] || continue
+                ready="${ready:-0}"
+                if [ "${want:-0}" = 0 ]; then n_stop=$((n_stop+1)); echo "  - $ns/$name: 停止中 (replicas=0)"; vmark "$site deploy $ns/$name stopped replicas=0"
+                elif [ "$ready" = "$want" ]; then n_ok=$((n_ok+1)); ok "  ✓ $ns/$name: $ready/$want"; vmark "$site deploy $ns/$name ok $ready/$want"
+                else n_ng=$((n_ng+1)); err "  ✗ $ns/$name: $ready/$want が準備できています"; vmark "$site deploy $ns/$name ng $ready/$want"; fi
+            done <<<"$out"
+            out="$(oc_site "$site" get route -n "$ns" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.host}{"\n"}{end}' 2>/dev/null)" || out=""
+            while read -r name host; do
+                [ -n "$name" ] && [ -n "$host" ] || continue
+                code="$(curl -sk -m 8 -o /dev/null -w '%{http_code}' "https://$host/" 2>/dev/null)" || code=000
+                case "$code" in
+                    000|5??) n_ng=$((n_ng+1)); err "  ✗ route $ns/$name: HTTP $code (https://$host/)"; vmark "$site route $ns/$name ng HTTP-$code" ;;
+                    *)       n_ok=$((n_ok+1)); ok "  ✓ route $ns/$name: HTTP $code"; vmark "$site route $ns/$name ok HTTP-$code" ;;
+                esac
+            done <<<"$out"
+        done
+    done
+    echo
+    if [ "$n_ng" = 0 ]; then ok "起動確認: すべて OK (確認 $n_ok 件、停止中 $n_stop 件)"; else err "起動確認: NG が $n_ng 件あります (OK $n_ok 件、停止中 $n_stop 件)"; fi
+    [ -n "$vf" ] && say "  記録: $vf"
+    [ "$n_ng" = 0 ]
 }
 
 # ----------------------------------------------------------------------------
@@ -1168,6 +1211,7 @@ case "$CMD" in
             *) die "redeploy の対象は apps|dataproducts|skupper|rhdh|all です" ;;
         esac ;;
     status)  ensure_logins; cmd_status ;;
+    verify)  ensure_logins; cmd_verify ;;
     login)
         for s in $(selected_sites); do site_login "$s" || exit 1; done ;;
     init)    cmd_init ;;
