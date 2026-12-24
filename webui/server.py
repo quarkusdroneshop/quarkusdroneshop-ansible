@@ -42,20 +42,57 @@ VAR_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,40}")
 SECRETISH = re.compile(r"TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL", re.I)
 
 
-def templates():
-    """テンプレート (templates.json)。秘密らしい名前の変数は、読み込まない (秘密は、キーチェーンに入れる)"""
+def user_file():
+    return STATE.parent / "webui-templates.json"  # 画面から保存した分 (コミットされない、自分用)。STATE の中に置くと、履歴の一覧が実行の記録と取り違える
+
+
+def load_json_list(path):
     try:
-        data = json.loads(TEMPLATES_FILE.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
+    return data if isinstance(data, list) else []
+
+
+def templates():
+    """テンプレート (templates.json + 画面から保存した分)。秘密らしい名前の変数は、読み込まない (秘密は、キーチェーンに入れる)"""
     out = []
-    for t in data if isinstance(data, list) else []:
+    mine = [dict(t, user=True) for t in load_json_list(user_file()) if isinstance(t, dict)]
+    for t in load_json_list(TEMPLATES_FILE) + mine:
         if not isinstance(t, dict) or t.get("command") not in COMMANDS or not isinstance(t.get("id"), str):
             continue
         t["vars"] = [v for v in t.get("vars", []) if isinstance(v, dict) and VAR_NAME.fullmatch(str(v.get("name", "")))
                      and not SECRETISH.search(v["name"])]
         out.append(t)
     return out
+
+
+def save_template(req):
+    """画面の現在の条件を、テンプレートとして保存する。条件は、実行のときと同じ検査を通す"""
+    name = req.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+        raise ValueError("名前は 1〜40 文字で入力してください")
+    build_args(req)  # 操作・サイト・ステージの検査
+    base = next((x for x in templates() if x["id"] == req.get("template")), None)
+    given = build_vars(req) if base else {}
+    vars_ = [dict(v, default=given.get(v["name"], v.get("default"))) for v in (base["vars"] if base else [])]
+    mine = load_json_list(user_file())
+    if len(mine) >= 50:
+        raise ValueError("保存できるのは 50 件までです。不要なものを削除してください")
+    t = {"id": "u-" + time.strftime("%Y%m%d%H%M%S") + f"-{len(mine)}", "name": name.strip(), "command": req["command"],
+         "sites": req.get("sites") or [], "stages": req.get("stages") or [], "fromHere": bool(req.get("fromHere")),
+         "dryRun": req.get("dryRun", True) is not False, "vars": vars_}
+    user_file().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    user_file().write_text(json.dumps(mine + [t], ensure_ascii=False, indent=1), encoding="utf-8")
+    return t
+
+
+def delete_template(tid):
+    mine = load_json_list(user_file())
+    keep = [t for t in mine if not (isinstance(t, dict) and t.get("id") == tid)]
+    if len(keep) == len(mine):
+        raise ValueError("削除できるのは、画面から保存したテンプレートだけです")
+    user_file().write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def build_vars(req):
@@ -291,6 +328,12 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/runs/([0-9-]+)/delete", self.path)
             if m:
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
+            if self.path == "/api/templates":
+                return self.send(201, save_template(req))
+            m = re.fullmatch(r"/api/templates/([A-Za-z0-9-]+)/delete", self.path)
+            if m:
+                delete_template(m.group(1))
+                return self.send(200, {"deleted": 1})
             if self.path == "/api/runs/prune":
                 keep = req.get("keep")
                 if not isinstance(keep, int) or isinstance(keep, bool) or not 0 <= keep <= 1000:

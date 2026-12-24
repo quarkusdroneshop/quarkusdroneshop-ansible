@@ -42,6 +42,7 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 <main>
 <section>
   <h2>テンプレート</h2><select id="tpl"><option value="">(使わない)</option></select><div id="tvars"></div>
+  <p class="hh"><button id="tsave" title="いまの操作・サイト・ステージ・入力項目を、テンプレートとして保存します">現在の条件を保存</button> <button id="tdel" hidden>このテンプレートを削除</button></p>
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
   <div id="upOnly"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details>
@@ -131,7 +132,7 @@ function tplVars(){const o={};document.querySelectorAll("#tvars [data-n]").forEa
 function applyReq(r){$("command").value=r.command;$("command").onchange();
   document.querySelectorAll("#sites input,#stages input").forEach(i=>{const set=i.closest("#sites")?r.sites:r.stages;i.checked=(set||[]).includes(i.value);});
   $("dry").checked=r.dryRun!==false;$("fromHere").checked=!!r.fromHere;$("stages").onchange();}
-$("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();if(!t)return;
+$("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();$("tdel").hidden=!(t&&t.user);if(!t)return;
   applyReq(t);
   for(const v of t.vars){const l=document.createElement("label"),sp=document.createElement("span");sp.textContent=v.label||v.name;
     let e;if(v.choices){e=document.createElement("select");for(const c of v.choices){const o=document.createElement("option");o.value=o.textContent=c;e.append(o);}}
@@ -143,6 +144,15 @@ $("run").onclick=async()=>{
   if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
+async function loadTpls(sel){const m=await api("/api/meta");TPLS=m.templates||[];$("tpl").replaceChildren(new Option("(使わない)",""));
+  for(const t of TPLS)$("tpl").append(new Option((t.user?"★ ":"")+t.name,t.id));$("tpl").value=sel||"";$("tpl").onchange();}
+$("tsave").onclick=async()=>{const name=prompt("テンプレートの名前 (40 文字まで)");if(!name)return;
+  const vars=tplVars(),keep=vars?Object.assign({},vars):undefined;
+  try{const t=await api("/api/templates",{name,command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked,template:vars?$("tpl").value:undefined,vars});
+    const cur=[...document.querySelectorAll("#sites input")].map(i=>i.checked),st=[...document.querySelectorAll("#stages input")].map(i=>i.checked);
+    await loadTpls(t.id);$("msg").textContent="保存しました: "+t.name;}catch(e){$("msg").textContent=e.message;}};
+$("tdel").onclick=async()=>{const id=$("tpl").value;if(!id||!confirm("このテンプレートを削除します。"))return;
+  try{await api(`/api/templates/${id}/delete`,{});await loadTpls("");$("msg").textContent="削除しました";}catch(e){$("msg").textContent=e.message;}};
 $("again").onclick=async()=>{const r=runs.find(x=>x.id===selected);if(!r||!r.req)return;
   if(r.req.command==="up"&&r.req.dryRun===false&&!confirm("選んだ履歴と同じ条件で、実際に構築します。よろしいですか？"))return;
   try{$("msg").textContent="";const m=await api("/api/runs",r.req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};

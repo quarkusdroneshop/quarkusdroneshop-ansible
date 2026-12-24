@@ -77,6 +77,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(run["req"]["vars"], {"STAGE_TIMEOUT": "1800"})  # 「同じ条件で実行」のために、条件を残す
         self.assertEqual(self.call("/api/runs", {"command": "overview"})[0], 201); self.wait()
 
+    def test_save_and_delete_template(self):
+        body = {"name": "B だけ", "command": "up", "sites": ["B"], "stages": ["cicd"], "fromHere": True, "dryRun": False,
+                "template": "from-stage", "vars": {"STAGE_TIMEOUT": "7200"}}
+        status, t = self.call("/api/templates", body)
+        self.assertEqual(status, 201)
+        got = next(x for x in self.call("/api/meta")[1]["templates"] if x["id"] == t["id"])
+        self.assertTrue(got["user"] and got["sites"] == ["B"] and got["fromHere"] and got["dryRun"] is False)
+        self.assertEqual(got["vars"][0]["default"], "7200")  # 入力値が、次回の既定になる
+        for bad in ({**body, "name": ""}, {**body, "sites": ["Z"]}, {**body, "vars": {"STAGE_TIMEOUT": "5"}}):
+            self.assertEqual(self.call("/api/templates", bad)[0], 400)
+        self.assertEqual(self.call("/api/templates/from-stage/delete", {})[0], 400)  # 付属のものは消せない
+        self.assertEqual(self.call(f"/api/templates/{t['id']}/delete", {})[0], 200)
+        self.assertFalse(any(x["id"] == t["id"] for x in self.call("/api/meta")[1]["templates"]))
+
     def test_delete_and_prune(self):
         ids = []
         for _ in range(3):
