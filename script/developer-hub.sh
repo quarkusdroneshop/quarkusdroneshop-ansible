@@ -46,6 +46,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # 非対話実行用ヘルパー (ASSUME_YES=1 等で read をスキップ)
 source "${SCRIPT_DIR}/lib/noninteractive.sh"
+source "${SCRIPT_DIR}/lib/scaffolder-secret.sh"
 
 # 色を変数に格納
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
@@ -187,15 +188,14 @@ _check_rhdh21_prereq() {
     esac
 }
 
-# 新しいクラスターでは AI Agent がまだ無く、AI_AGENT_OIDC_CLIENT_SECRET が空になる。kafka-topic-request
-# プラグインは空文字を受け付けず、RHDH 全体が起動しないため、空のときだけ仮の値を入れる (値がある場合は変えない)
-_ensure_aiagent_placeholder() {
-    local cur
-    cur="$(oc get secret secrets-rhdh -n "$RHDH_NAMESPACE" -o jsonpath='{.data.AI_AGENT_OIDC_CLIENT_SECRET}' 2>/dev/null || true)"
-    [ -z "$cur" ] || return 0
-    oc patch secret secrets-rhdh -n "$RHDH_NAMESPACE" --type=merge \
-        -p '{"stringData":{"AI_AGENT_OIDC_CLIENT_SECRET":"not-configured"}}' >/dev/null || return 1
-    echo -e "${YELLOW}  → AI_AGENT_OIDC_CLIENT_SECRET が未設定のため、仮の値を入れました。AI Agent の導入後、Keycloak の rhdh-scaffolder のシークレットを設定してください (それまで、トピック作成依頼は失敗します)${RESET}"
+# secrets-rhdh.yaml の AI_AGENT_OIDC_CLIENT_SECRET は空なので、適用のたびに、直後にここで値を入れ直す。
+# 空のままだと、kafka-topic-request プラグインが受け付けず、RHDH 全体が起動しない。
+# 値は、aiagent.sh が Keycloak の rhdh-scaffolder に設定するものと同じ (lib/scaffolder-secret.sh)。
+_apply_scaffolder_secret() {
+    local v
+    v="$(scaffolder_secret)" || return 1
+    printf '{"stringData":{"AI_AGENT_OIDC_CLIENT_SECRET":"%s"}}' "$v" \
+        | oc patch secret secrets-rhdh -n "$RHDH_NAMESPACE" --type=merge --patch-file /dev/stdin >/dev/null
 }
 
 deploy() {
@@ -332,7 +332,7 @@ deploy() {
     # (2026-07-24, 新規クラスタ sandbox242 で発生・原因調査済み)。
     oc apply -f "$REPO_ROOT/openshift/app-config-rhdh-2.1.yaml" -n "$RHDH_NAMESPACE"
     oc apply -f "$REPO_ROOT/openshift/secrets-rhdh.yaml" -n "$RHDH_NAMESPACE"
-    _ensure_aiagent_placeholder || exit 1
+    _apply_scaffolder_secret || exit 1
     # dynamic-plugins-rhdh も preprocess backstage spec で読み込まれるため、CR の apply より先に用意する。
     # 2.1 の ConfigMap は、独自プラグインの .tgz の integrity を持つ。.tgz はイメージの中身から作るので、
     # ビルドのたびに変わりうる。先に plugin-proxy-server を立てて、配信される実ファイルから計算し直し、
@@ -1597,6 +1597,7 @@ system_token() {
         oc login "$RHDH_API" -u admin --insecure-skip-tls-verify 2>/dev/null || true
     fi
     oc apply -f "$SECRETS_FILE" -n "$RHDH_NAMESPACE"
+    _apply_scaffolder_secret || exit 1
 
     # secrets-rhdh.yaml にはハードコードされた既定のDBパスワードが含まれており、
     # 上のoc applyで再びPostgreSQL Operatorの実パスワードと食い違ってしまう

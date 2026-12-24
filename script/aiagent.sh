@@ -33,6 +33,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 非対話実行用ヘルパー (ASSUME_YES=1 等で read をスキップ)
 source "${SCRIPT_DIR}/lib/noninteractive.sh"
+source "${SCRIPT_DIR}/lib/scaffolder-secret.sh"
 
 # ─── 定数 ──────────────────────────────────────────────────────────────────────
 AI_AGENT_NAMESPACE="ai-agent-platform"
@@ -349,8 +350,15 @@ provision_keycloak() {
         curl -sk -X POST "${base_url}/${keycloak_realm}/users/${sa_uid}/role-mappings/realm" -H "$auth_header" -H "Content-Type: application/json" -d "[${role_json}]" >/dev/null
         echo -e "${GREEN}  → rhdh-scaffolder のサービスアカウントにロール admin を付与しました${RESET}"
     fi
-    # シークレットは Keycloak 管理画面 (Clients > rhdh-scaffolder > Credentials) で確認し、
-    # secrets-rhdh.yaml の AI_AGENT_OIDC_CLIENT_SECRET に設定する (画面には出さない)。
+    # シークレットは、Developer Hub の Secret に入れた値と同じにする (lib/scaffolder-secret.sh)。作成済みでも合わせる。
+    # 値は、引数や画面に出さないよう、標準入力で渡す。
+    local scaffolder code
+    scaffolder="$(scaffolder_secret)" || return 1
+    code="$(printf '{"clientId":"rhdh-scaffolder","secret":"%s"}' "$scaffolder" \
+        | curl -sk -o /dev/null -w '%{http_code}' -X PUT "${base_url}/${keycloak_realm}/clients/${rcid}" \
+            -H "Authorization: Bearer $(_kc_token)" -H "Content-Type: application/json" --data-binary @-)"
+    if [ "$code" = 204 ]; then echo -e "${GREEN}  → rhdh-scaffolder のシークレットを、Developer Hub と同じ値にしました${RESET}"
+    else echo -e "${YELLOW}  警告: rhdh-scaffolder のシークレットを設定できません (HTTP ${code})。トピック作成依頼は失敗します${RESET}"; fi
 
     # business-api の OIDC 設定は internal Route hostname (sso.apps...) 経由の
     # 外部到達性が pod ネットワークから無い場合があるため、discovery で返る
