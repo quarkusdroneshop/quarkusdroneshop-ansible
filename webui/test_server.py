@@ -46,6 +46,8 @@ class ServerTest(unittest.TestCase):
     def test_args(self):
         self.assertEqual(server.build_args({"command": "up", "sites": ["A"], "stages": ["cicd"]}),
                          ["up", "--site", "A", "--only", "cicd", "--dry-run"])
+        self.assertEqual(server.build_args({"command": "up", "stages": ["cicd", "login"], "fromHere": True, "dryRun": False}),
+                         ["up", "--from", "login"])  # いちばん上のチェックから最後まで
         for bad in ({"command": "down"}, {"command": "up", "sites": ["A;rm"]}, {"command": "up", "stages": ["x"]}):
             with self.assertRaises(ValueError):
                 server.build_args(bad)

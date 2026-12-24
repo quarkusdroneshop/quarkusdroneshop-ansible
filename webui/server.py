@@ -78,7 +78,11 @@ def build_args(req):
         only = req.get("stages") or []
         if not isinstance(only, list) or any(s not in known for s in only):
             raise ValueError("ステージの指定が不正です")
-        if only:
+        if only and req.get("fromHere"):
+            # 先頭のチェックから、最後まで (--from)。複数チェックしても、いちばん上のものから
+            first = min(only, key=known.index) if isinstance(known, list) else only[0]
+            args += ["--from", first]
+        elif only:
             args += ["--only", ",".join(only)]
         if req.get("dryRun", True) is not False:
             args.append("--dry-run")

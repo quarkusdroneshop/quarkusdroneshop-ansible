@@ -44,7 +44,7 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
   <div id="upOnly"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details>
-    <h2>実行方法</h2><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
+    <h2>実行方法</h2><label title="チェックしたステージ (複数なら、いちばん上のもの) から、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <div class="note" id="msg"></div>
   <div class="hh"><h2>履歴</h2><button id="prune" title="新しい 10 件を残して消す">古いものを消す</button></div><ul id="runs"></ul>
@@ -125,8 +125,8 @@ async function tail(){
 async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();}catch(e){$("msg").textContent="サーバーに接続できません";}}
 $("command").onchange=()=>{$("upOnly").hidden=$("command").value!=="up";};
 $("run").onclick=async()=>{
-  const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked};
-  if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.join(",")||"全部"}\nよろしいですか？`))return;
+  const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked};
+  if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
 $("prune").onclick=async()=>{if(confirm("新しい 10 件を残して、古い履歴とログを削除します。")){try{const j=await api("/api/runs/prune",{keep:10});$("msg").textContent=j.deleted+" 件を削除しました";refresh();}catch(e){$("msg").textContent=e.message;}}};
@@ -134,5 +134,5 @@ $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。�
 (async()=>{const m=await api("/api/meta");
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c];$("command").append(o);}
   checks("sites",m.sites);checks("stages",m.stages);
-  $("stages").onchange=()=>{$("stageSum").textContent=picked("stages").join(" → ")||"全部";};$("command").onchange();await refresh();setInterval(refresh,1500);})();
+  const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};$("stages").onchange=sum;$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>
