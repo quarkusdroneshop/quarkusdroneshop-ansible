@@ -19,13 +19,17 @@ pre{margin:8px 0 0;height:60vh;overflow:auto;background:#0f1115;color:#d7dae0;bo
 ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}
 li{border-top:1px solid var(--line);padding:5px 2px;cursor:pointer;overflow-wrap:anywhere}li.sel{font-weight:600}
 .ok{color:var(--ok)}.failed,.stopped{color:var(--ng)}.running{color:var(--ac)}.note{color:var(--sub);font-size:12px}
+details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;padding:6px 10px;overflow-wrap:anywhere}
+#stages{max-height:45vh;overflow:auto;border-top:1px solid var(--line);padding:4px 10px;counter-reset:st}
+#stages label{display:flex;margin:0;padding:3px 0;counter-increment:st}#stages label::after{content:counter(st);margin-left:auto;color:var(--sub);font-size:11px}
+.c31{color:#ff6b5e}.c32{color:#4ccc85}.c33{color:#f2c94c}.c34{color:#6ea8ff}.result{color:#4dd6e8;font-weight:600}
 </style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div></header>
 <main>
 <section>
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
-  <div id="upOnly"><h2>ステージ (未選択なら全部)</h2><div id="stages"></div>
+  <div id="upOnly"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details>
     <h2>実行方法</h2><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <div class="note" id="msg"></div>
@@ -44,7 +48,22 @@ async function api(path,body){
 }
 function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=v;l.append(i,v);$(box).append(l);}}
 const picked=box=>[...$(box).querySelectorAll("input:checked")].map(i=>i.value);
-function show(id){selected=id;offset=0;$("log").textContent="";render();tail();}
+let color="", result=false;
+// 色の指定 (ESC[…m) を span にする。dry-run の結果のまとめは、別の色にする
+function paint(text){
+  const out=document.createDocumentFragment();
+  for(const line of text.split(/(?<=\n)/)){
+    const plain=line.replace(/\x1b\[[0-9;]*m/g,"");
+    if(plain.startsWith("dry-run の結果"))result=true; else if(result&&!plain.startsWith("  "))result=false;
+    line.split(/\x1b\[([0-9;]*)m/).forEach((part,i)=>{
+      if(i%2){const c=part.split(";").find(n=>/^3[1-4]$/.test(n));color=c?"c"+c:"";return;}
+      if(!part)return;
+      const s=document.createElement("span");s.className=result?"result":color;s.textContent=part;out.append(s);
+    });
+  }
+  return out;
+}
+function show(id){selected=id;offset=0;color="";result=false;$("log").textContent="";render();tail();}
 function render(){
   $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span");
     s.className=r.status;s.textContent=STATUS[r.status];
@@ -57,7 +76,7 @@ let tailing=false;
 async function tail(){
   if(!selected||tailing)return; tailing=true; const id=selected;
   try{const j=await api(`/api/runs/${id}/log?offset=${offset}`);
-    if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(j.text);offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
+    if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(paint(j.text));offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
   }finally{tailing=false;}
 }
 async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();}catch(e){$("msg").textContent="サーバーに接続できません";}}
@@ -70,5 +89,6 @@ $("run").onclick=async()=>{
 $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。途中の状態が残ることがあります。")){await api("/api/stop",{});refresh();}};
 (async()=>{const m=await api("/api/meta");
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c];$("command").append(o);}
-  checks("sites",m.sites);checks("stages",m.stages);$("command").onchange();await refresh();setInterval(refresh,1500);})();
+  checks("sites",m.sites);checks("stages",m.stages);
+  $("stages").onchange=()=>{$("stageSum").textContent=picked("stages").join(" → ")||"全部";};$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>

@@ -35,6 +35,7 @@ COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
 HEADER = "X-Droneshop-UI"
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+NOT_COLOR = re.compile(r"\x1b\[[0-9;?]*[A-Za-ln-z]")  # 色 (…m) 以外の制御
 MASKS = [
     re.compile(r"sha256~[A-Za-z0-9_\-]+"),
     re.compile(r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+"),
@@ -46,10 +47,12 @@ MASKS = [
 
 
 def mask(line):
-    line = ANSI.sub("", line)
+    """秘密の値を伏せる。色の指定は残す (伏せた行は、色を外す。色の指定で値が分かれると、見落とすため)"""
+    plain = ANSI.sub("", line)
+    masked = plain
     for m in MASKS:
-        line = m.sub("********", line)
-    return line
+        masked = m.sub("********", masked)
+    return masked if masked != plain else NOT_COLOR.sub("", line)
 
 
 def stages():

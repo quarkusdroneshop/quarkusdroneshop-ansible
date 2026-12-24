@@ -73,5 +73,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.call("/api/runs/..%2Fx/log")[0], 404)
 
 
+class MaskTest(unittest.TestCase):
+    def test_keeps_color_unless_masked(self):
+        self.assertEqual(server.mask("\x1b[33mwarn\x1b[0m\x1b[2K"), "\x1b[33mwarn\x1b[0m")
+        self.assertEqual(server.mask("\x1b[33mDomain Token: sha256~\x1b[0mabc123"), "Domain Token: ********")
+
+
 if __name__ == "__main__":
     unittest.main()
