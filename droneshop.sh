@@ -48,12 +48,20 @@ CICD_NS="quarkusdroneshop-cicd"
 RHDH_NS="quarkusdroneshop-rhdh"
 ALL_SITES="A B C DH"
 
-RED=$'\033[31m'; GREEN=$'\033[32m'; BLUE=$'\033[34m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'
+# 色: 実行コマンド=緑 / コメント・見出し=青 / エラー=赤 / 警告と結果=オレンジ
+# 端末に出すときだけ色を付ける (ログファイルやパイプには、制御文字を入れない)。NO_COLOR=1 で無効、FORCE_COLOR=1 で強制
+if { [ -t 1 ] || [ -t 2 ] || [ -n "${FORCE_COLOR:-}" ]; } && [ -z "${NO_COLOR:-}" ]; then
+    RED=$'\033[31m'; GREEN=$'\033[32m'; BLUE=$'\033[34m'; ORANGE=$'\033[38;5;208m'; YELLOW="$ORANGE"; RESET=$'\033[0m'
+else
+    RED=''; GREEN=''; BLUE=''; ORANGE=''; YELLOW=''; RESET=''
+fi
 
-say()  { printf '%s\n' "${BLUE}$*${RESET}"; }
-ok()   { printf '%s\n' "${GREEN}$*${RESET}"; }
-warn() { printf '%s\n' "${YELLOW}$*${RESET}" >&2; }
-die()  { printf '%s\n' "${RED}ERROR: $*${RESET}" >&2; exit 1; }
+say()  { printf '%s\n' "${BLUE}$*${RESET}"; }                  # 見出し・説明 (青)
+cmd()  { printf '%s\n' "${GREEN}$*${RESET}"; }                 # 実行するコマンド (緑)
+ok()   { printf '%s\n' "${ORANGE}$*${RESET}"; }                # 結果 (オレンジ)
+warn() { printf '%s\n' "${ORANGE}$*${RESET}" >&2; }            # 警告 (オレンジ)
+err()  { printf '%s\n' "${RED}$*${RESET}" >&2; }                # エラー表示 (赤。終了しない)
+die()  { printf '%s\n' "${RED}ERROR: $*${RESET}" >&2; exit 1; } # エラー (赤)
 
 # ----------------------------------------------------------------------------
 # 引数
@@ -172,7 +180,7 @@ expand_spec() {
 in_site() {
     local site="$1"; shift
     if [ "$DRY_RUN" = 1 ]; then
-        printf '%s\n' "  [dry-run] ($site) $*"
+        cmd "  [dry-run] ($site) $*"
         return 0
     fi
     env KUBECONFIG="$(site_kc "$site")" ASSUME_YES=1 "$@"
@@ -199,7 +207,7 @@ site_login() {
     kc="$(site_kc "$site")"
 
     if [ "$DRY_RUN" = 1 ]; then
-        echo "  [dry-run] ($site) oc login ${api} → ${kc}"
+        cmd "  [dry-run] ($site) oc login ${api} → ${kc}"
         return 0
     fi
 
@@ -288,7 +296,7 @@ site_apps_domain() {
 }
 sync_site_config() {
     local site="$1" local_reg a_reg dom_a dom_b dom_c patch
-    [ "$DRY_RUN" = 1 ] && { say "  [dry-run] $site: droneshop-config を同期"; return 0; }
+    [ "$DRY_RUN" = 1 ] && { cmd "  [dry-run] $site: droneshop-config を同期"; return 0; }
     local_reg="http://droneshop-apicurioregistry-kafkasql-service:8080"
     a_reg="$(apicurio_url_of A || true)"
     dom_a="$(site_apps_domain A)"; dom_b="$(site_apps_domain B)"; dom_c="$(site_apps_domain C)"
@@ -605,7 +613,7 @@ scale_apps() {
         for app in $(site_apps "$site"); do names="$names $(deploy_name_of "$app")"; done
     fi
     for d in $names; do
-        if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] ($site) $action deployment/$d -n $ns"; continue; fi
+        if [ "$DRY_RUN" = 1 ]; then cmd "  [dry-run] ($site) $action deployment/$d -n $ns"; continue; fi
         oc_site "$site" get deployment "$d" -n "$ns" &>/dev/null || { warn "  $site: deployment/$d なし"; continue; }
         if [ "$action" = stop ]; then
             replicas="$(oc_site "$site" get deployment "$d" -n "$ns" -o jsonpath='{.spec.replicas}')"
@@ -680,7 +688,7 @@ run_plan() {
             fi
             if [ "$rc" -ne 0 ]; then
                 echo
-                warn "✗ ステージ '$stage' (site=$site) が失敗しました (exit $rc)"
+                err "✗ ステージ '$stage' (site=$site) が失敗しました (exit $rc)"
                 [ "$DRY_RUN" = 1 ] || warn "  ログ: $log"
                 warn "  原因を解消後、ここから再開できます:"
                 warn "    ./droneshop.sh $CMD --from $stage${OPT_SITES:+ --site $(echo "$OPT_SITES" | tr ' ' ',')}"
@@ -691,7 +699,7 @@ run_plan() {
     echo
     if [ "$DRY_RUN" = 1 ]; then
         ok "dry-run の結果: ステージ ${done_list:+$(echo $done_list | wc -w | tr -d ' ')} 個 (サイト別に延べ ${n_run} 回) の計画を、すべて確認しました。失敗: 0"
-        say "  何も実行していません。警告は、上の黄色の行です (実行時に必要な設定や、後で決める項目)。実行するには、--dry-run を外してください"
+        say "  何も実行していません。警告は、上のオレンジの行です (実行時に必要な設定や、後で決める項目)。実行するには、--dry-run を外してください"
     else
         ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回)"
     fi

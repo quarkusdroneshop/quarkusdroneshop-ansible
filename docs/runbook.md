@@ -127,6 +127,10 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | `-y`, `--yes` | `down` の確認を省略 |
 | `--config FILE` | 設定ファイル (既定: `./clusters.env`) |
 
+### 出力の色
+
+実行するコマンド (`[dry-run] …`) は緑、見出し・説明は青、エラーは赤、警告と結果はオレンジです。端末に出すときだけ色が付き、ログファイルやパイプには入りません。`NO_COLOR=1` で無効、`FORCE_COLOR=1` で強制できます。
+
 ### `up` のステージ順
 
 | # | ステージ | 対象 | 実体 |
@@ -153,7 +157,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 
 `down` には、最初に `gpu-down` があります。APAC の EC2 の記録 (`.droneshop/gpu-llm.env`) があれば、`gpu-ec2-vllm.sh down` で終了します (クラスターの外にあるため、クラスターを消しても残り、課金が続くからです)。AWS の認証情報が無ければ、課金が続くと警告します。
 
-`up --dry-run` は、末尾に「dry-run の結果: ステージ N 個 … 失敗: 0」と要約を出します。何も実行していません。黄色の行は、実行時に必要な設定や、後で決める項目です。`secrets` の承認フロー送信先は、Console の Route が `console` ステージで作られるため、dry-run では判定しません (失敗にしません)。
+`up --dry-run` は、末尾に「dry-run の結果: ステージ N 個 … 失敗: 0」と要約を出します。何も実行していません。オレンジの行 (警告) は、実行時に必要な設定や、後で決める項目です。`secrets` の承認フロー送信先は、Console の Route が `console` ステージで作られるため、dry-run では判定しません (失敗にしません)。
 
 `config` は `cicd` の前に必須です。Tekton の `push-oc-apps` は `droneshop-config` の値を Deployment の env に
 焼き込むため、他サイトの URL が未設定のままデプロイすると `Registry API URL 'http:///apis/registry/v2' is not well-formed`
