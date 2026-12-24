@@ -402,5 +402,22 @@ class MaskTest(unittest.TestCase):
         self.assertEqual(server.mask("\x1b[33mDomain Token: sha256~\x1b[0mabc123"), "Domain Token: ********")
 
 
+class GithubTokenTest(unittest.TestCase):
+    def test_saved_but_never_returned(self):
+        import tempfile
+        from unittest import mock
+        from pathlib import Path
+        fake = "ghp_" + "a" * 36
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "CONFIG", Path(d) / "clusters.env"):
+            self.assertFalse(server.github_state()["hasToken"])
+            for bad in ("", "abc", fake + "\nX=1", None):
+                with self.assertRaises(ValueError):
+                    server.save_github({"token": bad})
+            self.assertEqual(server.save_github({"token": fake}), {"saved": True})
+            self.assertEqual(server.github_state(), {"hasToken": True})
+            self.assertNotIn("GITHUB_TOKEN", server.read_config())
+            self.assertEqual((Path(d) / "clusters.env").stat().st_mode & 0o777, 0o600)
+
+
 if __name__ == "__main__":
     unittest.main()

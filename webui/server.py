@@ -85,6 +85,22 @@ AWS_KEY_ID = re.compile(r"[A-Z0-9]{16,32}")
 AWS_SECRET = re.compile(r"[A-Za-z0-9/+=]{30,80}")
 
 
+# GitHub のトークン (rhdh-deploy が使う)。書くだけで、値は読み戻さない・返さない
+GH_TOKEN = re.compile(r"(gh[pousr]_[A-Za-z0-9]{30,250}|github_pat_[A-Za-z0-9_]{30,250})")
+
+
+def github_state():
+    return {"hasToken": bool(read_config(allowed={"GITHUB_TOKEN": None}).get("GITHUB_TOKEN"))}
+
+
+def save_github(req):
+    token = req.get("token")
+    if not isinstance(token, str) or not GH_TOKEN.fullmatch(token.strip()):
+        raise ValueError("トークンの形式が合いません (ghp_… / gho_… / github_pat_… で始まります)")
+    write_config({"GITHUB_TOKEN": token.strip()}, allowed={"GITHUB_TOKEN": ("GitHub のトークン", GH_TOKEN.pattern)})
+    return {"saved": True}
+
+
 def creds_path():
     return Path(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or Path.home() / ".aws" / "credentials")
 
@@ -506,6 +522,7 @@ MASKS = [
     re.compile(r"sha256~[A-Za-z0-9_\-]+"),
     re.compile(r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+"),
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"),
     re.compile(r"(?i)(?<=bearer )[A-Za-z0-9._~+/=\-]{8,}"),
     re.compile(r"(?i)(?:(?<=password=)|(?<=password: )|(?<=token=)|(?<=token: )|(?<=secret=)|(?<=secret: )|(?<=--password )|(?<=--token )|(?<=--token=))[^\s\"',]+"),
@@ -911,7 +928,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, analysis_view())
             if path == "/api/config":
                 return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "source": {"values": read_config(SOURCE_ENV, SOURCE_VARS), "vars": {k: v[0] for k, v in SOURCE_VARS.items()},
-                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "sites": list(SITES), "loginForm": True, "browserLogin": not in_container(),
+                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "github": github_state(), "sites": list(SITES), "loginForm": True, "browserLogin": not in_container(),
                                        "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/result", path)
             if m:
@@ -945,6 +962,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
             if self.path == "/api/login":  # 応答に、入力した値は含めない
                 return self.send(200, login(req))
+            if self.path == "/api/github":  # 応答に、トークンは含めない
+                return self.send(200, save_github(req))
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
             if self.path == "/api/analysis/upload":

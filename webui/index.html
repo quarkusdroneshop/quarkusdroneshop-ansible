@@ -334,7 +334,7 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
       }catch(e){setLogin(site,"ng","✗ "+e.message);}finally{b.disabled=false;}};
     b.onclick=go;for(const x of [tok,usr,pw])x.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();go();}};
     d.append(sm,line("方法",sel),rt,ru,rp,b);return d;};
-  // 5 つのタブ: 接続先 / 構成 / AWS / プラットフォーム (source.env) / LLM
+  // 6 つのタブ: 接続先 / 構成 / GitHub / AWS / プラットフォーム (source.env) / LLM
   const awsBlock=s=>{const st=CFG.aws[s]||{},d=document.createElement("div");d.className="aws";
     const t=document.createElement("b");t.textContent=`${s} サイト`;const sub=document.createElement("span");sub.className="note";
     sub.textContent=`  プロファイル: ${st.profile}`+(st.keyId?`   登録済み: ${st.keyId}${st.hasSecret?" (Secret あり)":" (Secret なし)"}`:"   (未登録)");
@@ -351,8 +351,18 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     const row1=document.createElement("div");row1.className="row";const l1=document.createElement("label");l1.textContent="Access Key ID";row1.append(l1,id);
     const row2=document.createElement("div");row2.className="row";const l2=document.createElement("label");l2.textContent="Secret Access Key";row2.append(l2,sec);
     const bt=document.createElement("div");bt.className="awsbtn";bt.append(save,chk);d.append(t,sub,row1,row2,bt,res);return d;};
+  const ghBlock=()=>{const d=el("div","aws"),st=el("div","note",CFG.github.hasToken?"登録済みです (値は表示しません)。入力すると、置き換えます。":"未登録です。");
+    const i=document.createElement("input");i.type="password";i.placeholder="ghp_… / gho_… / github_pat_…";i.autocomplete="new-password";i.spellcheck=false;i.setAttribute("aria-label","GITHUB_TOKEN");
+    const rr=el("div","row");rr.append(el("label","","GITHUB_TOKEN"),i);const res=el("div","awsres");
+    const b=el("button","","保存");b.type="button";const bt=el("div","awsbtn");bt.append(b);
+    const go=async()=>{if(!i.value.trim()){res.className="awsres ng";res.textContent="トークンを入力してください";return;}b.disabled=true;
+      try{await api("/api/github",{token:i.value.trim()});i.value="";CFG.github.hasToken=true;st.textContent="登録済みです (値は表示しません)。入力すると、置き換えます。";res.className="awsres ok";res.textContent="✓ 保存しました";}
+      catch(e){res.className="awsres ng";res.textContent=e.message;}finally{b.disabled=false;}};
+    b.onclick=go;i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();go();}};
+    d.append(st,rr,bt,res);return d;};
   const TABS=[["接続先",()=>[...CFG.sites.map(s=>row(`SITE_${s}_API`,s))],"使うサイトだけ入力します (どれか 1 つでも構いません。空のサイトは対象外になります)。クラスターを作り直したら、API URL を更新して保存し、「ログイン情報」を入力してログインします。結果は、各行の下に出ます。"],
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
+    ["GitHub",()=>[ghBlock()],"rhdh-deploy (Developer Hub の GitHub 連携) が使うトークンです。リポジトリを作れる権限が要ります。clusters.env (権限 600) に保存し、DH クラスターの Secret にも入ります。Secret に登録済みの場合、ここで変えても置き換わりません。"],
     ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
     ["プラットフォーム",()=>Object.keys(CFG.source.vars).map(k=>row(k,null,CFG.source)),"source.env: platform ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。接続情報 (CLUSTER_DOMAIN_NAME・TOKEN) は、script/ocpdeploy.sh setup が自動で書くので、ここには出しません。"+(CFG.source.exists?"":" source.env はまだありません。保存すると、作られます。")],
     ["LLM",()=>Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k)),"外部 LLM の接続先です。API キー (LLM_API_KEY) は、ここでは扱いません。"]];
