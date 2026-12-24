@@ -770,8 +770,8 @@ run_plan() {
     started=0; [ -n "$OPT_FROM" ] || started=1
     if [ "$DRY_RUN" != 1 ] && [ -n "$lock_list" ]; then
         lock_sites "$lock_list"
-        trap 'unlock_sites' EXIT
-        trap 'unlock_sites; exit 130' INT TERM
+        trap 'unlock_sites; cleanup_keychain' EXIT
+        trap 'unlock_sites; cleanup_keychain; exit 130' INT TERM
     fi
     run_t0=$(date +%s)
 
