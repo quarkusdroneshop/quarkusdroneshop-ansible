@@ -3,6 +3,7 @@ docs_dir: docs
 nav:
   - ホーム: index.md
   - 運用手順書: runbook.md
+  - プロビジョニング実行の改善 (設計): provisioning-console-design.md
   - Connectivity Link: connectivity-link.md
 plugins:
   - techdocs-core
