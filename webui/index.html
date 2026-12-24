@@ -52,7 +52,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #result .lk a{display:inline-block;margin:0 12px 3px 0;font-size:12px;color:#3b6fd4}#result .lk span{font-size:11px;color:var(--sub);margin-right:4px}
 #result pre{background:#f3f3f6;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
 #result .fl{border-color:#e9a39d}#result button{font-size:12px;padding:5px 10px;margin-right:6px}
-.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}.anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}.drop{border:2px dashed var(--line);border-radius:10px;padding:10px 12px;margin:6px 0 8px;font-size:13px}.drop.over{border-color:#6e56cf;background:#f3f0ff}.drop button{margin-left:8px;font-size:12px;padding:4px 10px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;font-size:13px}.chip i{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:#eceaf8;text-align:center;font-style:normal;font-size:11px;margin-right:6px}.antab th{font-weight:600;font-size:11px;color:var(--sub);text-align:left;padding:4px 8px}.pane2{min-height:120px}</style></head><body>
+.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}.anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}.drop{border:2px dashed var(--line);border-radius:10px;padding:10px 12px;margin:6px 0 8px;font-size:13px}.drop.over{border-color:#6e56cf;background:#f3f0ff}.drop button{margin-left:8px;font-size:12px;padding:4px 10px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;font-size:13px}.chip i{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:#eceaf8;text-align:center;font-style:normal;font-size:11px;margin-right:6px}.antab th{font-weight:600;font-size:11px;color:var(--sub);text-align:left;padding:4px 8px}.pane2{min-height:120px}.ctrRow{margin:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}#ctr2{background:#f4f3fa;border-radius:6px;padding:4px 8px;font-size:12px}#ctrPanel{border:1px solid var(--line);border-radius:10px;padding:2px 12px 8px;margin:10px 0}</style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="anBtn" class="setbtn" title="droneshop.sh を読み込んで、コマンド・ステージ・設定変数を解析します">解析</button><button id="cfgBtn" class="setbtn2" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
 <main>
 <section>
@@ -61,7 +61,11 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
   <div id="upOnly"><div id="stagePart"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details></div>
-    <h2>実行方法</h2><label title="チェックしたステージ (複数なら、いちばん上のもの) から、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
+    <div id="ctrPanel" hidden><h2>コンテナでの構築 (platform だけ、ホストで)</h2>
+    <p class="note">コンテナの中では、platform ステージ (podman を使う) が動きません。3 つの手順を、順に 1 クリックずつで実行します。サイトと「ドライラン」は、下の指定に従います。</p>
+    <div class="ctrRow"><button type="button" id="ctr1">① platform の手前まで</button> <button type="button" id="ctr3">③ platform の後から最後まで</button></div>
+    <div class="note">② ホストのターミナルで (platform だけ):</div><div class="ctrRow"><code id="ctr2"></code> <button type="button" id="ctr2c">コピー</button></div></div>
+  <h2>実行方法</h2><label title="チェックしたステージ (複数なら、いちばん上のもの) から、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button></p>
   <div class="note" id="msg"></div>
@@ -212,6 +216,18 @@ $("run").onclick=async()=>{
   if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
+
+// コンテナで動かしているとき: platform を除いた 3 段階 (①手前まで → ②ホストで platform → ③後から最後まで) を、1 クリックずつで
+async function setupContainerPanel(m){if(!m.container)return;const i=m.stages.indexOf("platform");if(i<0)return;
+  $("ctrPanel").hidden=false;
+  const sites=()=>picked("sites"),site=()=>sites().length===1?" --site "+sites()[0]:"";
+  const cmd=()=>"./runner.sh host up --only platform"+site()+($("dry").checked?" --dry-run":"");
+  const upd=()=>{$("ctr2").textContent=cmd();};upd();document.querySelectorAll("#sites input,#dry").forEach(x=>x.addEventListener("change",upd));
+  $("ctr2c").onclick=()=>{navigator.clipboard.writeText(cmd()).then(()=>{$("ctr2c").textContent="コピーしました";setTimeout(()=>$("ctr2c").textContent="コピー",1500);});};
+  const go=async(part,label)=>{const req=Object.assign({command:"up",sites:sites(),dryRun:$("dry").checked},part);if(!req.dryRun&&!confirm(`実際に構築します (${label})。\nサイト: ${req.sites.join(",")||"全部"}\nよろしいですか？`))return;
+    try{$("msg").textContent="";const r=await api("/api/runs",req);runs.unshift(r);show(r.id);}catch(e){$("msg").textContent=e.message;}};
+  $("ctr1").disabled=i===0;$("ctr1").onclick=()=>go({stages:m.stages.slice(0,i),fromHere:false},"① "+m.stages[0]+" 〜 "+m.stages[i-1]);
+  $("ctr3").disabled=i>=m.stages.length-1;$("ctr3").onclick=()=>go({stages:[m.stages[i+1]],fromHere:true},"③ "+m.stages[i+1]+" から最後まで");}
 async function loadTpls(sel){const m=await api("/api/meta");TPLS=m.templates||[];$("tpl").replaceChildren(new Option("(使わない)",""));
   for(const t of TPLS)$("tpl").append(new Option((t.problems&&t.problems.length?"⚠ ":"")+(t.user?"★ ":"")+t.name,t.id));$("tpl").value=sel||"";$("tpl").onchange();}
 $("tsave").onclick=async()=>{const name=prompt("テンプレートの名前 (40 文字まで)");if(!name)return;
@@ -347,6 +363,6 @@ $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。�
 (async()=>{const m=await api("/api/meta");
   RISK=m.risk||{};TPLS=m.templates||[];for(const t of TPLS){const o=document.createElement("option");o.value=t.id;o.textContent=(t.problems&&t.problems.length?"⚠ ":"")+(t.user?"★ ":"")+t.name;$("tpl").append(o);}
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}
-  checks("sites",m.sites);checks("stages",m.stages);
+  checks("sites",m.sites);checks("stages",m.stages);setupContainerPanel(m);
   const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};$("stages").onchange=sum;$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>

@@ -130,8 +130,8 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
   - **macOS のキーチェーン** (`keychain:<名前>`): `clusters.env` にあると、`droneshop.sh` が止まります (起動時に知らせます)。
   - **`platform` ステージ**: 中で `podman build` / `podman run` を使う (Ansible 用のイメージを作って動かす) ため、コンテナの中では `podman: command not found` で止まります。ホストで実行してください。順番は、次のとおりです。
     1. 画面 (コンテナ) で、`platform` の手前まで: ステージの選択で、`login` 〜 `keycloak` を実行
-    2. ホストで、`platform` だけ: `./runner.sh host up --only platform` (サイトを絞るなら `--site A`)
-    3. 画面 (コンテナ) で、次のステージから最後まで: 「チェックしたステージから最後まで」で `registry-rules` を選ぶ
+    2. ホストのターミナルで (画面の「②」にコマンドとコピーボタン): `./runner.sh host up --only platform` (サイトを絞るなら `--site A`)
+    3. 画面の「③ platform の後から最後まで」(`registry-rules` から)
 - 環境変数: `RUNNER_PORT` (既定 8765)、`RUNNER_IMAGE`、`RUNNER_NAME`、`CONTAINER_CMD` (`docker` も可)、`RUNNER_AWS_DIR`。
 
 ### 解析するシェルを選ぶ

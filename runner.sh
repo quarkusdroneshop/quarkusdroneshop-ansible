@@ -61,7 +61,7 @@ case "${1:-}" in
         # --userns=keep-id: マウントしたファイルを、ホストの自分のユーザーで読み書きする。label=disable: リポジトリの SELinux のラベルを変えない。
         "$CTR" run -d --name "$NAME" \
             --userns=keep-id --user "$(id -u):$(id -g)" --security-opt label=disable --security-opt no-new-privileges --cap-drop=ALL \
-            -p "127.0.0.1:$PORT:$PORT" -e PORT="$PORT" -e TZ="${TZ:-$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')}" \
+            -p "127.0.0.1:$PORT:$PORT" -e PORT="$PORT" -e RUNNER_IN_CONTAINER=1 -e TZ="${TZ:-$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')}" \
             -v "$SRC:/src" -v "$AWS_DIR:/aws" -w /src/"$(basename "$ROOT")" \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             "$IMAGE" >/dev/null || die "起動に失敗しました (./runner.sh logs で、理由を見てください)"

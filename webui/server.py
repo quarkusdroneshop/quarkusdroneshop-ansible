@@ -761,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if path == "/api/meta":
-                return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(commands()), "risk": {c: analyze.risk_of(c) for c in commands() if c not in COMMANDS}, "templates": templates()})
+                return self.send(200, {"container": bool(os.environ.get("RUNNER_IN_CONTAINER")), "sites": SITES, "stages": stages(), "commands": list(commands()), "risk": {c: analyze.risk_of(c) for c in commands() if c not in COMMANDS}, "templates": templates()})
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
             m = re.fullmatch(r"/api/login-status/([A-Z]+)", path)
