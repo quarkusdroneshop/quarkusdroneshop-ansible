@@ -59,11 +59,13 @@ function progress(plain){
   let m;
   if((m=plain.match(/^━━ \[([^\]]+)\] site=(\S+) \((\d+)\/(\d+)\)/))){prog=prog||{done:[],fail:null};prog.total=+m[4];prog.cur=m[1]+" / "+m[2];prog.n=+m[3];}
   else if(prog&&(m=plain.match(/^✓ \[([^\]]+)\] site=(\S+) (\d+:\d+) \((\d+)\/(\d+)\)/))){prog.done.push(m[1]+" / "+m[2]+" "+m[3]);prog.cur=null;}
+  else if(prog&&/^(完了:|dry-run の結果)/.test(plain)){prog.final=true;prog.cur=null;}
   else if(prog&&(m=plain.match(/^✗ ステージ '([^']+)' \(site=(\S+)\)/))){prog.fail=m[1]+" / "+m[2];prog.cur=null;}
 }
 function drawProgress(){
   const box=$("prog");if(!prog||!prog.total){box.hidden=true;return;}box.hidden=false;
-  const d=prog.done.length;
+  // dry-run は「✓」の行を出さないので、次のステージの見出しが出たら、前のステージは終わったとみなす
+  const d=prog.final?prog.total:Math.max(prog.done.length,prog.fail?prog.n-1:(prog.n||1)-1);
   $("pcnt").replaceChildren(String(d)," ",Object.assign(document.createElement("small"),{textContent:"/ "+prog.total}));
   $("pnow").textContent=prog.fail?"失敗: "+prog.fail:prog.cur?"実行中: "+prog.cur:d>=prog.total?"完了":"";
   $("pbar").replaceChildren(...Array.from({length:prog.total},(_,i)=>{const e=document.createElement("i");e.className=i<d?"d":i===d&&prog.fail?"f":i===d&&prog.cur?"r":"";return e;}));
