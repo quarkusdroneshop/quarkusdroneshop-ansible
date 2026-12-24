@@ -412,6 +412,10 @@ do_stage() {
     local stage="$1" site="$2" apps lower
     lower="$(site_lower "$site")"
     case "$stage" in
+        # ---------------- テスト用 (DRONESHOP_TEST_PLAN で計画を差し替えたときだけ使う) ----------------
+        test-ok)       echo "test-ok $site"; sleep "${TEST_SLEEP:-0}" ;;
+        test-fail)     echo "line1"; echo "エラー: test-fail $site"; return 7 ;;
+        test-hang)     echo "test-hang $site"; sleep 60 ;;
         # ---------------- up ----------------
         login)         site_login "$site" ;;
         # ノードのルートディスク (AWS の EBS) を、DISK_SIZE_GB まで広げる。足りていれば何もしない。
@@ -649,22 +653,120 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
+PLAN_UP="${DRONESHOP_TEST_PLAN:-login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH}"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
+
+# ----------------------------------------------------------------------------
+# 実行の進み具合・時間・二重実行の防止・タイムアウト
+# ----------------------------------------------------------------------------
+fmt_dur() { local t="${1:-0}"; printf '%d:%02d' $((t/60)) $((t%60)); }
+
+# 機械が読める 1 行: @@STAGE <時刻> <ステージ> <サイト> <start|ok|fail|timeout> <秒>
+# 常に、実行ごとのファイル ($LOG_DIR/<時刻>.stages) に書く。画面にも出すのは STAGE_MARKERS=1 のとき (画面や通知が読む用)
+stage_mark() { # stage site state secs
+    local line="@@STAGE $(date +%s) $1 $2 $3 ${4:-0}"
+    [ -n "${STAGES_FILE:-}" ] && printf '%s\n' "$line" >> "$STAGES_FILE"
+    [ "${STAGE_MARKERS:-0}" = 1 ] && printf '%s\n' "$line"
+    return 0
+}
+
+# ステージの上限 (秒)。STAGE_TIMEOUT_<ステージ名の大文字 _ 区切り> > STAGE_TIMEOUT (既定 3600)。0 は無制限。
+# gpu / aiagent は、中で待ち時間を持つので、既定では打ち切らない
+stage_timeout() {
+    local v="STAGE_TIMEOUT_$(echo "$1" | tr 'a-z-' 'A-Z_')"
+    if [ -n "${!v:-}" ]; then echo "${!v}"; return; fi
+    case "$1" in gpu|aiagent) echo "${STAGE_TIMEOUT_LONG:-0}"; return ;; esac
+    echo "${STAGE_TIMEOUT:-3600}"
+}
+
+kill_tree() { # pid (子孫を先に止める)
+    local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+    kill -TERM "$1" 2>/dev/null || true
+}
+
+# サイトごとのロック。同じサイトへの実行が動いている間は、次の実行を止める (異常終了の残りは、PID で判定して回収)
+LOCKED_SITES=""
+lock_sites() {
+    local site d pid
+    mkdir -p "$STATE_DIR"
+    for site in $1; do
+        d="$STATE_DIR/lock-$site"
+        if ! mkdir "$d" 2>/dev/null; then
+            pid="$(cat "$d/pid" 2>/dev/null || true)"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                unlock_sites
+                die "site=$site は、別の実行 (PID $pid) が使っています。終わってから実行してください ($(cat "$d/cmd" 2>/dev/null))"
+            fi
+            warn "  site=$site の古いロックを回収しました (PID ${pid:-不明} は、もう動いていません)"
+            command rm -rf "$d"; mkdir "$d" || die "site=$site のロックを作れません: $d"
+        fi
+        echo "$$" > "$d/pid"; echo "droneshop.sh $CMD" > "$d/cmd"
+        LOCKED_SITES="$LOCKED_SITES $site"
+    done
+}
+unlock_sites() {
+    local site
+    for site in $LOCKED_SITES; do command rm -rf "$STATE_DIR/lock-$site"; done
+    LOCKED_SITES=""
+}
+
+# ステージを、上限つきで動かす。ログは $4 に残し、画面にも出す。戻り値: ステージの終了コード (上限で打ち切ったら 124)
+run_stage_limited() { # stage site limit log
+    local stage="$1" site="$2" limit="$3" log="$4" rc marker wd
+    marker="$(mktemp "${TMPDIR:-/tmp}/droneshop-timeout.XXXXXX")"; command rm -f "$marker"
+    if [ "$limit" -gt 0 ] 2>/dev/null; then
+        (
+            me="$(sh -c 'echo $PPID')"   # この監視自身の PID (bash 3.2 に BASHPID は無い)
+            sleep "$limit"
+            : > "$marker"
+            for c in $(pgrep -P $$ 2>/dev/null); do
+                [ "$c" = "$me" ] && continue
+                case "$(ps -o comm= -p "$c" 2>/dev/null)" in *tee*) continue ;; esac
+                kill_tree "$c"
+            done
+        ) &
+        wd=$!
+    fi
+    ( do_stage "$stage" "$site" ) 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
+    if [ -n "${wd:-}" ]; then kill_tree "$wd"; wait "$wd" 2>/dev/null; fi
+    if [ -e "$marker" ]; then command rm -f "$marker"; echo "⏱ ステージ '$stage' (site=$site) は、上限 ${limit} 秒を超えたので、打ち切りました (STAGE_TIMEOUT_$(echo "$stage" | tr 'a-z-' 'A-Z_') か STAGE_TIMEOUT で変えられます)" | tee -a "$log"; return 124; fi
+    return "$rc"
+}
 
 stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 
 run_plan() {
     local plan="$1" entry stage spec sites site rc log started=0 ts n_run=0 n_skip=0 done_list=""
+    local total=0 idx=0 t0 t1 run_t0 dur limit lock_list="" timings=""
     ts="$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$LOG_DIR"
+    STAGES_FILE="$LOG_DIR/$ts.stages"
 
     if [ -n "$OPT_FROM" ] && ! in_list "$OPT_FROM" "$(stage_names "$plan")"; then
         die "--from に指定したステージ '$OPT_FROM' はこの計画にありません: $(stage_names "$plan")"
     fi
     [ -n "$OPT_FROM" ] || started=1
+
+    # 実行する (ステージ × サイト) の数と、ロックするサイトを先に数える
+    for entry in $plan; do
+        stage="${entry%%:*}"; spec="${entry#*:}"
+        [ -n "$OPT_FROM" ] && { [ "$started" = 0 ] && [ "$stage" = "$OPT_FROM" ] && started=1; [ "$started" = 1 ] || continue; }
+        if [ -n "$OPT_ONLY" ] && ! in_list "$stage" "$OPT_ONLY"; then continue; fi
+        if [ -n "$OPT_SKIP" ] && in_list "$stage" "$OPT_SKIP"; then continue; fi
+        for site in $(expand_spec "$spec"); do
+            total=$((total+1)); in_list "$site" "$lock_list" || lock_list="$lock_list $site"
+        done
+    done
+    started=0; [ -n "$OPT_FROM" ] || started=1
+    if [ "$DRY_RUN" != 1 ] && [ -n "$lock_list" ]; then
+        lock_sites "$lock_list"
+        trap 'unlock_sites' EXIT
+        trap 'unlock_sites; exit 130' INT TERM
+    fi
+    run_t0=$(date +%s)
 
     for entry in $plan; do
         stage="${entry%%:*}"; spec="${entry#*:}"
@@ -677,22 +779,38 @@ run_plan() {
         [ -n "$sites" ] || continue
 
         for site in $sites; do
-            say "━━ [$stage] site=$site ━━"
+            idx=$((idx+1))
+            say "━━ [$stage] site=$site (${idx}/${total}) ━━"
             n_run=$((n_run+1)); in_list "$stage" "$done_list" || done_list="$done_list $stage"
             log="$LOG_DIR/$ts-$stage-$site.log"
+            t0=$(date +%s)
             if [ "$DRY_RUN" = 1 ]; then
                 do_stage "$stage" "$site"; rc=$?
             else
-                ( do_stage "$stage" "$site" ) 2>&1 | tee "$log"
-                rc=${PIPESTATUS[0]}
+                stage_mark "$stage" "$site" start 0
+                limit="$(stage_timeout "$stage")"
+                run_stage_limited "$stage" "$site" "$limit" "$log"; rc=$?
             fi
+            t1=$(date +%s); dur=$((t1-t0))
             if [ "$rc" -ne 0 ]; then
+                [ "$DRY_RUN" = 1 ] || { if [ "$rc" = 124 ]; then stage_mark "$stage" "$site" timeout "$dur"; else stage_mark "$stage" "$site" fail "$dur"; fi; }
                 echo
-                err "✗ ステージ '$stage' (site=$site) が失敗しました (exit $rc)"
-                [ "$DRY_RUN" = 1 ] || warn "  ログ: $log"
+                err "✗ ステージ '$stage' (site=$site) が失敗しました (exit ${rc}、$(fmt_dur "$dur")、${idx}/${total} 番目)"
+                if [ "$DRY_RUN" != 1 ]; then
+                    warn "  ログ: $log"
+                    warn "  ログの末尾:"
+                    tail -n 8 "$log" 2>/dev/null | sed 's/^/    | /' >&2
+                    [ -n "$timings" ] && warn "  ここまでの所要時間:$timings"
+                fi
                 warn "  原因を解消後、ここから再開できます:"
                 warn "    ./droneshop.sh $CMD --from $stage${OPT_SITES:+ --site $(echo "$OPT_SITES" | tr ' ' ',')}"
                 exit "$rc"
+            fi
+            if [ "$DRY_RUN" != 1 ]; then
+                stage_mark "$stage" "$site" ok "$dur"
+                timings="$timings
+      $(printf '%-18s %-3s %s' "$stage" "$site" "$(fmt_dur "$dur")")"
+                ok "✓ [$stage] site=$site $(fmt_dur "$dur") (${idx}/${total})"
             fi
         done
     done
@@ -701,7 +819,9 @@ run_plan() {
         ok "dry-run の結果: ステージ ${done_list:+$(echo $done_list | wc -w | tr -d ' ')} 個 (サイト別に延べ ${n_run} 回) の計画を、すべて確認しました。失敗: 0"
         say "  何も実行していません。警告は、上のオレンジの行です (実行時に必要な設定や、後で決める項目)。実行するには、--dry-run を外してください"
     else
-        ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回)"
+        ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回、合計 $(fmt_dur $(( $(date +%s) - run_t0 ))))"
+        say "  ステージごとの所要時間:$timings"
+        say "  進み具合の記録: $STAGES_FILE"
     fi
 }
 

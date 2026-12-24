@@ -114,7 +114,9 @@ class Runs:
             now = time.time()
             run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}"
             proc = subprocess.Popen(["bash", str(SCRIPT), *args], cwd=SCRIPT.parent, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+                                    # パイプでも色を付ける (script/lib/colors.sh は、端末のときだけ色を付けるため)
+                                    env={**os.environ, "FORCE_COLOR": "1"})
             meta = {"id": run_id, "args": args, "status": "running", "rc": None,
                     "started": int(now), "finished": None}
             self.current = {"id": run_id, "proc": proc, "stopped": False}
