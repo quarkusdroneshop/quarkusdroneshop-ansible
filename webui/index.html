@@ -183,13 +183,13 @@ async function doLogin(site,btn){
       setLogin(site,"ng","✗ ログインに失敗しました"+(tail?": "+tail:" (履歴のログを確認してください)"));}
   }catch(e){setLogin(site,"ng","✗ "+e.message);}finally{btn.disabled=false;refresh();}}
 async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.replaceChildren();$("cfgMsg").textContent=CFG.exists?"":"clusters.env がまだありません。保存すると、作られます。";
-  const row=(k,site)=>{const r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=CFG.vars[k];l.title=k;
-    const i=document.createElement("input"),hn=(CFG.hints||{})[k];i.dataset.k=k;i.value=CFG.values[k]||"";i.dataset.orig=i.value;
+  const row=(k,site,src)=>{const S=src||CFG,r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=S.vars[k];l.title=k;
+    const i=document.createElement("input"),hn=(S.hints||{})[k];i.dataset.k=k;if(src)i.dataset.f="source";i.value=S.values[k]||"";i.dataset.orig=i.value;
     if(hn){i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);r.append(l,i);
     if(site){const lg=document.createElement("button");lg.type="button";lg.textContent="ログイン";lg.title="ブラウザでログインします (URL を変えたら、先に保存してください)";
       const res=document.createElement("div");res.className="loginres";res.id="lg-"+site;
       lg.onclick=()=>doLogin(site,lg);r.append(lg);r.dataset.site=site;setTimeout(()=>showLogin(site),0);i.addEventListener("change",()=>{res.className="loginres";res.textContent="URL を変えました。保存してから、ログインしてください";});l.append(res);}return r;};
-  // 4 つのタブ: 接続先 / 構成 / AWS / LLM
+  // 5 つのタブ: 接続先 / 構成 / AWS / プラットフォーム (source.env) / LLM
   const awsBlock=s=>{const st=CFG.aws[s]||{},d=document.createElement("div");d.className="aws";
     const t=document.createElement("b");t.textContent=`${s} サイト`;const sub=document.createElement("span");sub.className="note";
     sub.textContent=`  プロファイル: ${st.profile}`+(st.keyId?`   登録済み: ${st.keyId}${st.hasSecret?" (Secret あり)":" (Secret なし)"}`:"   (未登録)");
@@ -209,6 +209,7 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
   const TABS=[["接続先",()=>[...CFG.sites.map(s=>row(`SITE_${s}_API`,s))],"使うサイトだけ入力します (どれか 1 つでも構いません。空のサイトは対象外になります)。クラスターを作り直したら、API URL を更新して保存し、「ログイン」を押します。結果は、各行の下に出ます。"],
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
     ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
+    ["プラットフォーム",()=>Object.keys(CFG.source.vars).map(k=>row(k,null,CFG.source)),"source.env: platform ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。接続情報 (CLUSTER_DOMAIN_NAME・TOKEN) は、script/ocpdeploy.sh setup が自動で書くので、ここには出しません。"+(CFG.source.exists?"":" source.env はまだありません。保存すると、作られます。")],
     ["LLM",()=>Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k)),"外部 LLM の接続先です。API キー (LLM_API_KEY) は、ここでは扱いません。"]];
   const bar=document.createElement("div");bar.className="tabs";const panes=TABS.map(([name,mk,note],n)=>{
     const p=document.createElement("div");p.className="pane";p.hidden=n>0;const nt=document.createElement("p");nt.className="note";nt.textContent=note;p.append(nt,...mk());
@@ -217,9 +218,10 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
   b.append(bar,...panes);
   if(!$("cfg").open)$("cfg").showModal();}
 $("cfgBtn").onclick=()=>openCfg().catch(e=>{const t=/not found/.test(e.message)?"サーバーが古いままです。python3 webui/server.py を止めて、起動し直してください":e.message;$("msg").textContent=t;alert(t);});
-$("cfgSave").onclick=async ev=>{ev.preventDefault();const set={};document.querySelectorAll("#cfgBody input").forEach(i=>{if(i.value!==i.dataset.orig)set[i.dataset.k]=i.value.trim();});
-  if(!Object.keys(set).length){$("cfgMsg").textContent="変更がありません";return;}
-  try{const j=await api("/api/config",{set});$("cfgMsg").textContent="保存しました: "+j.changed.join(", ")+(j.changed.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");await openCfg();}catch(e){$("cfgMsg").textContent=e.message;}};
+$("cfgSave").onclick=async ev=>{ev.preventDefault();const set={},src={};document.querySelectorAll("#cfgBody input[data-k]").forEach(i=>{if(i.value!==i.dataset.orig)(i.dataset.f==="source"?src:set)[i.dataset.k]=i.value.trim();});
+  if(!Object.keys(set).length&&!Object.keys(src).length){$("cfgMsg").textContent="変更がありません";return;}
+  try{const ch=[];if(Object.keys(set).length)ch.push(...(await api("/api/config",{set})).changed);if(Object.keys(src).length)ch.push(...(await api("/api/source-env",{set:src})).changed);
+    const msg="保存しました: "+ch.join(", ")+(ch.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");const on=[...document.querySelectorAll(".tabs button")].findIndex(x=>x.classList.contains("on"));await openCfg();document.querySelectorAll(".tabs button")[on].click();$("cfgMsg").textContent=msg;}catch(e){$("cfgMsg").textContent=e.message;}};
 $("again").onclick=async()=>{const r=runs.find(x=>x.id===selected);if(!r||!r.req)return;
   if(r.req.command==="up"&&r.req.dryRun===false&&!confirm("選んだ履歴と同じ条件で、実際に構築します。よろしいですか？"))return;
   try{$("msg").textContent="";const m=await api("/api/runs",r.req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};

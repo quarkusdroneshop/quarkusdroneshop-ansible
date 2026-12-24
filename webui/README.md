@@ -43,7 +43,7 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 
 `init` で行っていた、OpenShift の接続先と `clusters.env` の設定を、画面から変えます。
 
-- 設定は、「接続先」「構成」「AWS」「LLM」の 3 つのタブに分かれています。入力欄は、大きめにしています。
+- 設定は、「接続先」「構成」「AWS」「プラットフォーム」「LLM」の 3 つのタブに分かれています。入力欄は、大きめにしています。
 - **接続先:** 使うサイトの API URL だけを入力します。A・B・C・DH の **どれか 1 つだけでも構いません**。API URL が空のサイトは、`up` などの対象から外れます (「API が未設定のため、対象外」と表示します)。
   - 各行の「ログイン」を押すと、ブラウザでログインします (`droneshop.sh login --web --site X`)。**結果は、設定画面の、その行の下に出ます**: ✓ ログイン済み (ユーザー名) / ✗ ログインが切れている / ✗ 別のクラスターにログインしている (API URL と、ログイン先が違う) / ✗ まだログインしていない。画面を開いたときにも、全サイトの状態を確認します。
   - URL を変えたときは、先に「保存」を押してから、ログインします (保存していないと、ログインを止めます)。
@@ -61,3 +61,11 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 - Secret Access Key は、入力欄が伏せ字で、保存のあと欄を空にします。サーバーの応答・ログ・履歴には出ません。画面に返すのは、Access Key ID の先頭と末尾 4 文字だけです。
 - 接続確認は、`aws sts get-caller-identity --profile <名前>` (読み取りだけ) で、アカウント ID と ARN を出します。「接続確認だけ」で、登録済みのキーを、再確認できます。`aws` CLI が必要です。
 - 画面を使わず、端末で入れる場合は、`./droneshop.sh init` です。
+
+### プラットフォーム タブ (source.env)
+
+`source.env` は、`platform` ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。画面で変えられるのは、`ACM_WORKLOADS`・`AMQ_STREAMS`・`CONFIGURE_POSTGRES` (y/n)、`DELETE_DEPLOYMENT` (true/false)、`DEBUG` (`-v`〜`-vvvvv`) だけです。
+
+- `CLUSTER_DOMAIN_NAME` と `TOKEN` は、`script/ocpdeploy.sh setup` が自動で書くので、画面では **読まず・返さず・書きません**。
+- 保存は、変えた行だけです。ほかの行はそのまま残し、変更前を `source.env.bak` に残します (権限 600)。引用符は付けません (`--env-file` が、そのまま読むため)。
+- `DEBUG=-vCLUSTER_DOMAIN_NAME=…` のように、改行が欠けてつながった行は、保存のときに直します。

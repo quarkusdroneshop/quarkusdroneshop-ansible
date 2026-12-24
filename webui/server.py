@@ -204,51 +204,75 @@ def check_aws(site):
     return {"ok": True, "profile": p, "account": j.get("Account"), "arn": j.get("Arn")}
 
 
+# source.env (platform ステージが、ロールを podman で動かすときに渡す、フラグ)。値は、podman の --env-file が、そのまま読む (引用符は付けない)。
+# CLUSTER_DOMAIN_NAME と TOKEN は、script/ocpdeploy.sh setup が自動で書くので、画面では扱わない (読まない・返さない)
+SOURCE_ENV = Path(os.environ.get("DRONESHOP_SOURCE_ENV", ROOT / "source.env"))
+SOURCE_VARS = {
+    "ACM_WORKLOADS": ("ACM のワークロードを入れる", r"[yn]"),
+    "AMQ_STREAMS": ("AMQ Streams (Kafka) を入れる", r"[yn]"),
+    "CONFIGURE_POSTGRES": ("Crunchy PostgreSQL を設定する", r"[yn]"),
+    "DELETE_DEPLOYMENT": ("デプロイを削除する (通常は false)", r"true|false"),
+    "DEBUG": ("ansible-playbook の詳細表示", r"-v{1,5}"),
+}
+SOURCE_HINTS = {
+    "ACM_WORKLOADS": ("y", "(行が無ければ、ロールの既定)", "y: Advanced Cluster Management 向けのワークロードも入れる。n: 入れない。"),
+    "AMQ_STREAMS": ("y", "y", "y: platform ステージが、AMQ Streams Operator を入れる。A・B・C は、y のままにします。"),
+    "CONFIGURE_POSTGRES": ("y", "y", "y: Crunchy PostgreSQL Operator を入れて、設定する。"),
+    "DELETE_DEPLOYMENT": ("false", "false", "true にすると、ロールが、デプロイしたものを削除します。通常は false のままです。"),
+    "DEBUG": ("-v", "-v", "ansible-playbook に渡すオプション。-v (標準) から -vvvvv (最も詳しい) まで。失敗の調査のときに増やします。"),
+}
+
 LINE = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]*)=(.*)$")
 
 
-def read_config():
+def read_config(path=None, allowed=None):
     """clusters.env から、画面で変えられる設定の、いまの値を読む (秘密は読まない・返さない)"""
+    path = path or CONFIG
+    allowed = CONFIG_VARS if allowed is None else allowed
     vals = {}
     try:
-        lines = CONFIG.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         lines = []
     for ln in lines:
         m = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", ln)  # コメントアウトされた行は、未設定
-        if m and m.group(1) in CONFIG_VARS:
+        if m and m.group(1) in allowed:
             vals[m.group(1)] = m.group(2).strip().strip('"')
     return vals
 
 
-def write_config(changes):
+def write_config(changes, path=None, allowed=None, quote=True):
     """検査した値だけを、clusters.env に書く。ほかの行 (コメント・秘密・未知の設定) は、そのまま残す。変更前は .bak に退避する"""
+    path = path or CONFIG
+    allowed = CONFIG_VARS if allowed is None else allowed
     if not isinstance(changes, dict) or not changes:
         raise ValueError("変更がありません")
     for k, v in changes.items():
-        if k not in CONFIG_VARS:
+        if k not in allowed:
             raise ValueError(f"変更できない設定です: {k}")
-        if not isinstance(v, str) or not re.fullmatch(CONFIG_VARS[k][1], v):
+        if not isinstance(v, str) or not re.fullmatch(allowed[k][1], v):
             raise ValueError(f"値の形式が合いません: {k}")
     try:
-        lines = CONFIG.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         lines = []
+    lines = re.sub(r"^(DEBUG=-v+)(?=[A-Z][A-Z0-9_]*=)", r"\1\n", "\n".join(lines), flags=re.M).split("\n")  # つながった行 (DEBUG=-vCLUSTER_…) を直す
     done = set()
     for i, ln in enumerate(lines):
         m = re.match(r"^([A-Z][A-Z0-9_]*)=", ln)
         if m and m.group(1) in changes:
-            lines[i] = f'{m.group(1)}="{changes[m.group(1)]}"' if " " in changes[m.group(1)] else f"{m.group(1)}={changes[m.group(1)]}"
+            v = changes[m.group(1)]
+            lines[i] = f'{m.group(1)}="{v}"' if quote and " " in v else f"{m.group(1)}={v}"
             done.add(m.group(1))
     for k, v in changes.items():
         if k not in done:
-            lines.append(f'{k}="{v}"' if " " in v else f"{k}={v}")
-    if CONFIG.exists():
-        bak = CONFIG.with_name(CONFIG.name + ".bak")
-        bak.write_bytes(CONFIG.read_bytes()); os.chmod(bak, 0o600)
-    tmp = CONFIG.with_name(CONFIG.name + ".tmp")
+            lines.append(f'{k}="{v}"' if quote and " " in v else f"{k}={v}")
+    if path.exists():
+        bak = path.with_name(path.name + ".bak")
+        bak.write_bytes(path.read_bytes()); os.chmod(bak, 0o600)
+    tmp = path.with_name(path.name + ".tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8"); os.chmod(tmp, 0o600)
-    tmp.replace(CONFIG)
+    tmp.replace(path)
     return sorted(changes)
 TEMPLATES_FILE = Path(__file__).resolve().parent / "templates.json"
 VAR_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,40}")
@@ -518,7 +542,8 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self.send(200, check_login(m.group(1)))
             if path == "/api/config":
-                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "aws": aws_state(), "sites": list(SITES),
+                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "source": {"values": read_config(SOURCE_ENV, SOURCE_VARS), "vars": {k: v[0] for k, v in SOURCE_VARS.items()},
+                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "sites": list(SITES),
                                        "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
             if m:
@@ -549,6 +574,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
+            if self.path == "/api/source-env":
+                return self.send(200, {"changed": write_config(req.get("set"), SOURCE_ENV, SOURCE_VARS, quote=False)})
             if self.path == "/api/aws":  # 保存して、接続を確かめる。応答に Secret は含めない
                 p = save_aws(req)
                 return self.send(200, {"saved": p, **check_aws(req["site"])})

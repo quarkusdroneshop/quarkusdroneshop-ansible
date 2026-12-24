@@ -17,7 +17,8 @@ W = Path(tempfile.mkdtemp())
 (W / "bin" / "aws").chmod(0o755)
 (W / "bin" / "oc").write_text('#!/bin/bash\ncase "$*" in whoami) [ -f "$KUBECONFIG" ] && grep -q expired "$KUBECONFIG" && { echo "error: You must be logged in (token expired)" >&2; exit 1; }; echo demo;; "whoami --show-server") echo "${FAKE_SERVER:-https://api.ocp.new.example.com:6443}";; esac\n')
 (W / "bin" / "oc").chmod(0o755)
-os.environ.update(PATH=f"{W / 'bin'}:{os.environ['PATH']}", AWS_SHARED_CREDENTIALS_FILE=str(W / "aws-credentials"), DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
+(W / "source.env").write_text("# source.env\nAMQ_STREAMS=y\nDEBUG=-vCLUSTER_DOMAIN_NAME=ocp.x.example.com\nTOKEN=sha256~tok-secret\n")
+os.environ.update(DRONESHOP_SOURCE_ENV=str(W / "source.env"), PATH=f"{W / 'bin'}:{os.environ['PATH']}", AWS_SHARED_CREDENTIALS_FILE=str(W / "aws-credentials"), DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
 import server  # noqa: E402
 
 
@@ -153,6 +154,21 @@ class ServerTest(unittest.TestCase):
         kc.write_text("expired")
         self.assertIn("ログインが切れています", self.call("/api/login-status/A")[1]["error"])
         self.assertEqual(self.call("/api/login-status/Z")[0], 400)
+
+    def test_source_env(self):
+        body = self.call("/api/config")[1]["source"]
+        self.assertEqual(body["values"]["AMQ_STREAMS"], "y")
+        self.assertNotIn("tok-secret", json.dumps(self.call("/api/config")[1]))   # TOKEN は、読まない・返さない
+        self.assertNotIn("CLUSTER_DOMAIN_NAME", json.dumps(body["vars"]))
+        self.assertEqual(self.call("/api/source-env", {"set": {"DEBUG": "-vv", "CONFIGURE_POSTGRES": "n"}})[0], 200)
+        text = (W / "source.env").read_text()
+        self.assertIn("DEBUG=-vv\n", text)
+        self.assertIn("CLUSTER_DOMAIN_NAME=ocp.x.example.com\n", text)  # つながっていた行を、直す
+        self.assertIn("TOKEN=sha256~tok-secret", text)                    # ほかの行は、そのまま
+        self.assertIn("CONFIGURE_POSTGRES=n", text)
+        self.assertIn("DEBUG=-vCLUSTER_DOMAIN_NAME", (W / "source.env.bak").read_text())
+        for bad in ({"TOKEN": "x"}, {"CLUSTER_DOMAIN_NAME": "x"}, {"DEBUG": "-v rm"}, {"AMQ_STREAMS": "yes"}, {"DELETE_DEPLOYMENT": "1"}):
+            self.assertEqual(self.call("/api/source-env", {"set": bad})[0], 400)
 
     def test_delete_and_prune(self):
         ids = []
