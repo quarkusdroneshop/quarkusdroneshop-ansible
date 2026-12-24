@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0;font:14px/1.6 -apple-system,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--fg)}
 .top{display:flex;align-items:center;gap:20px;height:56px;padding:0 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .logo{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.2px}.logo .lg{width:30px;height:33px;display:block;flex:none;color:var(--fg)}.lt{display:flex;flex-direction:column;line-height:1.15}.lt small{font-size:12.65px;font-weight:600;color:var(--sub);letter-spacing:.3px}.lt b{font-size:23px}
-main{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:16px;padding:16px}
+main{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;padding:16px}
 @media (max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
 section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
 h2{font-size:12px;margin:12px 0 6px;color:var(--sub)}h2:first-child{margin-top:0}
@@ -18,6 +18,10 @@ select{width:100%}button{cursor:pointer}button:disabled{opacity:.45;cursor:defau
 pre{margin:8px 0 0;height:60vh;overflow:auto;background:#0f1115;color:#d7dae0;border-radius:6px;padding:10px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
 ul{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}
 li{border-top:1px solid var(--line);padding:5px 2px;cursor:pointer;overflow-wrap:anywhere}li.sel{font-weight:600}
+/* 履歴: 小さい文字で 1 行 (はみ出す分は …)。右端に削除 */
+#runs li{display:flex;align-items:center;gap:6px;font-size:10.5px;white-space:nowrap;padding:4px 2px}#runs li .t{overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+#runs li .x{flex:none;border:0;background:none;color:var(--sub);padding:0 4px;font-size:13px;line-height:1;cursor:pointer}#runs li .x:hover{color:var(--ng)}
+.hh{display:flex;justify-content:space-between;align-items:baseline}.hh button{border:0;background:none;color:var(--sub);font-size:11px;padding:0;cursor:pointer;text-decoration:underline}
 .ok{color:var(--ok)}.failed,.stopped{color:var(--ng)}.running{color:var(--ac)}.note{color:var(--sub);font-size:12px}
 details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;padding:6px 10px;overflow-wrap:anywhere}
 #stages{max-height:45vh;overflow:auto;border-top:1px solid var(--line);padding:4px 10px;counter-reset:st}
@@ -43,7 +47,7 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
     <h2>実行方法</h2><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <div class="note" id="msg"></div>
-  <h2>履歴</h2><ul id="runs"></ul>
+  <div class="hh"><h2>履歴</h2><button id="prune" title="新しい 10 件を残して消す">古いものを消す</button></div><ul id="runs"></ul>
 </section>
 <section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
 </main>
@@ -52,6 +56,8 @@ const $=id=>document.getElementById(id);
 const NAMES={up:"構築 (up)",status:"状態確認 (status)",verify:"起動確認 (verify)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
 const STATUS={ok:"成功",failed:"失敗",stopped:"停止",running:"実行中",unknown:"不明"};
 let selected=null, offset=0, runs=[];
+// 所要時間: 1 分未満は「N秒」、それ以上は「N分」(端数の秒があれば「N分M秒」)
+function dur(sec){sec=Math.max(0,Math.round(sec));if(sec<60)return sec+"秒";const m=Math.floor(sec/60),s=sec%60;return s?m+"分"+s+"秒":m+"分";}
 async function api(path,body){
   const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Droneshop-UI":"1"},body:JSON.stringify(body)});
   const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
@@ -98,9 +104,13 @@ function paint(text){
 }
 function show(id){selected=id;offset=0;color="";prog=null;drawProgress();$("log").textContent="";render();tail();}
 function render(){
-  $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span");
+  $("runs").replaceChildren(...runs.map(r=>{const li=document.createElement("li"),s=document.createElement("span"),t=document.createElement("span");
     s.className=r.status;s.textContent=STATUS[r.status];
-    li.append(s," "+new Date(r.started*1000).toLocaleString()+" — "+r.args.join(" "));
+    const end=r.finished||(r.status==="running"?Math.floor(Date.now()/1000):null);
+    const txt=" "+new Date(r.started*1000).toLocaleString()+(end?"（"+dur(end-r.started)+"）":"")+" — "+r.args.join(" ");
+    t.className="t";t.append(s,txt);li.title=STATUS[r.status]+txt;li.append(t);
+    if(r.status!=="running"){const x=document.createElement("button");x.className="x";x.textContent="✕";x.title="この履歴を削除";
+      x.onclick=async e=>{e.stopPropagation();if(!confirm("この履歴とログを削除します。")) return;try{await api(`/api/runs/${r.id}/delete`,{});if(selected===r.id){selected=null;$("log").textContent="";prog=null;drawProgress();}refresh();}catch(err){$("msg").textContent=err.message;}};li.append(x);}
     li.className=r.id===selected?"sel":"";li.onclick=()=>show(r.id);return li;}));
   const busy=runs.some(r=>r.status==="running");$("run").disabled=busy;$("stop").disabled=!busy;
   const r=runs.find(r=>r.id===selected); if(r)$("title").textContent="droneshop.sh "+r.args.join(" ")+" — "+STATUS[r.status];
@@ -119,6 +129,7 @@ $("run").onclick=async()=>{
   if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.join(",")||"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
+$("prune").onclick=async()=>{if(confirm("新しい 10 件を残して、古い履歴とログを削除します。")){try{const j=await api("/api/runs/prune",{keep:10});$("msg").textContent=j.deleted+" 件を削除しました";refresh();}catch(e){$("msg").textContent=e.message;}}};
 $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。途中の状態が残ることがあります。")){await api("/api/stop",{});refresh();}};
 (async()=>{const m=await api("/api/meta");
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c];$("command").append(o);}

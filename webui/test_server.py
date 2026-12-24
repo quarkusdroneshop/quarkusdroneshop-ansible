@@ -59,6 +59,24 @@ class ServerTest(unittest.TestCase):
         self.assertIn("no stdin", text)
         self.assertNotIn("abcDEF123", text)
 
+    def test_delete_and_prune(self):
+        ids = []
+        for _ in range(3):
+            ids.append(self.call("/api/runs", {"command": "status"})[1]["id"])
+            self.wait()
+            time.sleep(0.01)
+        status, body = self.call(f"/api/runs/{ids[0]}/delete", {})
+        self.assertEqual((status, body["deleted"]), (200, 2))  # 記録 (.json) とログ (.log)
+        self.assertFalse(any(r["id"] == ids[0] for r in self.call("/api/runs")[1]["runs"]))
+        self.assertEqual(self.call(f"/api/runs/{ids[0]}/log")[1]["text"], "")
+        self.assertEqual(self.call("/api/runs/..%2f..%2fetc/delete", {})[0], 404)  # 不正な id は消さない
+        self.assertEqual(self.call("/api/runs/prune", {"keep": "x"})[0], 400)
+        self.assertEqual(self.call("/api/runs/prune", {"keep": -1})[0], 400)
+        status, body = self.call("/api/runs/prune", {"keep": 1})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.call("/api/runs")[1]["runs"]), 1)
+        self.assertEqual(self.call(f"/api/runs/{ids[0]}/delete", {}, headers={})[0], 403)  # 画面からの要求だけ
+
     def test_one_at_a_time_and_stop(self):
         self.assertEqual(self.call("/api/runs", {"command": "status", "sites": ["DH"]})[0], 201)
         self.assertEqual(self.call("/api/runs", {"command": "status"})[0], 409)

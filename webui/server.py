@@ -107,6 +107,26 @@ class Runs:
             out.append(meta)
         return out
 
+    def delete(self, run_id):
+        """終わった実行の、記録とログを消す (実行中のものは消さない)"""
+        with self.lock:
+            if self.current and self.current["id"] == run_id:
+                raise RuntimeError("実行中のものは消せません。先に停止してください")
+            n = 0
+            for ext in ("json", "log"):
+                f = self.path(run_id, ext)
+                if f.exists():
+                    f.unlink(); n += 1
+            return n
+
+    def prune(self, keep):
+        """新しい keep 件を残して、終わった実行を消す"""
+        done = [m["id"] for m in self.list(limit=10000) if m["status"] != "running"]
+        old = done[keep:]
+        for rid in old:
+            self.delete(rid)
+        return len(old)
+
     def start(self, args):
         with self.lock:
             if self.current:
@@ -218,6 +238,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("形式が不正です")
             if self.path == "/api/runs":
                 return self.send(201, RUNS.start(build_args(req)))
+            m = re.fullmatch(r"/api/runs/([0-9-]+)/delete", self.path)
+            if m:
+                return self.send(200, {"deleted": RUNS.delete(m.group(1))})
+            if self.path == "/api/runs/prune":
+                keep = req.get("keep")
+                if not isinstance(keep, int) or isinstance(keep, bool) or not 0 <= keep <= 1000:
+                    raise ValueError("残す件数が不正です")
+                return self.send(200, {"deleted": RUNS.prune(keep)})
             if self.path == "/api/stop":
                 return self.send(200, {"stopped": RUNS.stop()})
         except ValueError as e:
