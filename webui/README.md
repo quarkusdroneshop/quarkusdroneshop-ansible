@@ -85,9 +85,9 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 `up` の最後の起動確認が済んでから、記録を書くので、記録には、起動確認の結果と、Route のホスト名が入ります。`VERIFY_AFTER=0` のときや、`--only` を付けたときは、起動確認の欄は出ません。
 端末から実行した分は、タグが無いので、この画面には出ません (`./droneshop.sh history show <id>` で見られます)。
 
-## droneshop.sh の解析 (設定 → 「解析」タブ)
+## droneshop.sh の解析 (ヘッダーの「解析」ボタン)
 
-`droneshop.sh` が変わっても、画面を追従させるために、スクリプトを読んで (実行はしません)、次を一覧にします。
+ヘッダーの「⚙ 設定」の左にある「解析」ボタンから開きます (設定とは別の画面です)。`droneshop.sh` が変わっても、画面を追従させるために、スクリプトを読んで (実行はしません)、次を一覧にします。
 
 | 読むもの | 読み取り元 | 画面への反映 |
 |---|---|---|
@@ -110,3 +110,23 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 - 「解析結果をテンプレートに登録」で、その時点の全ステージ・設定変数の既定値・オプションを、テンプレート (`baseline` 付き) として保存します。
 - すべてのテンプレートは、選択肢に、いまの `droneshop.sh` と合っているかを出します。合わないとき (無くなったステージ・使えなくなったコマンド・解析のときから増減したステージ) は、`⚠` を付け、理由を表示します。
 - 「採用したときからの変更」に、増減したコマンド・オプション・ステージ・設定変数と、ステージの順番の変更を出します。
+
+## コンテナ (Podman) で動かす
+
+`./runner.sh` が、Runner を Podman のコンテナで動かします (`webui/Containerfile`)。イメージには、道具 (`oc`・`aws`・`git`・`python3`) だけを入れ、Runner と `droneshop.sh` のコードは、ホストのディレクトリをマウントして使います。そのため、コードを変えたら、再起動 (`restart`) するだけです。
+
+```bash
+./runner.sh build     # 初回だけ (oc・aws をダウンロードします)
+./runner.sh start     # http://127.0.0.1:8765 (ホストの 127.0.0.1 だけに公開)
+./runner.sh logs -f   # ログ
+./runner.sh restart   # server.py を変えたとき
+./runner.sh stop
+```
+
+- **マウント:** `quarkusdroneshop/` (リポジトリの 1 つ上) を `/src` に、`~/.aws` を `/aws` に。`.droneshop/` (kubeconfig・ログ・履歴)、`clusters.env`、`source.env` は、ホストのものをそのまま使います。
+- **安全面:** `127.0.0.1` だけに公開します。サーバー側の Host / Origin の検査も、そのままです。`--cap-drop=ALL`、`no-new-privileges`、ホストのユーザー (`--userns=keep-id`) で動かします。
+- **コンテナの中で動かないもの:**
+  - **ブラウザでのログイン** (`oc login --web`): ホストで `./runner.sh login <サイト>` を実行してください。kubeconfig が `.droneshop/` に残り、コンテナからも使えます。画面の「ログイン」ボタンは、コンテナでは使えません。
+  - **macOS のキーチェーン** (`keychain:<名前>`): `clusters.env` にあると、`droneshop.sh` が止まります (起動時に知らせます)。
+  - **`platform` ステージ**: ロールを Podman で動かすため、入れ子になります。ホストで実行するか、`--skip platform` にしてください。
+- 環境変数: `RUNNER_PORT` (既定 8765)、`RUNNER_IMAGE`、`RUNNER_NAME`、`CONTAINER_CMD` (`docker` も可)、`RUNNER_AWS_DIR`。

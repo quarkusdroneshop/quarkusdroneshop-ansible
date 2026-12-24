@@ -1,0 +1,24 @@
+# Droneshop Runner を、コンテナ (Podman) で動かすためのイメージ。中身は、道具 (oc・aws・git・python3) だけ。
+# Runner と droneshop.sh のコードは、イメージに入れず、実行のときに、ホストのディレクトリをマウントして使う (runner.sh start)。
+#   build:  ./runner.sh build
+# Docker Hub のレート制限を避けるため、Red Hat のレジストリのイメージを使う。
+FROM registry.access.redhat.com/ubi9/python-312:latest
+ARG TARGETARCH
+USER 0
+RUN dnf install -y --setopt=install_weak_deps=0 git tar gzip procps-ng findutils gawk jq \
+    && dnf clean all \
+    && arch="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')}" \
+    && case "$arch" in arm64) f=openshift-client-linux-arm64.tar.gz ;; *) f=openshift-client-linux.tar.gz ;; esac \
+    && curl -fsSL "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/$f" | tar -xz -C /usr/local/bin oc kubectl \
+    && pip install --no-cache-dir awscli \
+    && oc version --client >/dev/null && aws --version >/dev/null
+# ホストのユーザー (--userns=keep-id) で動かすので、HOME は、書き込める場所にする
+ENV HOME=/tmp/runner-home \
+    RUNNER_BIND=0.0.0.0 \
+    PORT=8765 \
+    AWS_SHARED_CREDENTIALS_FILE=/aws/credentials \
+    PYTHONDONTWRITEBYTECODE=1
+RUN mkdir -p /tmp/runner-home /aws && chmod 1777 /tmp/runner-home /aws
+EXPOSE 8765
+# security (macOS のキーチェーン) と podman は、コンテナの中に無い (README の「コンテナで動かす」を参照)
+CMD ["python3", "webui/server.py"]

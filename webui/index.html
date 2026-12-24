@@ -5,7 +5,7 @@
 :root{--bg:#f5f6f8;--card:#fff;--line:#e2e6ec;--fg:#1d2433;--sub:#6b7686;--ac:#4f2fe0;--ng:#c0392b;--ok:#1e874b}
 @media (prefers-color-scheme:dark){:root{--bg:#14161b;--card:#1d2027;--line:#343945;--fg:#e6e8ee;--sub:#9aa1af;--ac:#8d76ff;--ng:#ff6b5e;--ok:#4ccc85}}
 *{box-sizing:border-box}body{margin:0;font:14px/1.6 -apple-system,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--fg)}
-.setbtn{margin-left:auto;background:var(--card);color:var(--fg,inherit);border:1px solid var(--line);padding:5px 12px;font-size:13px}.top{display:flex;align-items:center;gap:20px;height:56px;padding:0 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.setbtn2{background:var(--card);color:var(--fg,inherit);border:1px solid var(--line);padding:5px 12px;font-size:13px}.setbtn{margin-left:auto;margin-right:-12px;background:var(--card);color:var(--fg,inherit);border:1px solid var(--line);padding:5px 12px;font-size:13px}.top{display:flex;align-items:center;gap:20px;height:56px;padding:0 18px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .logo{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.2px}.logo .lg{width:30px;height:33px;display:block;flex:none;color:var(--fg)}.lt{display:flex;flex-direction:column;line-height:1.15}.lt small{font-size:12.65px;font-weight:600;color:var(--sub);letter-spacing:.3px}.lt b{font-size:23px}
 main{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;padding:16px}
 @media (max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
@@ -52,8 +52,8 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #result .lk a{display:inline-block;margin:0 12px 3px 0;font-size:12px;color:#3b6fd4}#result .lk span{font-size:11px;color:var(--sub);margin-right:4px}
 #result pre{background:#f3f3f6;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
 #result .fl{border-color:#e9a39d}#result button{font-size:12px;padding:5px 10px;margin-right:6px}
-.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}#anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}</style></head><body>
-<header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="cfgBtn" class="setbtn" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
+.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}.anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}</style></head><body>
+<header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="anBtn" class="setbtn" title="droneshop.sh を読み込んで、コマンド・ステージ・設定変数を解析します">解析</button><button id="cfgBtn" class="setbtn2" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
 <main>
 <section>
   <h2>テンプレート</h2><select id="tpl"><option value="">(使わない)</option></select><div id="tvars"></div>
@@ -69,6 +69,12 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 </section>
 <section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="result" hidden></div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
 </main>
+<dialog id="anDlg"><form method="dialog">
+  <h3>droneshop.sh の解析</h3>
+  <p class="note">スクリプトを読み込んで (実行はしません)、コマンド・オプション・ステージ・設定変数を一覧にします。実行してよいコマンドは、ここで許可して「採用して保存」したものだけです。</p>
+  <div id="anBody"></div>
+  <p><button value="cancel" formnovalidate>閉じる</button> <span id="anMsg" class="note"></span></p>
+</form></dialog>
 <dialog id="cfg"><form method="dialog" id="cfgForm">
   <h3>接続先と設定 (clusters.env)</h3>
   <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。トークン・パスワード・LLM の API キーは、ここでは扱いません (<code>./droneshop.sh keychain set &lt;名前&gt;</code> で、キーチェーンに入れます)。AWS のキーは、「AWS」タブで入力します。</p>
@@ -219,8 +225,9 @@ $("tdel").onclick=async()=>{const id=$("tpl").value;if(!id||!confirm("このテ�
 // 解析タブ: droneshop.sh を読んだ結果。許可したコマンドだけが、実行できる
 let AN=null;
 const RISKT={safe:"読み取り",change:"変更する",danger:"破壊的"};
-function analysisPane(){const box=el("div");box.id="anBox";box.append(el("p","note","解析しています…"));
-  api("/api/analysis").then(v=>{AN=v;drawAnalysis(box,v);}).catch(e=>{box.replaceChildren(el("p","note","解析できません: "+e.message));});return [box];}
+function openAnalysis(){const box=$("anBody");box.id="anBody";box.classList.add("anBox");box.replaceChildren(el("p","note","解析しています…"));$("anMsg").textContent="";if(!$("anDlg").open)$("anDlg").showModal();
+  api("/api/analysis").then(v=>{AN=v;drawAnalysis(box,v);}).catch(e=>{box.replaceChildren(el("p","note","解析できません: "+e.message+(/not found/.test(e.message)?" (サーバーが古いままです。起動し直してください)":"")));});}
+$("anBtn").onclick=openAnalysis;
 function drawAnalysis(box,v){box.replaceChildren();const c=v.current,d=v.diff;
   box.append(el("p","note",`${c.script}  sha256 ${c.scriptSha256.slice(0,8)}  ·  最後に採用: ${v.adoptedAt?new Date(v.adoptedAt*1000).toLocaleString():"まだ採用していません"}`));
   if(!d.first){const ch=[];for(const k of ["commands","options","vars"])for(const x of ["added","removed"])if(d[k]&&d[k][x].length)ch.push(`${{commands:"コマンド",options:"オプション",vars:"設定変数"}[k]} ${x==="added"?"増":"減"}: ${d[k][x].join(", ")}`);
@@ -242,9 +249,9 @@ function drawAnalysis(box,v){box.replaceChildren();const c=v.current,d=v.diff;
   box.append(el("h4","","設定変数 (秘密らしい名前は、除いています)"));box.append(el("div","note",c.vars.map(x=>`${x.name}=${x.default||"(なし)"}${x.description?"  # "+x.description:""}`).join("\n")));box.lastChild.style.whiteSpace="pre-wrap";
   const bt=el("div","awsbtn");const ad=el("button","","採用して保存"),tp=el("button","","解析結果をテンプレートに登録"),rs=el("button","","再解析");[ad,tp,rs].forEach(b=>b.type="button");
   ad.onclick=async()=>{const allow={};box.querySelectorAll("[data-cmd]").forEach(k=>{if(k.disabled)return;allow[k.dataset.cmd]={enabled:k.checked,args:(box.querySelector(`[data-fix="${k.dataset.cmd}"]`)||{value:""}).value.trim()};});
-    try{const r=await api("/api/analysis/adopt",{allow});$("cfgMsg").textContent="採用しました。許可したコマンド: "+(r.enabled.join(", ")||"なし");const m=await api("/api/meta");RISK=m.risk||{};$("command").replaceChildren();for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}$("command").onchange();
-      TPLS=m.templates||[];await loadTpls($("tpl").value);AN=await api("/api/analysis");drawAnalysis(box,AN);}catch(e){$("cfgMsg").textContent=e.message;}};
-  tp.onclick=async()=>{const name=prompt("テンプレートの名前 (例: 標準構成)");if(!name)return;try{const r=await api("/api/analysis/template",{name});$("cfgMsg").textContent="テンプレートに登録しました: "+r.name;await loadTpls(r.id);}catch(e){$("cfgMsg").textContent=e.message;}};
+    try{const r=await api("/api/analysis/adopt",{allow});$("anMsg").textContent="採用しました。許可したコマンド: "+(r.enabled.join(", ")||"なし");const m=await api("/api/meta");RISK=m.risk||{};$("command").replaceChildren();for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}$("command").onchange();
+      TPLS=m.templates||[];await loadTpls($("tpl").value);AN=await api("/api/analysis");drawAnalysis(box,AN);}catch(e){$("anMsg").textContent=e.message;}};
+  tp.onclick=async()=>{const name=prompt("テンプレートの名前 (例: 標準構成)");if(!name)return;try{const r=await api("/api/analysis/template",{name});$("anMsg").textContent="テンプレートに登録しました: "+r.name;await loadTpls(r.id);}catch(e){$("anMsg").textContent=e.message;}};
   rs.onclick=()=>{box.replaceChildren(el("p","note","解析しています…"));api("/api/analysis").then(x=>{AN=x;drawAnalysis(box,x);});};
   bt.append(ad,tp,rs);box.append(bt);}
 let CFG=null;
@@ -294,7 +301,6 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
     ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
     ["プラットフォーム",()=>Object.keys(CFG.source.vars).map(k=>row(k,null,CFG.source)),"source.env: platform ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。接続情報 (CLUSTER_DOMAIN_NAME・TOKEN) は、script/ocpdeploy.sh setup が自動で書くので、ここには出しません。"+(CFG.source.exists?"":" source.env はまだありません。保存すると、作られます。")],
-    ["解析",()=>analysisPane(),"droneshop.sh を読んで、コマンド・オプション・ステージ・設定変数を一覧にします。実行してよいコマンドは、ここで許可したものだけです (許可は、採用して保存したときに有効になります)。"],
     ["LLM",()=>Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k)),"外部 LLM の接続先です。API キー (LLM_API_KEY) は、ここでは扱いません。"]];
   const bar=document.createElement("div");bar.className="tabs";const panes=TABS.map(([name,mk,note],n)=>{
     const p=document.createElement("div");p.className="pane";p.hidden=n>0;const nt=document.createElement("p");nt.className="note";nt.textContent=note;p.append(nt,...mk());

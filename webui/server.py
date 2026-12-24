@@ -825,7 +825,9 @@ extend_config_vars()  # 採用済みの解析で見つかった設定変数を�
 
 def main():
     port = int(os.environ.get("PORT", "8765"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # 既定は、127.0.0.1 だけ。コンテナの中では、RUNNER_BIND=0.0.0.0 にする (ホスト側で、127.0.0.1 だけに公開する。runner.sh start)。
+    # どちらでも、Host が localhost / 127.0.0.1 でないものは、断る
+    server = ThreadingHTTPServer((os.environ.get("RUNNER_BIND", "127.0.0.1"), port), Handler)
     print(f"droneshop の画面: http://127.0.0.1:{port}  (Ctrl+C で終了)", flush=True)
     try:
         server.serve_forever()
