@@ -103,11 +103,15 @@ def parse_vars(text, example_text=""):
 
 
 def analyze(script: Path, example: Path = None):
-    raw = script.read_bytes()
-    text = raw.decode("utf-8", "replace")
     ex = example.read_text(encoding="utf-8", errors="replace") if example and example.exists() else ""
+    return analyze_bytes(script.read_bytes(), script.name, ex)
+
+
+def analyze_bytes(raw: bytes, name: str, ex: str = ""):
+    """ファイルの中身 (バイト列) を解析する。アップロードされたシェルも、これで読む (実行も保存もしない)"""
+    text = raw.decode("utf-8", "replace")
     plans = parse_plans(text)
-    return {"version": 1, "scriptSha256": hashlib.sha256(raw).hexdigest(), "analyzedAt": int(time.time()), "script": script.name,
+    return {"version": 1, "scriptSha256": hashlib.sha256(raw).hexdigest(), "analyzedAt": int(time.time()), "script": name,
             "commands": parse_commands(text), "options": parse_options(text), "plans": plans,
             "stages": [p["stage"] for p in plans.get("up", [])], "vars": parse_vars(text, ex)}
 

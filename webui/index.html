@@ -52,7 +52,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #result .lk a{display:inline-block;margin:0 12px 3px 0;font-size:12px;color:#3b6fd4}#result .lk span{font-size:11px;color:var(--sub);margin-right:4px}
 #result pre{background:#f3f3f6;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
 #result .fl{border-color:#e9a39d}#result button{font-size:12px;padding:5px 10px;margin-right:6px}
-.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}.anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}</style></head><body>
+.antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}.anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}.drop{border:2px dashed var(--line);border-radius:10px;padding:10px 12px;margin:6px 0 8px;font-size:13px}.drop.over{border-color:#6e56cf;background:#f3f0ff}.drop button{margin-left:8px;font-size:12px;padding:4px 10px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;font-size:13px}.chip i{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:#eceaf8;text-align:center;font-style:normal;font-size:11px;margin-right:6px}.antab th{font-weight:600;font-size:11px;color:var(--sub);text-align:left;padding:4px 8px}.pane2{min-height:120px}</style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="anBtn" class="setbtn" title="droneshop.sh を読み込んで、コマンド・ステージ・設定変数を解析します">解析</button><button id="cfgBtn" class="setbtn2" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
 <main>
 <section>
@@ -225,35 +225,60 @@ $("tdel").onclick=async()=>{const id=$("tpl").value;if(!id||!confirm("このテ�
 // 解析タブ: droneshop.sh を読んだ結果。許可したコマンドだけが、実行できる
 let AN=null;
 const RISKT={safe:"読み取り",change:"変更する",danger:"破壊的"};
-function openAnalysis(){const box=$("anBody");box.id="anBody";box.classList.add("anBox");box.replaceChildren(el("p","note","解析しています…"));$("anMsg").textContent="";if(!$("anDlg").open)$("anDlg").showModal();
-  api("/api/analysis").then(v=>{AN=v;drawAnalysis(box,v);}).catch(e=>{box.replaceChildren(el("p","note","解析できません: "+e.message+(/not found/.test(e.message)?" (サーバーが古いままです。起動し直してください)":"")));});}
+function openAnalysis(){$("anMsg").textContent="";if(!$("anDlg").open)$("anDlg").showModal();loadAnalysis(null);}
+// 解析する対象: 既定は、Runner が実行する droneshop.sh。ファイルを選ぶ (ドラッグする) と、そのシェルを、解析だけする (実行・保存・許可は、しない)
 $("anBtn").onclick=openAnalysis;
-function drawAnalysis(box,v){box.replaceChildren();const c=v.current,d=v.diff;
-  box.append(el("p","note",`${c.script}  sha256 ${c.scriptSha256.slice(0,8)}  ·  最後に採用: ${v.adoptedAt?new Date(v.adoptedAt*1000).toLocaleString():"まだ採用していません"}`));
-  if(!d.first){const ch=[];for(const k of ["commands","options","vars"])for(const x of ["added","removed"])if(d[k]&&d[k][x].length)ch.push(`${{commands:"コマンド",options:"オプション",vars:"設定変数"}[k]} ${x==="added"?"増":"減"}: ${d[k][x].join(", ")}`);
+let anSub=0;
+function loadAnalysis(upload){const box=$("anBody");box.classList.add("anBox");box.replaceChildren(el("p","note","解析しています…"));
+  const p=upload?api("/api/analysis/upload",upload):api("/api/analysis");
+  p.then(v=>{AN=v;drawAnalysis(box,v);}).catch(e=>{box.replaceChildren(pickBar(null),el("p","loginres ng","解析できません: "+e.message+(/not found/.test(e.message)?" (サーバーが古いままです。起動し直してください)":"")));});}
+async function takeFile(f){if(!f)return;if(f.size>512*1024){$("anMsg").textContent="大きすぎます (512KB まで)";return;}
+  $("anMsg").textContent="";loadAnalysis({name:f.name,text:await f.text()});}
+function pickBar(v){const bar=el("div","drop");const inp=document.createElement("input");inp.type="file";inp.accept=".sh,.bash,text/x-shellscript,text/plain";inp.hidden=true;
+  const b=el("button","","ファイルを選ぶ");b.type="button";b.onclick=()=>inp.click();inp.onchange=()=>takeFile(inp.files[0]);
+  const lab=el("span","",v&&v.uploaded?`解析中のファイル: ${v.current.script} (選んだファイル。参照だけ)`:"解析中のファイル: droneshop.sh (Runner が実行するスクリプト)");
+  bar.append(lab,b,inp);
+  if(v&&v.uploaded){const r=el("button","","droneshop.sh に戻す");r.type="button";r.onclick=()=>loadAnalysis(null);bar.append(r);}
+  bar.append(el("div","note","ここに、シェルファイル (.sh) をドラッグしても、選べます。選んだファイルは、実行も保存もしません。"));
+  bar.ondragover=e=>{e.preventDefault();bar.classList.add("over");};bar.ondragleave=()=>bar.classList.remove("over");
+  bar.ondrop=e=>{e.preventDefault();bar.classList.remove("over");takeFile(e.dataTransfer.files[0]);};return bar;}
+function simpleTable(head,rows){const t=el("table");t.className="antab";const hr=el("tr");for(const x of head)hr.append(el("th","",x));t.append(hr);
+  for(const r of rows){const tr=el("tr");for(const c of r){const td=el("td");if(c instanceof Node)td.append(c);else td.textContent=c;tr.append(td);}t.append(tr);}return t;}
+function drawAnalysis(box,v){box.replaceChildren();const c=v.current,d=v.diff,ro=!!v.uploaded;
+  box.append(pickBar(v));
+  box.append(el("p","note",`${c.script}  sha256 ${c.scriptSha256.slice(0,8)}  ·  `+(ro?"参照だけ (許可・採用・テンプレート登録は、できません)":`最後に採用: ${v.adoptedAt?new Date(v.adoptedAt*1000).toLocaleString():"まだ採用していません"}`)));
+  if(!ro&&!d.first){const ch=[];for(const k of ["commands","options","vars"])for(const x of ["added","removed"])if(d[k]&&d[k][x].length)ch.push(`${{commands:"コマンド",options:"オプション",vars:"設定変数"}[k]} ${x==="added"?"増":"減"}: ${d[k][x].join(", ")}`);
     if(d.stages.added.length)ch.push("ステージ 増: "+d.stages.added.join(", "));if(d.stages.removed.length)ch.push("ステージ 減: "+d.stages.removed.join(", "));if(d.stages.reordered)ch.push("ステージの順番が変わりました");
     box.append(el("div","loginres "+(ch.length?"ng":"ok"),ch.length?"採用したときからの変更: "+ch.join(" / "):"✓ 採用したときから、変更はありません"));}
-  box.append(el("h4","","コマンド"));const t=el("table");t.className="antab";
-  for(const x of c.commands){const tr=el("tr"),ck=document.createElement("input");ck.type="checkbox";ck.dataset.cmd=x.name;
-    const fx=document.createElement("input");fx.type="text";fx.placeholder="固定の引数 (任意)";fx.dataset.fix=x.name;fx.value=x.fixedArgs||"";
-    const badge=el("span","rk "+x.risk,RISKT[x.risk]);let state;
-    if(x.builtin){ck.checked=true;ck.disabled=true;state=el("span","note","最初から使えます");}
-    else if(!x.runnable){ck.disabled=true;fx.disabled=true;state=el("span","note",x.interactive?"対話が要るため、使えません":"本体に分岐がないため、使えません");}
-    else{ck.checked=x.allowed;state=el("span","note","");}
-    const nm=el("td");nm.append(el("b","",x.name),document.createTextNode(" "),badge);const sm=el("td","",x.summary||"");sm.append(el("div","note",x.args||""));
-    const al=el("td");al.append(ck);const fxc=el("td");if(!x.builtin&&x.runnable)fxc.append(fx);else fxc.append(state);
-    tr.append(nm,sm,al,fxc);t.append(tr);}
-  box.append(t);
-  box.append(el("h4","","オプション"));box.append(el("div","note",c.options.map(o=>o.flag+(o.takesValue?" <値>":"")+(o.summary?`  (${o.summary})`:"")).join("\n")));box.lastChild.style.whiteSpace="pre-wrap";
-  box.append(el("h4","","ステージ (up の順)"));box.append(el("div","note",c.stages.map((s,i)=>`${i+1}. ${s}`).join("  ")));
-  box.append(el("h4","","設定変数 (秘密らしい名前は、除いています)"));box.append(el("div","note",c.vars.map(x=>`${x.name}=${x.default||"(なし)"}${x.description?"  # "+x.description:""}`).join("\n")));box.lastChild.style.whiteSpace="pre-wrap";
-  const bt=el("div","awsbtn");const ad=el("button","","採用して保存"),tp=el("button","","解析結果をテンプレートに登録"),rs=el("button","","再解析");[ad,tp,rs].forEach(b=>b.type="button");
+  // サブメニュー: コマンド / オプション / ステージ / 設定変数 (参照)
+  const SUB=["コマンド","オプション","ステージ","設定変数"],counts=[c.commands.length,c.options.length,c.stages.length,c.vars.length];
+  const bar=el("div","tabs"),panes=[];
+  const cmdPane=()=>{const t=el("table");t.className="antab";
+    for(const x of c.commands){const tr=el("tr"),ck=document.createElement("input");ck.type="checkbox";ck.dataset.cmd=x.name;
+      const fx=document.createElement("input");fx.type="text";fx.placeholder="固定の引数 (任意)";fx.dataset.fix=x.name;fx.value=x.fixedArgs||"";
+      const nm=el("td");nm.append(el("b","",x.name),document.createTextNode(" "),el("span","rk "+x.risk,RISKT[x.risk]));const sm=el("td","",x.summary||"");sm.append(el("div","note",x.args||""));
+      const al=el("td"),fxc=el("td");
+      if(ro){fxc.append(el("span","note",x.runnable?"本体に分岐あり":x.interactive?"対話が要る":"本体に分岐なし"));}
+      else if(x.builtin){ck.checked=true;ck.disabled=true;al.append(ck);fxc.append(el("span","note","最初から使えます"));}
+      else if(!x.runnable){ck.disabled=true;al.append(ck);fxc.append(el("span","note",x.interactive?"対話が要るため、使えません":"本体に分岐がないため、使えません"));}
+      else{ck.checked=x.allowed;al.append(ck);fxc.append(fx);}
+      tr.append(nm,sm,al,fxc);t.append(tr);}return t;};
+  const optPane=()=>simpleTable(["オプション","値","説明"],c.options.map(o=>[o.aliases.join(" , "),o.takesValue?"<値>":"(なし)",o.summary||""]));
+  const stPane=()=>{const w=el("div","chips");c.stages.forEach((s,i)=>{const x=el("span","chip");x.append(el("i","",String(i+1)),document.createTextNode(s));w.append(x);});
+    return c.stages.length?w:el("p","note","PLAN_UP が見つかりません");};
+  const varPane=()=>simpleTable(["名前","既定","説明"],c.vars.map(x=>[x.name,x.default||"(なし)",x.description||""]));
+  [cmdPane,optPane,stPane,varPane].forEach((mk,n)=>{const p=el("div","pane2");p.hidden=n!==anSub;p.append(mk());
+    if(n===3)p.append(el("p","note","秘密らしい名前 (TOKEN・PASSWORD・KEY など) は、除いています。"));
+    const t=el("button","",`${SUB[n]} (${counts[n]})`);t.type="button";t.className=n===anSub?"on":"";
+    t.onclick=()=>{anSub=n;bar.querySelectorAll("button").forEach((x,i)=>{x.classList.toggle("on",i===n);panes[i].hidden=i!==n;});};bar.append(t);panes.push(p);});
+  box.append(bar,...panes);
+  const bt=el("div","awsbtn"),ad=el("button","","採用して保存"),tp=el("button","","解析結果をテンプレートに登録"),rs=el("button","","再解析");[ad,tp,rs].forEach(b=>b.type="button");
   ad.onclick=async()=>{const allow={};box.querySelectorAll("[data-cmd]").forEach(k=>{if(k.disabled)return;allow[k.dataset.cmd]={enabled:k.checked,args:(box.querySelector(`[data-fix="${k.dataset.cmd}"]`)||{value:""}).value.trim()};});
     try{const r=await api("/api/analysis/adopt",{allow});$("anMsg").textContent="採用しました。許可したコマンド: "+(r.enabled.join(", ")||"なし");const m=await api("/api/meta");RISK=m.risk||{};$("command").replaceChildren();for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}$("command").onchange();
       TPLS=m.templates||[];await loadTpls($("tpl").value);AN=await api("/api/analysis");drawAnalysis(box,AN);}catch(e){$("anMsg").textContent=e.message;}};
   tp.onclick=async()=>{const name=prompt("テンプレートの名前 (例: 標準構成)");if(!name)return;try{const r=await api("/api/analysis/template",{name});$("anMsg").textContent="テンプレートに登録しました: "+r.name;await loadTpls(r.id);}catch(e){$("anMsg").textContent=e.message;}};
-  rs.onclick=()=>{box.replaceChildren(el("p","note","解析しています…"));api("/api/analysis").then(x=>{AN=x;drawAnalysis(box,x);});};
-  bt.append(ad,tp,rs);box.append(bt);}
+  rs.onclick=()=>loadAnalysis(null);
+  if(!ro){bt.append(ad,tp,rs);box.append(bt);}}
 let CFG=null;
 // ログインの結果を、設定画面の、サイトの行に出す
 function setLogin(site,cls,text){const e=$("lg-"+site);if(e){e.className="loginres "+cls;e.textContent=text;}}

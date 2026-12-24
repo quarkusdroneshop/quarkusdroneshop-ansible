@@ -290,6 +290,20 @@ esac
         self.assertTrue(any("ステージ login が" in p for p in server.template_problems(old)))
         self.call(f"/api/templates/{t['id']}/delete", {})
 
+    def test_analysis_upload(self):
+        st, r = self.call("/api/analysis/upload", {"name": "other.sh", "text": self.SAMPLE})
+        self.assertEqual(st, 200)
+        self.assertTrue(r["uploaded"])
+        self.assertEqual(r["current"]["script"], "other.sh")
+        self.assertEqual(r["current"]["stages"], ["login", "build", "deploy"])
+        self.assertIn("sync", [c["name"] for c in r["current"]["commands"]])
+        self.assertEqual(self.call("/api/runs", {"command": "sync"})[0], 400)  # 解析しただけでは、実行できない
+        self.assertFalse(server.allow_file().exists() and "sync" in server.allow_file().read_text())
+        self.assertEqual(self.call("/api/analysis/upload", {"name": "x.txt", "text": "hello"})[0], 400)       # シェルではない
+        self.assertEqual(self.call("/api/analysis/upload", {"name": "x.sh", "text": "a\x00b"})[0], 400)       # バイナリ
+        self.assertEqual(self.call("/api/analysis/upload", {"name": "x.sh", "text": "#!/bin/sh\n" + "x" * 600000})[0], 400)
+        self.assertEqual(self.call("/api/analysis/upload", {"name": "", "text": "#!"})[0], 400)
+
     def test_delete_and_prune(self):
         ids = []
         for _ in range(3):

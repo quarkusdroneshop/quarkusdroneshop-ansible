@@ -454,6 +454,22 @@ def save_adoption(req):
     return {"adopted": True, "enabled": sorted(k for k, v in clean.items() if v["enabled"])}
 
 
+MAX_UPLOAD = 512 * 1024
+
+
+def analyze_upload(req):
+    """画面で選んだ (ドラッグした) シェルを、解析だけする。実行も保存もしない。許可・採用・テンプレートの対象にもならない (Runner が実行するのは、droneshop.sh だけ)"""
+    name, text = req.get("name"), req.get("text")
+    if not isinstance(name, str) or not isinstance(text, str) or not name:
+        raise ValueError("ファイルの指定が不正です")
+    raw = text.encode("utf-8")
+    if len(raw) > MAX_UPLOAD:
+        raise ValueError("大きすぎます (512KB まで)")
+    if "\x00" in text or not (text.startswith("#!") or ".sh" in name.lower() or ".bash" in name.lower()):
+        raise ValueError("シェルのファイル (.sh など。先頭が #!) を選んでください")
+    return {"current": analyze.analyze_bytes(raw, Path(name).name[:80]), "uploaded": True, "adoptedAt": None, "diff": {"first": True}, "builtin": []}
+
+
 def analysis_view():
     cur = current_analysis()
     old = adopted_manifest()
@@ -777,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {"error": "forbidden"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 10000:
+            if length > (MAX_UPLOAD * 3 if self.path == "/api/analysis/upload" else 10000):  # 解析するシェルは、大きくてよい (日本語は、JSON で長くなる)
                 raise ValueError("大きすぎます")
             req = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(req, dict):
@@ -789,6 +805,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
+            if self.path == "/api/analysis/upload":
+                return self.send(200, analyze_upload(req))
             if self.path == "/api/analysis/adopt":
                 return self.send(200, save_adoption(req))
             if self.path == "/api/analysis/template":
