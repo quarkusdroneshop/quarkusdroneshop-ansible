@@ -55,6 +55,25 @@ CONFIG_VARS = {
     "LLM_API_BASE_URL": ("外部 LLM API の URL", URL + "|"),
     "LLM_MODEL": ("外部 LLM のモデル名", r"[A-Za-z0-9._:/-]{0,60}"),
 }
+# 入力のヒント: 名前 → (例, 未設定のときの既定, 説明)。画面に、例と説明を出す
+CONFIG_HINTS = {
+    "SITES": ("A B C DH", "A B C DH", "構築・確認の対象にするサイト。DH を外すなら「A B C」。"),
+    "DISK_SIZE_GB": ("250", "広げない", "up の disk ステージが、各ノードのルートディスク (EBS) をこの GiB まで広げます。足りていれば何もしません。"),
+    "ENABLE_AIAGENT": ("1", "1", "1: up で AI Agent Platform もデプロイする。0: 飛ばす。"),
+    "ENABLE_VLLM": ("0", "0", "1: 旧来の vLLM (GPU ノードの Qwen3) をデプロイする。通常は 0 のままです (Qwen3 は廃止)。"),
+    "ENABLE_GPU": ("0", "0", "1: up の gpu ステージが、Qwen4 用の GPU (EC2) を確保します。課金が始まるので、必要なときだけ 1 にします。"),
+    "ENSURE_HOURS": ("4", "4", "確保した GPU が、自動で終了するまでの時間 (時間単位、整数)。ENABLE_GPU=1 のときだけ効きます。"),
+    "BUILD_IMAGES": ("1", "1", "1: ローカルのソースからイメージをビルドする。0: ビルドを飛ばす (ビルド済みのイメージを使う)。"),
+    "APPS_A": ("web counter", "web counter", "A サイトで確認・起動の対象にするアプリ名 (空白区切り)。"),
+    "APPS_B": ("qdca10 qdca10pro inventory", "qdca10 qdca10pro inventory", "B サイトのアプリ名 (空白区切り)。"),
+    "APPS_C": ("homeofficebackend homeoffice-ui homecustomer-ui", "homeofficebackend homeoffice-ui homecustomer-ui", "C サイトのアプリ名 (空白区切り)。"),
+    "KEYCLOAK_SITES": ("A B C DH", "A B C DH", "Keycloak を前提とするサイト。構築済みなら、自動で飛ばします。"),
+    "LLM_API_BASE_URL": ("https://api.deepseek.com", "(使わない)", "外部の LLM API (OpenAI 互換) の URL。GPU が要りません。"),
+    "LLM_MODEL": ("deepseek-flash", "(使わない)", "外部 LLM のモデル名。"),
+}
+for _s in SITES:
+    CONFIG_HINTS[f"SITE_{_s}_API"] = ("https://api.ocp.xxxxx.sandbox123.opentlc.com:6443", "(必須)", "OpenShift の API URL。Web コンソールの URL ではありません (console-openshift-console… ではなく api.…:6443)。")
+    CONFIG_HINTS[f"SITE_{_s}_AWS_PROFILE"] = (f"droneshop-{_s.lower()}site", "(使わない)", "~/.aws/credentials にあるプロファイルの名前。キー自体は、ここに書きません。disk ステージを使うときだけ必要です。")
 for _s in SITES:
     CONFIG_VARS[f"SITE_{_s}_API"] = (f"{_s} の OpenShift API URL", r"https://[A-Za-z0-9.-]+:[0-9]{2,5}")
     CONFIG_VARS[f"SITE_{_s}_AWS_PROFILE"] = (f"{_s} の AWS プロファイル名 (disk 用。キーは書かない)", r"[A-Za-z0-9._-]{0,60}")
@@ -369,7 +388,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
             if path == "/api/config":
-                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "sites": list(SITES),
+                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "sites": list(SITES),
                                        "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
             if m:

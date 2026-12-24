@@ -38,9 +38,9 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 #pbar{display:flex;gap:3px;margin:6px 0}#pbar i{flex:1;height:8px;border-radius:2px;background:var(--line)}#pbar i.d{background:#4ccc85}#pbar i.r{background:#6ea8ff}#pbar i.f{background:#ff6b5e}
 .c31{color:#ff6b5e}.c32{color:#4ccc85}.c33,.c208{color:#ff9f43}.c34{color:#6ea8ff}
 dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94vw;padding:20px}dialog::backdrop{background:#0006}
-#cfgBody .row{display:grid;grid-template-columns:230px 1fr auto;gap:10px;align-items:center;margin:8px 0;font-size:14px}#cfgBody input{width:100%;box-sizing:border-box;font-size:15px;padding:9px 11px;border:1px solid var(--line);border-radius:6px}#cfgBody .row button{font-size:14px;padding:8px 14px}
+#cfgBody .row{display:grid;grid-template-columns:290px 1fr auto;gap:10px;align-items:start;margin:8px 0;font-size:14px}#cfgBody input{width:100%;box-sizing:border-box;font-size:15px;padding:9px 11px;border:1px solid var(--line);border-radius:6px}#cfgBody .row button{font-size:14px;padding:8px 14px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:8px 0 6px}.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:var(--sub);font-size:14px;padding:8px 16px;border-radius:0;cursor:pointer}.tabs button.on{color:inherit;border-bottom-color:#6e56cf;font-weight:600}.pane{min-height:300px}#cfgBody input.ch{border-color:#6ea8ff}#cfgBody h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}
-.note{font-size:11px;color:var(--sub)}
+.note{font-size:11px;color:var(--sub)}.hint{font-size:11px;color:var(--sub);margin-top:3px;font-weight:400;line-height:1.4}#cfgBody .row label{display:block;margin:0;font-weight:600}#cfgBody input::placeholder{color:#aab;font-style:italic}
 </style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="cfgBtn" class="setbtn" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
 <main>
@@ -166,7 +166,8 @@ $("tdel").onclick=async()=>{const id=$("tpl").value;if(!id||!confirm("このテ�
 let CFG=null;
 async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.replaceChildren();$("cfgMsg").textContent=CFG.exists?"":"clusters.env がまだありません。保存すると、作られます。";
   const row=(k,site)=>{const r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=CFG.vars[k];l.title=k;
-    const i=document.createElement("input");i.dataset.k=k;i.value=CFG.values[k]||"";i.dataset.orig=i.value;i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);r.append(l,i);
+    const i=document.createElement("input"),hn=(CFG.hints||{})[k];i.dataset.k=k;i.value=CFG.values[k]||"";i.dataset.orig=i.value;
+    if(hn){i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);r.append(l,i);
     if(site){const lg=document.createElement("button");lg.type="button";lg.textContent="ログイン";lg.title="ブラウザでログインします (保存してから押してください)";
       lg.onclick=async()=>{try{const m=await api("/api/runs",{command:"login",sites:[site]});$("cfg").close();runs.unshift(m);show(m.id);}catch(e){$("cfgMsg").textContent=e.message;}};r.append(lg);}return r;};
   // 3 つのタブ: 接続先 / 構成 / AWS・LLM
