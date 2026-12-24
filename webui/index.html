@@ -21,7 +21,14 @@ li{border-top:1px solid var(--line);padding:5px 2px;cursor:pointer;overflow-wrap
 .ok{color:var(--ok)}.failed,.stopped{color:var(--ng)}.running{color:var(--ac)}.note{color:var(--sub);font-size:12px}
 details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;padding:6px 10px;overflow-wrap:anywhere}
 #stages{max-height:45vh;overflow:auto;border-top:1px solid var(--line);padding:4px 10px;counter-reset:st}
-#stages label{display:flex;margin:0;padding:3px 0;counter-increment:st}#stages label::after{content:counter(st);margin-left:auto;color:var(--sub);font-size:11px}
+/* ステージ: 番号を左に、上から順に実行する流れを ↓ でつなぐ。実行中は、済み (✓)・実行中 (▶)・失敗 (✗) を、番号の丸に出す */
+#stages label{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:0;counter-increment:st;position:relative}#stages label:last-child{margin-bottom:0}
+#stages label::before{content:counter(st);flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line);color:var(--sub);font-size:11px;display:flex;align-items:center;justify-content:center;background:var(--card)}
+#stages label:not(:last-child)::after{content:"↓";position:absolute;left:0;width:22px;text-align:center;top:24px;font-size:12px;line-height:14px;color:var(--sub)}
+#stages label.done::before{content:"✓";background:#4ccc85;border-color:#4ccc85;color:#fff}
+#stages label.cur::before{content:"▶";background:#6ea8ff;border-color:#6ea8ff;color:#fff;font-size:9px}
+#stages label.fail::before{content:"✗";background:#ff6b5e;border-color:#ff6b5e;color:#fff}
+#stages label.cur,#stages label.cur span{font-weight:600}
 /* 配色: コマンド=緑 / 見出し=青 / エラー=赤 / 警告と結果=オレンジ (script/lib/colors.sh と同じ) */
 #prog{margin:8px 0 0}.pl{display:flex;justify-content:space-between;align-items:baseline}#pcnt{font-size:20px}#pcnt small{font-size:12px;color:var(--sub);font-weight:400}
 #pbar{display:flex;gap:3px;margin:6px 0}#pbar i{flex:1;height:8px;border-radius:2px;background:var(--line)}#pbar i.d{background:#4ccc85}#pbar i.r{background:#6ea8ff}#pbar i.f{background:#ff6b5e}
@@ -49,7 +56,7 @@ async function api(path,body){
   const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Droneshop-UI":"1"},body:JSON.stringify(body)});
   const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
 }
-function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=v;l.append(i,v);$(box).append(l);}}
+function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=v;l.dataset.v=v;l.append(i,v);$(box).append(l);}}
 const picked=box=>[...$(box).querySelectorAll("input:checked")].map(i=>i.value);
 let color="";
 let prog=null;
@@ -57,12 +64,18 @@ let prog=null;
 // 進み具合: droneshop.sh が出す「━━ [stage] site=X (n/N) ━━」「✓ [stage] site=X 0:32 (n/N)」「✗ ステージ 'stage' …」を読む
 function progress(plain){
   let m;
-  if((m=plain.match(/^━━ \[([^\]]+)\] site=(\S+) \((\d+)\/(\d+)\)/))){prog=prog||{done:[],fail:null};prog.total=+m[4];prog.cur=m[1]+" / "+m[2];prog.n=+m[3];}
+  if((m=plain.match(/^━━ \[([^\]]+)\] site=(\S+) \((\d+)\/(\d+)\)/))){prog=prog||{done:[],fail:null,order:[]};if(!prog.order.includes(m[1]))prog.order.push(m[1]);prog.curName=m[1];prog.total=+m[4];prog.cur=m[1]+" / "+m[2];prog.n=+m[3];}
   else if(prog&&(m=plain.match(/^✓ \[([^\]]+)\] site=(\S+) (\d+:\d+) \((\d+)\/(\d+)\)/))){prog.done.push(m[1]+" / "+m[2]+" "+m[3]);prog.cur=null;}
-  else if(prog&&/^(完了:|dry-run の結果)/.test(plain)){prog.final=true;prog.cur=null;}
+  else if(prog&&/^(完了:|dry-run の結果)/.test(plain)){prog.final=true;prog.cur=null;prog.curName=null;}
   else if(prog&&(m=plain.match(/^✗ ステージ '([^']+)' \(site=(\S+)\)/))){prog.fail=m[1]+" / "+m[2];prog.cur=null;}
 }
+function markStages(){
+  const cur=prog&&prog.curName&&!prog.fail?prog.curName:null,fail=prog&&prog.fail?prog.fail.split(" / ")[0]:null;const done=new Set(prog?prog.order:[]);// 見出しが出たステージのうち、実行中・失敗以外は、終わったもの (dry-run は ✓ の行を出さないため)
+  
+  document.querySelectorAll("#stages label").forEach(l=>{const v=l.dataset.v;l.classList.toggle("done",done.has(v)&&v!==cur&&v!==fail);l.classList.toggle("cur",v===cur);l.classList.toggle("fail",v===fail);});
+}
 function drawProgress(){
+  markStages();
   const box=$("prog");if(!prog||!prog.total){box.hidden=true;return;}box.hidden=false;
   // dry-run は「✓」の行を出さないので、次のステージの見出しが出たら、前のステージは終わったとみなす
   const d=prog.final?prog.total:Math.max(prog.done.length,prog.fail?prog.n-1:(prog.n||1)-1);

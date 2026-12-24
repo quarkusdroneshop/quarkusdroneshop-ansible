@@ -12,6 +12,7 @@
 #   ./droneshop.sh verify     [opts]      起動確認 (Deployment が揃っているか、Route が応答するか。読み取りだけ。NG があれば終了コード 1)
 #   ./droneshop.sh secrets    check|apply  必要な Secret の確認 (check) / 足りないものだけ作成 (apply)。--rotate NAME で作り直し
 #   ./droneshop.sh login      [opts]      各クラスタへ oc login (サイト別 kubeconfig に保存)
+#   ./droneshop.sh history    [list [N]|show <id>|compare [<id> <id>]|delete <id>...|prune <N>|clear]   実行の記録 (Git の版・結果・時間)。前回との比較・削除
 #   ./droneshop.sh keychain   set|check|delete <名前> / list   認証情報をキーチェーンに入れる。clusters.env には SITE_A_TOKEN=keychain:<名前> と書く
 #   ./droneshop.sh doctor                 前提ツール・設定・ログイン状態の点検
 #   ./droneshop.sh stages                 ステージ一覧
@@ -73,7 +74,7 @@ DRY_RUN=0; YES=0
 OPT_WEB="${LOGIN_WEB:-auto}"; OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""; OPT_ROTATE=""
 POSITIONAL=""
 
-usage() { sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -660,7 +661,9 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="${DRONESHOP_TEST_PLAN:-login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH}"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
+# テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
+[ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
@@ -743,6 +746,13 @@ run_stage_limited() { # stage site limit log
     return "$rc"
 }
 
+# 実行の記録 (.droneshop/runs/<時刻>.json): 誰が何を・どの Git の版で・結果がどうだったか。値は秘密を含まない (script/lib/run-record.py)
+record_run() { # result rc
+    [ "$DRY_RUN" = 1 ] && return 0
+    RUN_ROOT="$ROOT_DIR" RUN_STARTED="${RUN_T0:-$(date +%s)}" RUN_SITES="$(selected_sites)" RUN_VARS="${DRONESHOP_RUN_VARS:-}" RUN_SECRETS="${SECRET_NAMES# }" \
+        python3 -I "$SCRIPTS/lib/run-record.py" write "$STATE_DIR" "$RUN_TS" "$1" "$2" "$CMD" ${OPT_SITES:+--site "$(echo "$OPT_SITES" | tr ' ' ',')"} ${OPT_ONLY:+--only "$(echo "$OPT_ONLY" | tr ' ' ',')"} ${OPT_SKIP:+--skip "$(echo "$OPT_SKIP" | tr ' ' ',')"} ${OPT_FROM:+--from "$OPT_FROM"} 2>/dev/null || true
+}
+
 stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 
 run_plan() {
@@ -750,7 +760,7 @@ run_plan() {
     local total=0 idx=0 t0 t1 run_t0 dur limit lock_list="" timings=""
     ts="$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$LOG_DIR"
-    STAGES_FILE="$LOG_DIR/$ts.stages"
+    STAGES_FILE="$LOG_DIR/$ts.stages"; RUN_TS="$ts"; RUN_T0=$(date +%s)
 
     if [ -n "$OPT_FROM" ] && ! in_list "$OPT_FROM" "$(stage_names "$plan")"; then
         die "--from に指定したステージ '$OPT_FROM' はこの計画にありません: $(stage_names "$plan")"
@@ -771,7 +781,7 @@ run_plan() {
     if [ "$DRY_RUN" != 1 ] && [ -n "$lock_list" ]; then
         lock_sites "$lock_list"
         trap 'unlock_sites; cleanup_keychain' EXIT
-        trap 'unlock_sites; cleanup_keychain; exit 130' INT TERM
+        trap 'record_run stopped 130; unlock_sites; cleanup_keychain; exit 130' INT TERM
     fi
     run_t0=$(date +%s)
 
@@ -811,6 +821,7 @@ run_plan() {
                 fi
                 warn "  原因を解消後、ここから再開できます:"
                 warn "    ./droneshop.sh $CMD --from $stage${OPT_SITES:+ --site $(echo "$OPT_SITES" | tr ' ' ',')}"
+                if [ "$rc" = 124 ]; then record_run timeout "$rc"; else record_run fail "$rc"; fi
                 exit "$rc"
             fi
             if [ "$DRY_RUN" != 1 ]; then
@@ -829,6 +840,7 @@ run_plan() {
         ok "完了: $CMD (ステージ $(echo $done_list | wc -w | tr -d ' ') 個、サイト別に延べ ${n_run} 回、合計 $(fmt_dur $(( $(date +%s) - run_t0 ))))"
         say "  ステージごとの所要時間:$timings"
         say "  進み具合の記録: $STAGES_FILE"
+        record_run ok 0
         if [ "${VERIFY_AFTER:-1}" = 1 ] && [ "$CMD" = up ] && [ -z "$OPT_ONLY" ] && [ -z "${DRONESHOP_TEST_PLAN:-}" ]; then
             cmd_verify || warn "  起動に時間がかかるアプリは、少し待って ./droneshop.sh verify で確かめ直せます (VERIFY_AFTER=0 で、この確認を省く)"
         fi
@@ -843,7 +855,7 @@ run_plan() {
 verify_namespaces() { if [ "$1" = DH ]; then echo "$RHDH_NS openmetadata datamesh-console"; else echo "$DEMO_NS"; fi; }
 cmd_verify() {
     local site ns line name want ready host code n_ok=0 n_ng=0 n_stop=0 vf="" out
-    [ "$DRY_RUN" = 1 ] || { mkdir -p "$LOG_DIR"; vf="$LOG_DIR/$(date +%Y%m%d-%H%M%S).verify"; }
+    [ "$DRY_RUN" = 1 ] || { mkdir -p "$LOG_DIR"; vf="$LOG_DIR/${RUN_TS:-$(date +%Y%m%d-%H%M%S)}.verify"; }
     vmark() { [ -n "$vf" ] && printf '@@VERIFY %s %s\n' "$(date +%s)" "$*" >> "$vf"; return 0; }
     for site in $(selected_sites); do
         echo; say "━━ 起動確認 site=$site ━━"
@@ -1218,6 +1230,20 @@ case "$CMD" in
         esac ;;
     status)  ensure_logins; cmd_status ;;
     verify)  ensure_logins; cmd_verify ;;
+    history)
+        set -- $POSITIONAL
+        sub="${1:-list}"; [ $# -gt 0 ] && shift
+        RR=(python3 -I "$SCRIPTS/lib/run-record.py")
+        case "$sub" in
+            list)    say "実行の記録 (新しい順)"; "${RR[@]}" list "$STATE_DIR" "${1:-10}" ;;
+            show)    [ -n "${1:-}" ] || die "使い方: ./droneshop.sh history show <id>"; "${RR[@]}" show "$STATE_DIR" "$1" ;;
+            compare) "${RR[@]}" compare "$STATE_DIR" "$@" ;;
+            delete)  [ $# -gt 0 ] || die "使い方: ./droneshop.sh history delete <id>..."; "${RR[@]}" delete "$STATE_DIR" "$@" ;;
+            prune)   [ -n "${1:-}" ] || die "使い方: ./droneshop.sh history prune <残す件数>"; "${RR[@]}" prune "$STATE_DIR" "$1" ;;
+            clear)   if [ "$YES" != 1 ]; then printf '実行の記録とログを、すべて削除します。続けるには clear と入力: '; read -r a </dev/tty || a=""; [ "$a" = clear ] || die "中止しました"; fi
+                     "${RR[@]}" clear "$STATE_DIR" ;;
+            *)       die "使い方: ./droneshop.sh history [list [N]|show <id>|compare [<id> <id>]|delete <id>...|prune <N>|clear [--yes]]" ;;
+        esac ;;
     keychain)
         set -- $POSITIONAL
         sub="${1:-}"; name="${2:-}"
