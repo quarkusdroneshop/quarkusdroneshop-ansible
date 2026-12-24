@@ -18,6 +18,7 @@
 #   - リポジトリの 1 つ上のディレクトリ (quarkusdroneshop/) を /src にマウントする。droneshop.sh は、兄弟のリポジトリ
 #     (datamesh-dataproducts など) を参照するため。.droneshop/ (kubeconfig・ログ・履歴) と clusters.env も、そこに残る。
 #   - AWS のキーは、ホストの ~/.aws を /aws にマウントして共有する (画面の「AWS」タブで入れたキーも、ここに入る)。
+#   - ホストの認証ファイル (registry.redhat.io の認証があるもの) は、読み取り専用で渡す。ファイル内のほかのレジストリの認証も、読める。
 #   - 動かないもの: macOS のキーチェーン (keychain:<名前> の値)、platform ステージ (podman の入れ子)、ブラウザでのログイン。
 # =============================================================================
 set -uo pipefail
@@ -37,6 +38,17 @@ die() { err "$*"; exit 1; }
 command -v "$CTR" >/dev/null 2>&1 || die "$CTR が見つかりません (brew install podman。docker を使うなら CONTAINER_CMD=docker)"
 exists()  { "$CTR" container exists "$NAME" 2>/dev/null || "$CTR" inspect "$NAME" >/dev/null 2>&1; }
 running() { [ "$("$CTR" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]; }
+
+# ホストの認証ファイルのうち、registry.redhat.io の認証を持つものを出す (rhdh-deploy が使う)
+redhat_auth_file() {
+    local f
+    for f in "$HOME/.config/containers/auth.json" "$HOME/.docker/config.json"; do
+        [ -f "$f" ] && python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+sys.exit(0 if d.get("auths",{}).get("registry.redhat.io",{}).get("auth") else 1)' "$f" 2>/dev/null && { echo "$f"; return 0; }
+    done
+    return 1
+}
 
 # コンテナの中で動かせない設定を、先に知らせる (起動はする)
 preflight() {
@@ -58,10 +70,17 @@ case "${1:-}" in
         exists && "$CTR" rm -f "$NAME" >/dev/null
         mkdir -p "$AWS_DIR" && chmod 700 "$AWS_DIR"
         preflight
+        auth_args=()
+        if auth="$(redhat_auth_file)"; then
+            auth_args=(-v "$auth:/auth/registry-auth.json:ro" -e REGISTRY_AUTH_FILE=/auth/registry-auth.json)
+        else
+            say "  (注) registry.redhat.io の認証が無いため、rhdh-deploy は、コンテナでは失敗します (podman login registry.redhat.io のあと、restart)"
+        fi
         # --userns=keep-id: マウントしたファイルを、ホストの自分のユーザーで読み書きする。label=disable: リポジトリの SELinux のラベルを変えない。
         "$CTR" run -d --name "$NAME" \
             --userns=keep-id --user "$(id -u):$(id -g)" --security-opt label=disable --security-opt no-new-privileges --cap-drop=ALL \
             -p "127.0.0.1:$PORT:$PORT" -e PORT="$PORT" -e TZ="${TZ:-$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')}" \
+            ${auth_args[@]+"${auth_args[@]}"} \
             -v "$SRC:/src" -v "$AWS_DIR:/aws" -w /src/"$(basename "$ROOT")" \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             "$IMAGE" >/dev/null || die "起動に失敗しました (./runner.sh logs で、理由を見てください)"

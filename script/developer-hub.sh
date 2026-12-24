@@ -495,7 +495,9 @@ _setup_pull_secret() {
     # 使い分けており、`podman login`していても~/.docker/config.jsonにはauthが空のまま
     # 残ることがある。気づかずそちらをSecretへコピーするとイメージインポート時の
     # "unauthorized" で初めて発覚するため、事前に両方probeして案内する
+    # REGISTRY_AUTH_FILE は、runner.sh がコンテナに渡す、ホストの認証ファイル (podman と同じ環境変数)
     local candidates=(
+        ${REGISTRY_AUTH_FILE:+"$REGISTRY_AUTH_FILE"}
         "$HOME/.config/containers/auth.json"
         "$HOME/.docker/config.json"
     )
