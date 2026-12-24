@@ -128,7 +128,10 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 - **コンテナの中で動かないもの:**
   - **ブラウザでのログイン** (`oc login --web`): ホストで `./runner.sh login <サイト>` を実行してください。kubeconfig が `.droneshop/` に残り、コンテナからも使えます。画面の「ログイン」ボタンは、コンテナでは使えません。
   - **macOS のキーチェーン** (`keychain:<名前>`): `clusters.env` にあると、`droneshop.sh` が止まります (起動時に知らせます)。
-  - **`platform` ステージ**: ロールを Podman で動かすため、入れ子になります。ホストで実行するか、`--skip platform` にしてください。
+  - **`platform` ステージ**: 中で `podman build` / `podman run` を使う (Ansible 用のイメージを作って動かす) ため、コンテナの中では `podman: command not found` で止まります。ホストで実行してください。順番は、次のとおりです。
+    1. 画面 (コンテナ) で、`platform` の手前まで: ステージの選択で、`login` 〜 `keycloak` を実行
+    2. ホストで、`platform` だけ: `./runner.sh host up --only platform` (サイトを絞るなら `--site A`)
+    3. 画面 (コンテナ) で、次のステージから最後まで: 「チェックしたステージから最後まで」で `registry-rules` を選ぶ
 - 環境変数: `RUNNER_PORT` (既定 8765)、`RUNNER_IMAGE`、`RUNNER_NAME`、`CONTAINER_CMD` (`docker` も可)、`RUNNER_AWS_DIR`。
 
 ### 解析するシェルを選ぶ
