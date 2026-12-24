@@ -12,6 +12,7 @@
 #   ./droneshop.sh verify     [opts]      起動確認 (Deployment が揃っているか、Route が応答するか。読み取りだけ。NG があれば終了コード 1)
 #   ./droneshop.sh secrets    check|apply  必要な Secret の確認 (check) / 足りないものだけ作成 (apply)。--rotate NAME で作り直し
 #   ./droneshop.sh login      [opts]      各クラスタへ oc login (サイト別 kubeconfig に保存)
+#   ./droneshop.sh keychain   set|check|delete <名前> / list   認証情報をキーチェーンに入れる。clusters.env には SITE_A_TOKEN=keychain:<名前> と書く
 #   ./droneshop.sh doctor                 前提ツール・設定・ログイン状態の点検
 #   ./droneshop.sh stages                 ステージ一覧
 #
@@ -40,6 +41,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$ROOT_DIR/script"
 # shellcheck source=script/lib/cluster-guard.sh
 source "$SCRIPTS/lib/cluster-guard.sh"   # 関数の定義だけ (init が、接続先の記録を読み書きする)
+source "$SCRIPTS/lib/keychain.sh"        # 認証情報の分離 (キーチェーン)・ログの伏せ字
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 LOG_DIR="$STATE_DIR/logs"
 CONFIG_FILE="${DRONESHOP_CONFIG:-$ROOT_DIR/clusters.env}"
@@ -71,7 +73,7 @@ DRY_RUN=0; YES=0
 OPT_WEB="${LOGIN_WEB:-auto}"; OPT_USER="admin"; OPT_SITES=""; OPT_ONLY=""; OPT_SKIP=""; OPT_FROM=""; OPT_APPS=""; OPT_ROTATE=""
 POSITIONAL=""
 
-usage() { sed -n '2,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
 while [ $# -gt 0 ]; do
@@ -103,6 +105,9 @@ if [ -f "$CONFIG_FILE" ]; then
     . "$CONFIG_FILE"
     set +a
 fi
+# 値が keychain:<名前> の変数は、キーチェーンから取り出す (keychain コマンド自体と、--help は、解決しない)
+trap 'cleanup_keychain' EXIT
+case "$CMD" in keychain|-h|--help|help|"") ;; *) resolve_keychain_vars || exit 1 ;; esac
 : "${SITES:=A B C DH}"
 : "${APPS_A:=web counter}"
 : "${APPS_B:=qdca10 qdca10pro inventory}"
@@ -416,6 +421,7 @@ do_stage() {
         # ---------------- テスト用 (DRONESHOP_TEST_PLAN で計画を差し替えたときだけ使う) ----------------
         test-ok)       echo "test-ok $site"; sleep "${TEST_SLEEP:-0}" ;;
         test-fail)     echo "line1"; echo "エラー: test-fail $site"; return 7 ;;
+        test-leak)     echo "leak: ${SITE_A_TOKEN:-none}" ;;
         test-hang)     echo "test-hang $site"; sleep 60 ;;
         # ---------------- up ----------------
         login)         site_login "$site" ;;
@@ -730,7 +736,7 @@ run_stage_limited() { # stage site limit log
         ) &
         wd=$!
     fi
-    ( do_stage "$stage" "$site" ) 2>&1 | tee "$log"
+    ( do_stage "$stage" "$site" ) 2>&1 | redact | tee "$log"
     rc=${PIPESTATUS[0]}
     if [ -n "${wd:-}" ]; then kill_tree "$wd"; wait "$wd" 2>/dev/null; fi
     if [ -e "$marker" ]; then command rm -f "$marker"; echo "⏱ ステージ '$stage' (site=$site) は、上限 ${limit} 秒を超えたので、打ち切りました (STAGE_TIMEOUT_$(echo "$stage" | tr 'a-z-' 'A-Z_') か STAGE_TIMEOUT で変えられます)" | tee -a "$log"; return 124; fi
@@ -1212,6 +1218,19 @@ case "$CMD" in
         esac ;;
     status)  ensure_logins; cmd_status ;;
     verify)  ensure_logins; cmd_verify ;;
+    keychain)
+        set -- $POSITIONAL
+        sub="${1:-}"; name="${2:-}"
+        case "$sub" in
+            set)    [ -n "$name" ] || die "使い方: ./droneshop.sh keychain set <名前>"; kc_set "$name" && ok "登録しました: $name (clusters.env には keychain:$name と書きます)" ;;
+            check)  [ -n "$name" ] || die "使い方: ./droneshop.sh keychain check <名前>"
+                    if v="$(kc_get "$name")" && [ -n "$v" ]; then ok "$name: あります (${#v} 文字。値は表示しません)"; else err "$name: ありません"; exit 1; fi ;;
+            delete) [ -n "$name" ] || die "使い方: ./droneshop.sh keychain delete <名前>"; kc_del "$name" && ok "削除しました: $name" || { err "$name: ありません"; exit 1; } ;;
+            list)   # 設定ファイルで、keychain: と書いた名前が、登録済みか
+                    n=0; for var in $(compgen -v); do val="${!var-}"; case "$val" in keychain:?*) n=$((n+1)); nm="${val#keychain:}"; if kc_has "$nm"; then ok "  ✓ $var → $nm"; else err "  ✗ $var → $nm (未登録)"; fi ;; esac; done
+                    [ "$n" -gt 0 ] || say "  設定ファイルに keychain:<名前> はありません" ;;
+            *)      die "使い方: ./droneshop.sh keychain set|check|delete <名前> / list" ;;
+        esac ;;
     login)
         for s in $(selected_sites); do site_login "$s" || exit 1; done ;;
     init)    cmd_init ;;
