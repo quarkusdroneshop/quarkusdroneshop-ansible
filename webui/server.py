@@ -72,10 +72,10 @@ CONFIG_HINTS = {
     "LLM_MODEL": ("claude-sonnet-5-6", "(使わない)", "外部 LLM のモデル名。例は Claude Sonnet 5.6 です。"),
 }
 for _s in SITES:
-    CONFIG_HINTS[f"SITE_{_s}_API"] = ("https://api.ocp.xxxxx.sandbox123.opentlc.com:6443", "(必須)", "OpenShift の API URL。Web コンソールの URL ではありません (console-openshift-console… ではなく api.…:6443)。")
+    CONFIG_HINTS[f"SITE_{_s}_API"] = ("https://api.ocp.xxxxx.sandbox123.opentlc.com:6443", "(空: このサイトは使わない)", "OpenShift の API URL。使うサイトだけ入力します (A・B・C・DH のうち、1 つだけでも構いません)。Web コンソールの URL ではありません (console-openshift-console… ではなく api.…:6443)。")
     CONFIG_HINTS[f"SITE_{_s}_AWS_PROFILE"] = (f"droneshop-{_s.lower()}site", "(使わない)", "~/.aws/credentials にあるプロファイルの名前。キー自体は、ここに書きません。disk ステージを使うときだけ必要です。")
 for _s in SITES:
-    CONFIG_VARS[f"SITE_{_s}_API"] = (f"{_s} の OpenShift API URL", r"https://[A-Za-z0-9.-]+:[0-9]{2,5}")
+    CONFIG_VARS[f"SITE_{_s}_API"] = (f"{_s} の OpenShift API URL", r"https://[A-Za-z0-9.-]+:[0-9]{2,5}|")  # 空: 使わないサイト
     CONFIG_VARS[f"SITE_{_s}_AWS_PROFILE"] = (f"{_s} の AWS プロファイル名", r"[A-Za-z0-9._-]{0,60}")
 AWS_KEY_ID = re.compile(r"[A-Z0-9]{16,32}")
 AWS_SECRET = re.compile(r"[A-Za-z0-9/+=]{30,80}")
@@ -137,6 +137,47 @@ def save_aws(req):
     if read_config().get(f"SITE_{site}_AWS_PROFILE") != p:
         write_config({f"SITE_{site}_AWS_PROFILE": p})
     return p
+
+
+def site_kubeconfig(site):
+    """サイトの kubeconfig。clusters.env の SITE_<X>_KUBECONFIG があればそれ、無ければ .droneshop/kubeconfig-<サイト>"""
+    try:
+        for ln in CONFIG.read_text(encoding="utf-8").splitlines():
+            m = re.match(rf"^SITE_{site}_KUBECONFIG=(.*)$", ln)
+            if m:
+                return Path(os.path.expandvars(m.group(1).strip().strip('"')))
+    except OSError:
+        pass
+    return STATE.parent / f"kubeconfig-{site}"
+
+
+def check_login(site):
+    """OpenShift に、いまログインできているか (oc whoami。読み取りだけ)。API URL との一致も見る"""
+    if site not in SITES:
+        raise ValueError("サイトの指定が不正です")
+    api = read_config().get(f"SITE_{site}_API", "")
+    if not api:
+        return {"site": site, "configured": False}
+    kc = site_kubeconfig(site)
+    if not kc.exists():
+        return {"site": site, "configured": True, "ok": False, "api": api, "error": "まだログインしていません"}
+    env = {**os.environ, "KUBECONFIG": str(kc)}
+    try:
+        u = subprocess.run(["oc", "whoami"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL, env=env)
+        v = subprocess.run(["oc", "whoami", "--show-server"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL, env=env)
+    except FileNotFoundError:
+        return {"site": site, "configured": True, "ok": False, "api": api, "error": "oc コマンドが見つかりません"}
+    except subprocess.TimeoutExpired:
+        return {"site": site, "configured": True, "ok": False, "api": api, "error": "15 秒たっても応答がありません (VPN・ネットワークを確認してください)"}
+    if u.returncode != 0:
+        msg = ((u.stderr or u.stdout).strip().splitlines() or ["ログインしていません"])[-1]
+        for m in MASKS:
+            msg = m.sub("********", msg)
+        return {"site": site, "configured": True, "ok": False, "api": api, "error": "ログインが切れています (トークンの期限切れなど): " + msg[:200]}
+    server = v.stdout.strip()
+    same = server.rstrip("/") == api.rstrip("/")
+    return {"site": site, "configured": True, "ok": same, "api": api, "user": u.stdout.strip(), "server": server,
+            "error": None if same else f"別のクラスターにログインしています ({server})。API URL を直したか、クラスターを作り直した場合は、もう一度ログインしてください"}
 
 
 def check_aws(site):
@@ -473,6 +514,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(COMMANDS), "templates": templates()})
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
+            m = re.fullmatch(r"/api/login-status/([A-Z]+)", path)
+            if m:
+                return self.send(200, check_login(m.group(1)))
             if path == "/api/config":
                 return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "aws": aws_state(), "sites": list(SITES),
                                        "exists": CONFIG.exists()})

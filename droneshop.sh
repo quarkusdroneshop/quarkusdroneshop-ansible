@@ -161,10 +161,14 @@ site_domain() { # https://api.<domain>:6443 -> <domain>
 }
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
+# どれか 1 つでも SITE_<X>_API があれば、API が空のサイトは、対象にしない (全サイトの入力は、求めない)。--site で名指ししたときは、そのまま (未設定なら、エラーで知らせる)
+any_site_api() { local s; for s in $ALL_SITES; do [ -n "$(site_cfg "$s" API)" ] && return 0; done; return 1; }
 selected_sites() {
-    local s out=""
+    local s out="" have_api=0
+    any_site_api && have_api=1
     for s in $ALL_SITES; do
         in_list "$s" "$SITES" || continue
+        if [ -z "$OPT_SITES" ] && [ "$have_api" = 1 ] && [ -z "$(site_cfg "$s" API)" ]; then continue; fi
         if [ -n "$OPT_SITES" ]; then in_list "$s" "$OPT_SITES" || continue; fi
         out="$out $s"
     done
@@ -1268,6 +1272,8 @@ ensure_logins() {
 case "$CMD" in
     up)
         say "droneshop up  sites=[$(selected_sites)]$([ "$DRY_RUN" = 1 ] && echo ' (dry-run)')"
+        _skip=""; for _s in $ALL_SITES; do in_list "$_s" "$SITES" && [ -z "$(site_cfg "$_s" API)" ] && _skip="$_skip $_s"; done
+        [ -n "$_skip" ] && any_site_api && say "  (API が未設定のため、対象外:${_skip})"
         ensure_logins
         run_plan "$PLAN_UP" ;;
     down)

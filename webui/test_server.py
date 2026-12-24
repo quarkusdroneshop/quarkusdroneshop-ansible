@@ -15,6 +15,8 @@ W = Path(tempfile.mkdtemp())
 (W / "bin").mkdir()
 (W / "bin" / "aws").write_text('#!/bin/bash\nif sed -n "/^\\[$4\\]/,/^\\[.*\\]\\$/p" "$AWS_SHARED_CREDENTIALS_FILE" | grep -q GOODSECRET; then echo \'{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/x"}\'; else echo "An error occurred (InvalidClientTokenId): bad key AKIAABCDEFGHIJKLMNOP" >&2; exit 254; fi\n')
 (W / "bin" / "aws").chmod(0o755)
+(W / "bin" / "oc").write_text('#!/bin/bash\ncase "$*" in whoami) [ -f "$KUBECONFIG" ] && grep -q expired "$KUBECONFIG" && { echo "error: You must be logged in (token expired)" >&2; exit 1; }; echo demo;; "whoami --show-server") echo "${FAKE_SERVER:-https://api.ocp.new.example.com:6443}";; esac\n')
+(W / "bin" / "oc").chmod(0o755)
 os.environ.update(PATH=f"{W / 'bin'}:{os.environ['PATH']}", AWS_SHARED_CREDENTIALS_FILE=str(W / "aws-credentials"), DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
 import server  # noqa: E402
 
@@ -134,6 +136,23 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn("AKIAABCDEFGHIJKLMNOP", r["error"])  # エラー文のキーは伏せる
         for evil in ({**good, "site": "Z"}, {**good, "accessKeyId": "a b"}, {**good, "secretAccessKey": "short"}):
             self.assertEqual(self.call("/api/aws", evil)[0], 400)
+
+    def test_login_status(self):
+        self.call("/api/config", {"set": {"SITE_A_API": "https://api.ocp.new.example.com:6443", "SITE_C_API": ""}})
+        self.assertEqual(self.call("/api/login-status/C")[1], {"site": "C", "configured": False})  # 空のサイトは使わない
+        r = self.call("/api/login-status/A")[1]
+        self.assertEqual((r["ok"], r["error"]), (False, "まだログインしていません"))
+        kc = W / "state" / "kubeconfig-A"
+        kc.write_text("ok")
+        r = self.call("/api/login-status/A")[1]
+        self.assertEqual((r["ok"], r["user"]), (True, "demo"))
+        self.call("/api/config", {"set": {"SITE_A_API": "https://api.ocp.other.example.com:6443"}})
+        r = self.call("/api/login-status/A")[1]
+        self.assertFalse(r["ok"]); self.assertIn("別のクラスター", r["error"])  # API URL と、ログイン先が違う
+        self.call("/api/config", {"set": {"SITE_A_API": "https://api.ocp.new.example.com:6443"}})
+        kc.write_text("expired")
+        self.assertIn("ログインが切れています", self.call("/api/login-status/A")[1]["error"])
+        self.assertEqual(self.call("/api/login-status/Z")[0], 400)
 
     def test_delete_and_prune(self):
         ids = []

@@ -33,4 +33,10 @@ o="$(run "$D" preflight --site B --config "$W/c.env")"
 check "preflight: 未ログインは NG で rc=1・直し方を示す" bash -c 'grep -q "未ログイン (./droneshop.sh login --site B)" <<<"$0" && grep -q "rc=1" <<<"$0"' "$o"
 o="$(run env FAKE_SC=none "$D" preflight --site A --config "$W/c.env")"
 check "preflight: StorageClass なしは NG" bash -c 'grep -q "既定の StorageClass がありません" <<<"$0" && grep -q "rc=1" <<<"$0"' "$o"
+# どれか 1 つのサイトだけ API を入れても動く (空のサイトは対象外)
+printf 'SITES="A B C DH"\nSITE_B_API=https://api.ocp.bbbbb.sandbox1.opentlc.com:6443\n' > "$W/one.env"
+o="$(run "$D" up --dry-run --only login --config "$W/one.env")"
+check "API が 1 サイトだけでも、そのサイトだけで動き、対象外を知らせる" bash -c 'grep -q "sites=\[B\]" <<<"$0" && grep -q "対象外: A C DH" <<<"$0" && grep -q "rc=0" <<<"$0"' "$o"
+o="$(run "$D" overview --config "$W/one.env")"
+check "overview も、API があるサイトだけを出す" bash -c '! grep -E "^(A|C|DH) " <<<"$0" >/dev/null && grep -E "^B " <<<"$0" >/dev/null' "$o"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]
