@@ -68,8 +68,8 @@ CONFIG_HINTS = {
     "APPS_B": ("qdca10 qdca10pro inventory", "qdca10 qdca10pro inventory", "B サイトのアプリ名 (空白区切り)。"),
     "APPS_C": ("homeofficebackend homeoffice-ui homecustomer-ui", "homeofficebackend homeoffice-ui homecustomer-ui", "C サイトのアプリ名 (空白区切り)。"),
     "KEYCLOAK_SITES": ("A B C DH", "A B C DH", "Keycloak を前提とするサイト。構築済みなら、自動で飛ばします。"),
-    "LLM_API_BASE_URL": ("https://api.deepseek.com", "(使わない)", "外部の LLM API (OpenAI 互換) の URL。GPU が要りません。"),
-    "LLM_MODEL": ("deepseek-flash", "(使わない)", "外部 LLM のモデル名。"),
+    "LLM_API_BASE_URL": ("https://api.anthropic.com/v1/", "(使わない)", "外部の LLM API (OpenAI 互換) の URL。例は Claude (Anthropic) の OpenAI 互換エンドポイントです。GPU が要りません。API キーは、ここに書かず、キーチェーンに入れます。"),
+    "LLM_MODEL": ("claude-sonnet-5-6", "(使わない)", "外部 LLM のモデル名。例は Claude Sonnet 5.6 です。"),
 }
 for _s in SITES:
     CONFIG_HINTS[f"SITE_{_s}_API"] = ("https://api.ocp.xxxxx.sandbox123.opentlc.com:6443", "(必須)", "OpenShift の API URL。Web コンソールの URL ではありません (console-openshift-console… ではなく api.…:6443)。")
