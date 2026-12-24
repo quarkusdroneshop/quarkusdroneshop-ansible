@@ -128,10 +128,11 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 - **コンテナの中で動かないもの:**
   - **ブラウザでのログイン** (`oc login --web`): ホストで `./runner.sh login <サイト>` を実行してください。kubeconfig が `.droneshop/` に残り、コンテナからも使えます。画面の「ログイン」ボタンは、コンテナでは使えません。
   - **macOS のキーチェーン** (`keychain:<名前>`): `clusters.env` にあると、`droneshop.sh` が止まります (起動時に知らせます)。
-  - **`platform` ステージ**: 中で `podman build` / `podman run` を使う (Ansible 用のイメージを作って動かす) ため、コンテナの中では `podman: command not found` で止まります。ホストで実行してください。順番は、次のとおりです。
-    1. 画面 (コンテナ) で、`platform` の手前まで: ステージの選択で、`login` 〜 `keycloak` を実行
-    2. ホストのターミナルで (画面の「②」にコマンドとコピーボタン): `./runner.sh host up --only platform` (サイトを絞るなら `--site A`)
-    3. 画面の「③ platform の後から最後まで」(`registry-rules` から)
+  - **`platform` ステージ**: ホストでは、`podman` でイメージを作って動かしますが、コンテナの中には `podman` が無いので、**同じ手順 (`files/quickstart.sh`) を、コンテナの中で直接** 動かします (`script/ocpdeploy.sh` の `platform_native`)。ホストの Podman を、コンテナから操作することは、しません。
+    - イメージに、`ansible-core`・`kubernetes.core` などのコレクション・pip モジュール (3.9 と 3.12 の両方)・`sudo` の代用 (`webui/sudo-shim.sh`。権限は上げず、そのまま実行) が入っています。
+    - リポジトリを、実行のたびに `/tmp/workspace` (`/opt/workspace`) へコピーして動かします。`.git`・`.droneshop`・`source.env`・`clusters.env` は、コピーしません (`TOKEN` などは、環境変数で渡します)。
+    - Ansible のロールは、ホストのときと同じく、実行時に GitHub から取得します。
+    - ホストで動かすときの `podman` を使う経路は、そのままです。コンテナでも `PLATFORM_NATIVE=1` で、`podman` があっても、この経路にできます。
 - 環境変数: `RUNNER_PORT` (既定 8765)、`RUNNER_IMAGE`、`RUNNER_NAME`、`CONTAINER_CMD` (`docker` も可)、`RUNNER_AWS_DIR`。
 
 ### 解析するシェルを選ぶ

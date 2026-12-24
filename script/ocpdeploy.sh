@@ -143,6 +143,29 @@ fi
 # OCP セットアップ / クリーンアップ
 # =============================================================================
 
+# podman なしで、Dockerfile のイメージの中と同じ手順 (files/quickstart.sh) を、直接動かす。
+# 作業用のコピー (/opt/workspace → /tmp/workspace) と、HOME の env.variables を、毎回作り直す (元のリポジトリを汚さない)
+platform_native() {
+    local ws=/opt/workspace home="${NATIVE_HOME:-/tmp/runner-home}" line k v
+    [ -L "$ws" ] || [ -d "$ws" ] || { echo -e "${RED}$ws がありません。Runner のコンテナ (webui/Containerfile) の環境が必要です${RESET}" >&2; return 2; }
+    local real; real="$(readlink -f "$ws")"; case "$real" in /tmp/*) ;; *) echo -e "${RED}$ws が /tmp の下ではないため、作り直せません ($real)${RESET}" >&2; return 2 ;; esac
+    command rm -rf "$real" && mkdir -p "$real" "$home" || return 2
+    # .git・.droneshop (kubeconfig・履歴)・source.env (TOKEN) は、コピーしない。TOKEN は、環境変数で渡す
+    ( cd "$REPO_ROOT" && tar --exclude=./.git --exclude=./.droneshop --exclude=./source.env --exclude=./clusters.env --exclude='./clusters.env.*' -cf - . ) | tar -xf - -C "$real" || return 2
+    command cp "$REPO_ROOT/files/env.variables" "$home/env.variables"
+    (
+        export HOME="$home"
+        # podman の --env-file と同じ読み方: KEY=VALUE の行だけ。シェルとしては、解釈しない
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in ''|\#*) continue ;; esac
+            k="${line%%=*}"; v="${line#*=}"
+            case "$k" in *[!A-Za-z0-9_]*|'') continue ;; esac
+            export "$k=$v"
+        done < "$REPO_ROOT/$ENV_FILE"
+        cd "$real" && exec "$real/files/quickstart.sh"
+    )
+}
+
 ocp_setup() {
     echo "セットアップ開始..."
 
@@ -171,9 +194,15 @@ ocp_setup() {
     oc adm policy add-scc-to-user anyuid system:serviceaccount:"$NAMESPACE":default
 
     # Podman イメージの作成と Operator のインストール（ビルドコンテキストはリポジトリルート）
-    podman build --no-cache -t "$NAMESPACE" "$REPO_ROOT"
-    podman run --platform linux/amd64 -i $([ -t 0 ] && echo -t) --env-file="$REPO_ROOT/$ENV_FILE" "$NAMESPACE"
-    local podman_rc=$?
+    local podman_rc
+    if command -v podman >/dev/null 2>&1 && [ "${PLATFORM_NATIVE:-0}" != 1 ]; then
+        podman build --no-cache -t "$NAMESPACE" "$REPO_ROOT"
+        podman run --platform linux/amd64 -i $([ -t 0 ] && echo -t) --env-file="$REPO_ROOT/$ENV_FILE" "$NAMESPACE"
+        podman_rc=$?
+    else
+        # podman が無い (Runner のコンテナの中) ときは、同じスクリプトを、この環境で直接動かす (podman のイメージの中と、同じ手順)
+        platform_native; podman_rc=$?
+    fi
     if [ "$podman_rc" -ne 0 ]; then
         echo -e "${RED}Ansible デプロイ(deploy-quarkusdroneshop-ansible.sh)が失敗しました(exit code ${podman_rc})。処理を中断します。${RESET}"
         return "$podman_rc"
