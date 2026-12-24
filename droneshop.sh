@@ -345,8 +345,12 @@ sync_site_config() {
     # 新しいクラスターでは、droneshop-config は、まだ無い (cicd の pipeline config が作るが、config ステージは、その前)。
     # 無ければ、同じひな形 (openshift/droneshop-configmap.yaml) だけを適用する。cicd が、あとで、同じものを、適用し直しても、変わらない
     if ! oc_site "$site" get cm droneshop-config -n "$DEMO_NS" >/dev/null 2>&1; then
-        oc_site "$site" get ns "$DEMO_NS" >/dev/null 2>&1 \
-            || { warn "  $site: namespace $DEMO_NS がありません (platform 済みか確認)"; return 1; }
+        if ! oc_site "$site" get ns "$DEMO_NS" >/dev/null 2>&1; then
+            # ログインが切れていても、get は失敗する。先に、それを見分ける (「namespace が無い」と、取り違えない)
+            oc_site "$site" whoami >/dev/null 2>&1 \
+                || { warn "  $site: OpenShift にログインできていません (トークンの期限切れなど)。ログインし直してください: ./runner.sh login $site (または ./droneshop.sh login --site $site)"; return 1; }
+            warn "  $site: namespace $DEMO_NS がありません (platform 済みか確認)"; return 1
+        fi
         say "  $site: droneshop-config が無いので、ひな形から作ります"
         oc_site "$site" apply -f "$ROOT_DIR/openshift/droneshop-configmap.yaml" -n "$DEMO_NS" >/dev/null \
             || { warn "  $site: droneshop-config を作れませんでした"; return 1; }
