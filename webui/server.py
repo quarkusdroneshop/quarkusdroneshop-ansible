@@ -76,7 +76,93 @@ for _s in SITES:
     CONFIG_HINTS[f"SITE_{_s}_AWS_PROFILE"] = (f"droneshop-{_s.lower()}site", "(使わない)", "~/.aws/credentials にあるプロファイルの名前。キー自体は、ここに書きません。disk ステージを使うときだけ必要です。")
 for _s in SITES:
     CONFIG_VARS[f"SITE_{_s}_API"] = (f"{_s} の OpenShift API URL", r"https://[A-Za-z0-9.-]+:[0-9]{2,5}")
-    CONFIG_VARS[f"SITE_{_s}_AWS_PROFILE"] = (f"{_s} の AWS プロファイル名 (disk 用。キーは書かない)", r"[A-Za-z0-9._-]{0,60}")
+    CONFIG_VARS[f"SITE_{_s}_AWS_PROFILE"] = (f"{_s} の AWS プロファイル名", r"[A-Za-z0-9._-]{0,60}")
+AWS_KEY_ID = re.compile(r"[A-Z0-9]{16,32}")
+AWS_SECRET = re.compile(r"[A-Za-z0-9/+=]{30,80}")
+
+
+def creds_path():
+    return Path(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or Path.home() / ".aws" / "credentials")
+
+
+def aws_profile(site):
+    """サイトの AWS プロファイル名。clusters.env にあればそれ、無ければ droneshop-<サイト> (init と同じ)"""
+    return read_config().get(f"SITE_{site}_AWS_PROFILE") or f"droneshop-{site.lower()}"
+
+
+def aws_state():
+    """サイトごとの、AWS の登録状況。Secret Access Key は、読まない・返さない。Access Key ID は、先頭と末尾だけ"""
+    import configparser
+    cp = configparser.RawConfigParser()
+    try:
+        cp.read(creds_path(), encoding="utf-8")
+    except (OSError, configparser.Error):
+        pass
+    out = {}
+    for site in SITES:
+        p = aws_profile(site)
+        kid = cp.get(p, "aws_access_key_id", fallback="") if cp.has_section(p) else ""
+        out[site] = {"profile": p, "keyId": (kid[:4] + "…" + kid[-4:]) if len(kid) >= 12 else ("設定済み" if kid else ""),
+                     "hasSecret": bool(cp.has_section(p) and cp.get(p, "aws_secret_access_key", fallback=""))}
+    return out
+
+
+def save_aws(req):
+    """Access Key ID と Secret Access Key を、AWS 標準の認証情報ファイル (~/.aws/credentials) の、プロファイルに書く (0600)。
+    clusters.env には、プロファイル名だけを書く。Secret は、応答にも、ログにも、出さない"""
+    import configparser
+    site, kid, sec = req.get("site"), req.get("accessKeyId"), req.get("secretAccessKey")
+    if site not in SITES:
+        raise ValueError("サイトの指定が不正です")
+    if not isinstance(kid, str) or not AWS_KEY_ID.fullmatch(kid):
+        raise ValueError("Access Key ID の形式が合いません (英大文字と数字、16〜32 文字。例: AKIA…)")
+    if not isinstance(sec, str) or not AWS_SECRET.fullmatch(sec):
+        raise ValueError("Secret Access Key の形式が合いません (英数字と / + =、30〜80 文字)")
+    p = aws_profile(site)
+    path = creds_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    cp = configparser.RawConfigParser()
+    cp.read(path, encoding="utf-8")
+    if not cp.has_section(p):
+        cp.add_section(p)
+    cp.set(p, "aws_access_key_id", kid)
+    cp.set(p, "aws_secret_access_key", sec)
+    old = os.umask(0o077)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            cp.write(f)
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    if read_config().get(f"SITE_{site}_AWS_PROFILE") != p:
+        write_config({f"SITE_{site}_AWS_PROFILE": p})
+    return p
+
+
+def check_aws(site):
+    """aws sts get-caller-identity で、接続を確かめる (読み取りだけ)。結果は、アカウントと ARN。エラーは、伏せ字にしてから返す"""
+    if site not in SITES:
+        raise ValueError("サイトの指定が不正です")
+    p = aws_profile(site)
+    try:
+        r = subprocess.run(["aws", "sts", "get-caller-identity", "--profile", p, "--output", "json"], capture_output=True,
+                           text=True, timeout=25, stdin=subprocess.DEVNULL, env={**os.environ, "AWS_PAGER": ""})
+    except FileNotFoundError:
+        return {"ok": False, "profile": p, "error": "aws CLI が見つかりません (brew install awscli)"}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "profile": p, "error": "25 秒たっても応答がありません (ネットワークを確認してください)"}
+    if r.returncode != 0:
+        msg = ((r.stderr or r.stdout).strip().splitlines() or ["失敗しました"])[-1]
+        for m in MASKS:
+            msg = m.sub("********", msg)
+        return {"ok": False, "profile": p, "error": msg[:300]}
+    try:
+        j = json.loads(r.stdout)
+    except ValueError:
+        return {"ok": False, "profile": p, "error": "応答を読めません"}
+    return {"ok": True, "profile": p, "account": j.get("Account"), "arn": j.get("Arn")}
+
+
 LINE = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]*)=(.*)$")
 
 
@@ -388,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
             if path == "/api/config":
-                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "sites": list(SITES),
+                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "aws": aws_state(), "sites": list(SITES),
                                        "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
             if m:
@@ -419,6 +505,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
+            if self.path == "/api/aws":  # 保存して、接続を確かめる。応答に Secret は含めない
+                p = save_aws(req)
+                return self.send(200, {"saved": p, **check_aws(req["site"])})
+            if self.path == "/api/aws/check":
+                return self.send(200, check_aws(req.get("site")))
             if self.path == "/api/templates":
                 return self.send(201, save_template(req))
             m = re.fullmatch(r"/api/templates/([A-Za-z0-9-]+)/delete", self.path)

@@ -12,7 +12,10 @@ W = Path(tempfile.mkdtemp())
 (W / "fake.sh").write_text('PLAN_UP="login:ALL cicd:A"\necho "args: $*"\necho "Domain Token: sha256~abcDEF123"\n'
                            'case "$*" in *--site\\ DH*) sleep 30 ;; esac\nread -r x || echo "no stdin"\n')
 (W / "clusters.env").write_text('# メモ\nSITES="A B"\nSITE_A_API=https://api.ocp.old.example.com:6443\nSITE_A_TOKEN=sha256~secret-value\nDISK_SIZE_GB=250\nOTHER=keep\n')
-os.environ.update(DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
+(W / "bin").mkdir()
+(W / "bin" / "aws").write_text('#!/bin/bash\nif sed -n "/^\\[$4\\]/,/^\\[.*\\]\\$/p" "$AWS_SHARED_CREDENTIALS_FILE" | grep -q GOODSECRET; then echo \'{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/x"}\'; else echo "An error occurred (InvalidClientTokenId): bad key AKIAABCDEFGHIJKLMNOP" >&2; exit 254; fi\n')
+(W / "bin" / "aws").chmod(0o755)
+os.environ.update(PATH=f"{W / 'bin'}:{os.environ['PATH']}", AWS_SHARED_CREDENTIALS_FILE=str(W / "aws-credentials"), DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
 import server  # noqa: E402
 
 
@@ -110,6 +113,27 @@ class ServerTest(unittest.TestCase):
                     {"DISK_SIZE_GB": "9;rm -rf"}, {"SITES": "A Z"}, {"ENABLE_GPU": "yes"}):
             self.assertEqual(self.call("/api/config", {"set": bad})[0], 400)
         self.assertEqual(self.call("/api/config", {"set": {}})[0], 400)
+
+    def test_aws_save_and_check(self):
+        good = {"site": "A", "accessKeyId": "AKIAIOSFODNN7EXAMPLE", "secretAccessKey": "GOODSECRET" + "x" * 30}
+        status, r = self.call("/api/aws", good)
+        self.assertEqual((status, r["ok"], r["account"]), (200, True, "123456789012"))
+        self.assertNotIn("GOODSECRET", json.dumps(r))  # 応答に Secret は無い
+        cred = W / "aws-credentials"
+        self.assertIn("GOODSECRET", cred.read_text())
+        self.assertEqual(oct(cred.stat().st_mode & 0o777), "0o600")
+        self.assertIn("SITE_A_AWS_PROFILE=droneshop-asite", (W / "clusters.env").read_text()) if "droneshop-asite" in (W / "clusters.env").read_text() else self.assertIn("SITE_A_AWS_PROFILE=droneshop-a", (W / "clusters.env").read_text())
+        cfg = self.call("/api/config")[1]
+        self.assertNotIn("GOODSECRET", json.dumps(cfg))
+        self.assertEqual(cfg["aws"]["A"]["keyId"], "AKIA…MPLE")
+        self.assertTrue(cfg["aws"]["A"]["hasSecret"])
+        self.assertTrue(self.call("/api/aws/check", {"site": "A"})[1]["ok"])
+        bad = {"site": "B", "accessKeyId": "AKIAABCDEFGHIJKLMNOP", "secretAccessKey": "w" * 40}
+        r = self.call("/api/aws", bad)[1]
+        self.assertFalse(r["ok"])
+        self.assertNotIn("AKIAABCDEFGHIJKLMNOP", r["error"])  # エラー文のキーは伏せる
+        for evil in ({**good, "site": "Z"}, {**good, "accessKeyId": "a b"}, {**good, "secretAccessKey": "short"}):
+            self.assertEqual(self.call("/api/aws", evil)[0], 400)
 
     def test_delete_and_prune(self):
         ids = []

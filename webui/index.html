@@ -39,7 +39,7 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 .c31{color:#ff6b5e}.c32{color:#4ccc85}.c33,.c208{color:#ff9f43}.c34{color:#6ea8ff}
 dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94vw;padding:20px}dialog::backdrop{background:#0006}
 #cfgBody .row{display:grid;grid-template-columns:290px 1fr auto;gap:10px;align-items:start;margin:8px 0;font-size:14px}#cfgBody input{width:100%;box-sizing:border-box;font-size:15px;padding:9px 11px;border:1px solid var(--line);border-radius:6px}#cfgBody .row button{font-size:14px;padding:8px 14px}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:8px 0 6px}.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:var(--sub);font-size:14px;padding:8px 16px;border-radius:0;cursor:pointer}.tabs button.on{color:inherit;border-bottom-color:#6e56cf;font-weight:600}.pane{min-height:300px}#cfgBody input.ch{border-color:#6ea8ff}#cfgBody h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:8px 0 6px}.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:var(--sub);font-size:14px;padding:8px 16px;border-radius:0;cursor:pointer}.tabs button.on{color:inherit;border-bottom-color:#6e56cf;font-weight:600}.pane{min-height:300px}.aws{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}.aws .row{grid-template-columns:170px 1fr}.awsbtn{display:flex;gap:8px;margin-top:6px}.awsbtn button{font-size:14px;padding:8px 14px}.awsres{margin-top:8px;font-size:13px;word-break:break-all}.awsres.ok{color:#2e9e5b}.awsres.ng{color:#d9443a}#cfgBody input.ch{border-color:#6ea8ff}#cfgBody h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}
 .note{font-size:11px;color:var(--sub)}.hint{font-size:11px;color:var(--sub);margin-top:3px;font-weight:400;line-height:1.4}#cfgBody .row label{display:block;margin:0;font-weight:600}#cfgBody input::placeholder{color:#aab;font-style:italic}
 </style></head><body>
 <header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="cfgBtn" class="setbtn" title="OpenShift の接続先と、clusters.env の設定を変えます">⚙ 設定</button></header>
@@ -60,7 +60,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 </main>
 <dialog id="cfg"><form method="dialog" id="cfgForm">
   <h3>接続先と設定 (clusters.env)</h3>
-  <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。トークン・パスワード・API キーは、ここでは扱いません (<code>./droneshop.sh keychain set &lt;名前&gt;</code> で、キーチェーンに入れます)。</p>
+  <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。トークン・パスワード・LLM の API キーは、ここでは扱いません (<code>./droneshop.sh keychain set &lt;名前&gt;</code> で、キーチェーンに入れます)。AWS のキーは、「AWS」タブで入力します。</p>
   <div id="cfgBody"></div>
   <p><button value="save" id="cfgSave">保存</button> <button value="cancel" formnovalidate>閉じる</button> <span id="cfgMsg" class="note"></span></p>
 </form></dialog>
@@ -170,10 +170,27 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     if(hn){i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);r.append(l,i);
     if(site){const lg=document.createElement("button");lg.type="button";lg.textContent="ログイン";lg.title="ブラウザでログインします (保存してから押してください)";
       lg.onclick=async()=>{try{const m=await api("/api/runs",{command:"login",sites:[site]});$("cfg").close();runs.unshift(m);show(m.id);}catch(e){$("cfgMsg").textContent=e.message;}};r.append(lg);}return r;};
-  // 3 つのタブ: 接続先 / 構成 / AWS・LLM
+  // 4 つのタブ: 接続先 / 構成 / AWS / LLM
+  const awsBlock=s=>{const st=CFG.aws[s]||{},d=document.createElement("div");d.className="aws";
+    const t=document.createElement("b");t.textContent=`${s} サイト`;const sub=document.createElement("span");sub.className="note";
+    sub.textContent=`  プロファイル: ${st.profile}`+(st.keyId?`   登録済み: ${st.keyId}${st.hasSecret?" (Secret あり)":" (Secret なし)"}`:"   (未登録)");
+    const mk=(ph,type,k)=>{const i=document.createElement("input");i.type=type;i.placeholder=ph;i.autocomplete="off";i.dataset.aws=k;return i;};
+    const id=mk("例: AKIAIOSFODNN7EXAMPLE","text","id"),sec=mk("Secret Access Key (入力は表示されません。保存したあと、画面には残りません)","password","sec");
+    const res=document.createElement("div");res.className="awsres";
+    const show=j=>{res.className="awsres "+(j.ok?"ok":"ng");res.textContent=j.ok?`✓ 接続できました  アカウント ${j.account}  ${j.arn}`:`✗ 接続できません: ${j.error}`;};
+    const save=document.createElement("button");save.type="button";save.textContent="保存して接続確認";
+    save.onclick=async()=>{if(!id.value.trim()||!sec.value){res.className="awsres ng";res.textContent="Access Key ID と Secret Access Key の両方を入力してください";return;}
+      res.className="awsres";res.textContent="保存して、接続を確かめています…";save.disabled=true;
+      try{const kid=id.value.trim(),j=await api("/api/aws",{site:s,accessKeyId:kid,secretAccessKey:sec.value});sec.value="";id.value="";sub.textContent=`  プロファイル: ${j.saved}   登録済み: ${kid.slice(0,4)}…${kid.slice(-4)} (Secret あり)`;show(j);}catch(e){res.className="awsres ng";res.textContent=e.message;}finally{save.disabled=false;}};
+    const chk=document.createElement("button");chk.type="button";chk.textContent="接続確認だけ";chk.title="登録済みのキーで、aws sts get-caller-identity を実行します";
+    chk.onclick=async()=>{res.className="awsres";res.textContent="接続を確かめています…";try{show(await api("/api/aws/check",{site:s}));}catch(e){res.className="awsres ng";res.textContent=e.message;}};
+    const row1=document.createElement("div");row1.className="row";const l1=document.createElement("label");l1.textContent="Access Key ID";row1.append(l1,id);
+    const row2=document.createElement("div");row2.className="row";const l2=document.createElement("label");l2.textContent="Secret Access Key";row2.append(l2,sec);
+    const bt=document.createElement("div");bt.className="awsbtn";bt.append(save,chk);d.append(t,sub,row1,row2,bt,res);return d;};
   const TABS=[["接続先",()=>[...CFG.sites.map(s=>row(`SITE_${s}_API`,s))],"クラスターを作り直したら、API URL を更新して保存し、「ログイン」を押します。"],
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
-    ["AWS・LLM",()=>[...CFG.sites.map(s=>row(`SITE_${s}_AWS_PROFILE`)),...Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k))],"disk ステージ用の AWS プロファイル名 (キーは書きません) と、外部 LLM の接続先です。"]];
+    ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
+    ["LLM",()=>Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k)),"外部 LLM の接続先です。API キー (LLM_API_KEY) は、ここでは扱いません。"]];
   const bar=document.createElement("div");bar.className="tabs";const panes=TABS.map(([name,mk,note],n)=>{
     const p=document.createElement("div");p.className="pane";p.hidden=n>0;const nt=document.createElement("p");nt.className="note";nt.textContent=note;p.append(nt,...mk());
     const t=document.createElement("button");t.type="button";t.textContent=name;t.className=n?"":"on";
