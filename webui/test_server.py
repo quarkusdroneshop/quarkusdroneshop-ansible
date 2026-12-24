@@ -304,6 +304,20 @@ esac
         self.assertEqual(self.call("/api/analysis/upload", {"name": "x.sh", "text": "#!/bin/sh\n" + "x" * 600000})[0], 400)
         self.assertEqual(self.call("/api/analysis/upload", {"name": "", "text": "#!"})[0], 400)
 
+    def test_kubeconfig_host_path_fallback(self):
+        # clusters.env のパスが、ホストの絶対パス (コンテナの中に無い) でも、.droneshop/ の同名のファイルを使う
+        saved = server.CONFIG.read_text()
+        alt = server.STATE.parent / "kubeconfig-A"
+        try:
+            server.CONFIG.write_text("SITE_A_KUBECONFIG=/nonexistent/host/.droneshop/kubeconfig-A\n")
+            alt.write_text("x")
+            self.assertEqual(server.site_kubeconfig("A"), alt)
+            server.CONFIG.write_text("SITE_A_KUBECONFIG=/nonexistent/other-name\n")
+            self.assertEqual(str(server.site_kubeconfig("A")), "/nonexistent/other-name")
+        finally:
+            server.CONFIG.write_text(saved)
+            alt.unlink(missing_ok=True)
+
     def test_delete_and_prune(self):
         ids = []
         for _ in range(3):

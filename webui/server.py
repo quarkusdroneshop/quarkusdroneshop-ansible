@@ -147,7 +147,12 @@ def site_kubeconfig(site):
         for ln in CONFIG.read_text(encoding="utf-8").splitlines():
             m = re.match(rf"^SITE_{site}_KUBECONFIG=(.*)$", ln)
             if m:
-                return Path(os.path.expandvars(m.group(1).strip().strip('"')))
+                p = Path(os.path.expandvars(m.group(1).strip().strip('"')))
+                # init が書くパスは、ホストの絶対パス。コンテナの中には無いので、同名のファイルが .droneshop/ にあれば、そちらを使う (droneshop.sh の site_kc と同じ)
+                alt = STATE.parent / f"kubeconfig-{site}"
+                if not p.exists() and p.name == f"kubeconfig-{site}" and alt.exists():
+                    return alt
+                return p
     except OSError:
         pass
     return STATE.parent / f"kubeconfig-{site}"
