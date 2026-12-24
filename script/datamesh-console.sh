@@ -130,7 +130,9 @@ discover_live_env() {
         [ -n "$asvc" ] && apic="http://droneshop-apicurioregistry-kafkasql-service.${asvc}.svc.cluster.local:8080"
     fi
     local svc; for svc in "LAKEKEEPER_URL:dataproducts-lakekeeper:8181" "TRINO_URL:trino:8080" "MINIO_URL:dataproducts-minio:9000"; do
-        local k="${svc%%:*}" rest="${svc#*:}" n="${rest%%:*}" port="${rest##*:}" sn
+        # 1 つの local に並べると、bash 5 (Linux) は、同じ行の rest を、代入の前に展開して、set -u で止まる (bash 3.2 は、順に代入する)
+        local k rest n port sn
+        k="${svc%%:*}"; rest="${svc#*:}"; n="${rest%%:*}"; port="${rest##*:}"
         [ -z "${!k:-}" ] || continue
         sn="$(oc get svc -A --no-headers 2>/dev/null | awk -v n="$n" '$2==n{if(!f)f=$1} END{print f}')"
         [ -n "$sn" ] && export "$k=http://${n}.${sn}.svc.cluster.local:${port}"
