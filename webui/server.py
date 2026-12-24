@@ -37,6 +37,73 @@ COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "login": ["login", "--web"],
 }
 HEADER = "X-Droneshop-UI"
+CONFIG = Path(os.environ.get("DRONESHOP_CONFIG", ROOT / "clusters.env"))
+# 画面から変えられる設定 (clusters.env の、秘密でないもの)。名前 → (説明, 値の形式)。サイトごとの API URL と AWS プロファイルは、別に扱う
+URL = r"https://[A-Za-z0-9.-]+(:[0-9]{2,5})?/?"
+CONFIG_VARS = {
+    "SITES": ("使うサイト (空白区切り)", r"(A|B|C|DH)( (A|B|C|DH)){0,3}"),
+    "DISK_SIZE_GB": ("ノードのディスク (GiB)。空なら広げない", r"[0-9]{2,4}|"),
+    "ENABLE_AIAGENT": ("AI Agent Platform も構築する (1/0)", r"[01]"),
+    "ENABLE_VLLM": ("vLLM / GPU を構築する (1/0)", r"[01]"),
+    "ENABLE_GPU": ("GPU を確保する (1/0。課金が始まる)", r"[01]"),
+    "ENSURE_HOURS": ("GPU の自動終了までの時間", r"[0-9]{1,2}"),
+    "BUILD_IMAGES": ("ローカルソースからイメージをビルドする (1/0)", r"[01]"),
+    "APPS_A": ("A サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
+    "APPS_B": ("B サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
+    "APPS_C": ("C サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
+    "KEYCLOAK_SITES": ("Keycloak を前提とするサイト", r"(A|B|C|DH)( (A|B|C|DH)){0,3}"),
+    "LLM_API_BASE_URL": ("外部 LLM API の URL", URL + "|"),
+    "LLM_MODEL": ("外部 LLM のモデル名", r"[A-Za-z0-9._:/-]{0,60}"),
+}
+for _s in SITES:
+    CONFIG_VARS[f"SITE_{_s}_API"] = (f"{_s} の OpenShift API URL", r"https://[A-Za-z0-9.-]+:[0-9]{2,5}")
+    CONFIG_VARS[f"SITE_{_s}_AWS_PROFILE"] = (f"{_s} の AWS プロファイル名 (disk 用。キーは書かない)", r"[A-Za-z0-9._-]{0,60}")
+LINE = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]*)=(.*)$")
+
+
+def read_config():
+    """clusters.env から、画面で変えられる設定の、いまの値を読む (秘密は読まない・返さない)"""
+    vals = {}
+    try:
+        lines = CONFIG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for ln in lines:
+        m = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", ln)  # コメントアウトされた行は、未設定
+        if m and m.group(1) in CONFIG_VARS:
+            vals[m.group(1)] = m.group(2).strip().strip('"')
+    return vals
+
+
+def write_config(changes):
+    """検査した値だけを、clusters.env に書く。ほかの行 (コメント・秘密・未知の設定) は、そのまま残す。変更前は .bak に退避する"""
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("変更がありません")
+    for k, v in changes.items():
+        if k not in CONFIG_VARS:
+            raise ValueError(f"変更できない設定です: {k}")
+        if not isinstance(v, str) or not re.fullmatch(CONFIG_VARS[k][1], v):
+            raise ValueError(f"値の形式が合いません: {k}")
+    try:
+        lines = CONFIG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    done = set()
+    for i, ln in enumerate(lines):
+        m = re.match(r"^([A-Z][A-Z0-9_]*)=", ln)
+        if m and m.group(1) in changes:
+            lines[i] = f'{m.group(1)}="{changes[m.group(1)]}"' if " " in changes[m.group(1)] else f"{m.group(1)}={changes[m.group(1)]}"
+            done.add(m.group(1))
+    for k, v in changes.items():
+        if k not in done:
+            lines.append(f'{k}="{v}"' if " " in v else f"{k}={v}")
+    if CONFIG.exists():
+        bak = CONFIG.with_name(CONFIG.name + ".bak")
+        bak.write_bytes(CONFIG.read_bytes()); os.chmod(bak, 0o600)
+    tmp = CONFIG.with_name(CONFIG.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8"); os.chmod(tmp, 0o600)
+    tmp.replace(CONFIG)
+    return sorted(changes)
 TEMPLATES_FILE = Path(__file__).resolve().parent / "templates.json"
 VAR_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,40}")
 SECRETISH = re.compile(r"TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL", re.I)
@@ -301,6 +368,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"sites": SITES, "stages": stages(), "commands": list(COMMANDS), "templates": templates()})
             if path == "/api/runs":
                 return self.send(200, {"runs": RUNS.list()})
+            if path == "/api/config":
+                return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "sites": list(SITES),
+                                       "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/log", path)
             if m:
                 o = re.search(r"offset=(\d+)", query)
@@ -328,6 +398,8 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/runs/([0-9-]+)/delete", self.path)
             if m:
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
+            if self.path == "/api/config":
+                return self.send(200, {"changed": write_config(req.get("set"))})
             if self.path == "/api/templates":
                 return self.send(201, save_template(req))
             m = re.fullmatch(r"/api/templates/([A-Za-z0-9-]+)/delete", self.path)

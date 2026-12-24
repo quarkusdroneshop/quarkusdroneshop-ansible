@@ -11,7 +11,8 @@ from pathlib import Path
 W = Path(tempfile.mkdtemp())
 (W / "fake.sh").write_text('PLAN_UP="login:ALL cicd:A"\necho "args: $*"\necho "Domain Token: sha256~abcDEF123"\n'
                            'case "$*" in *--site\\ DH*) sleep 30 ;; esac\nread -r x || echo "no stdin"\n')
-os.environ.update(DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
+(W / "clusters.env").write_text('# メモ\nSITES="A B"\nSITE_A_API=https://api.ocp.old.example.com:6443\nSITE_A_TOKEN=sha256~secret-value\nDISK_SIZE_GB=250\nOTHER=keep\n')
+os.environ.update(DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
 import server  # noqa: E402
 
 
@@ -90,6 +91,25 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.call("/api/templates/from-stage/delete", {})[0], 400)  # 付属のものは消せない
         self.assertEqual(self.call(f"/api/templates/{t['id']}/delete", {})[0], 200)
         self.assertFalse(any(x["id"] == t["id"] for x in self.call("/api/meta")[1]["templates"]))
+
+    def test_config_edit(self):
+        body = self.call("/api/config")[1]
+        self.assertEqual(body["values"]["SITE_A_API"], "https://api.ocp.old.example.com:6443")
+        self.assertNotIn("sha256~secret-value", json.dumps(body))  # 秘密は、読んでも返さない
+        self.assertNotIn("SITE_A_TOKEN", body["values"])
+        status, r = self.call("/api/config", {"set": {"SITE_A_API": "https://api.ocp.new.example.com:6443", "DISK_SIZE_GB": "300", "APPS_B": "qdca10 inventory"}})
+        self.assertEqual(status, 200)
+        text = (W / "clusters.env").read_text()
+        self.assertIn("SITE_A_API=https://api.ocp.new.example.com:6443", text)
+        self.assertIn('APPS_B="qdca10 inventory"', text)  # 無かった設定は、追記する
+        for keep in ("# メモ", "SITE_A_TOKEN=sha256~secret-value", "OTHER=keep", 'SITES="A B"'):
+            self.assertIn(keep, text)  # ほかの行は、そのまま
+        self.assertIn("DISK_SIZE_GB=250", (W / "clusters.env.bak").read_text())  # 変更前を残す
+        self.assertEqual(oct((W / "clusters.env").stat().st_mode & 0o777), "0o600")
+        for bad in ({"SITE_A_TOKEN": "x"}, {"OTHER": "x"}, {"SITE_A_API": "http://x"}, {"SITE_A_API": "https://a b:1"},
+                    {"DISK_SIZE_GB": "9;rm -rf"}, {"SITES": "A Z"}, {"ENABLE_GPU": "yes"}):
+            self.assertEqual(self.call("/api/config", {"set": bad})[0], 400)
+        self.assertEqual(self.call("/api/config", {"set": {}})[0], 400)
 
     def test_delete_and_prune(self):
         ids = []
