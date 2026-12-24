@@ -15,7 +15,7 @@ W = Path(tempfile.mkdtemp())
 (W / "bin").mkdir()
 (W / "bin" / "aws").write_text('#!/bin/bash\nif sed -n "/^\\[$4\\]/,/^\\[.*\\]\\$/p" "$AWS_SHARED_CREDENTIALS_FILE" | grep -q GOODSECRET; then echo \'{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/x"}\'; else echo "An error occurred (InvalidClientTokenId): bad key AKIAABCDEFGHIJKLMNOP" >&2; exit 254; fi\n')
 (W / "bin" / "aws").chmod(0o755)
-(W / "bin" / "oc").write_text('#!/bin/bash\ncase "$*" in whoami) [ -f "$KUBECONFIG" ] && grep -q expired "$KUBECONFIG" && { echo "error: You must be logged in (token expired)" >&2; exit 1; }; echo demo;; "whoami --show-server") echo "${FAKE_SERVER:-https://api.ocp.new.example.com:6443}";; esac\n')
+(W / "bin" / "oc").write_text('#!/bin/bash\ncase "$*" in whoami) [ -f "$KUBECONFIG" ] && grep -q expired "$KUBECONFIG" && { echo "error: You must be logged in (token expired)" >&2; exit 1; }; echo demo;; login*) pw=""; case "$*" in *"-u "*) read -r pw ;; esac; case "$* $pw" in *goodtoken*|*goodpass*) echo ok-config > "$KUBECONFIG";; *) echo "error: invalid $pw $*" >&2; exit 1;; esac;; "whoami --show-server") echo "${FAKE_SERVER:-https://api.ocp.new.example.com:6443}";; esac\n')
 (W / "bin" / "oc").chmod(0o755)
 (W / "source.env").write_text("# source.env\nAMQ_STREAMS=y\nDEBUG=-vCLUSTER_DOMAIN_NAME=ocp.x.example.com\nTOKEN=sha256~tok-secret\n")
 os.environ.update(DRONESHOP_SOURCE_ENV=str(W / "source.env"), PATH=f"{W / 'bin'}:{os.environ['PATH']}", AWS_SHARED_CREDENTIALS_FILE=str(W / "aws-credentials"), DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
@@ -49,6 +49,52 @@ class ServerTest(unittest.TestCase):
                 return run
             time.sleep(0.05)
         self.fail("終わりません")
+
+    def test_login(self):
+        state = W / "state"
+        state.mkdir(exist_ok=True)
+        before = (W / "clusters.env").read_text()
+        (W / "clusters.env").write_text("SITES=\"A B\"\nSITE_A_API=https://api.ocp.new.example.com:6443\nSITE_B_API=https://api.ocp.new.example.com:6443\n")
+        self.addCleanup((W / "clusters.env").write_text, before)
+        self.addCleanup(lambda: [(state / n).unlink(missing_ok=True) for n in ("kubeconfig-A", "kubeconfig-B", "expected-servers")])
+        kc = state / "kubeconfig-A"
+        kc.write_text("previous")
+        # 失敗: いまの kubeconfig は変えない。入力した値は、応答に出さない
+        for req in ({"method": "token", "token": "badtoken-secret"}, {"method": "password", "user": "admin", "password": "bad-secret-pw"}):
+            status, j = self.call("/api/login", {"site": "A", **req})
+            self.assertEqual((status, j["ok"]), (200, False))
+            self.assertNotIn("secret", json.dumps(j))
+            self.assertEqual(kc.read_text(), "previous")
+        for req, site in (({"method": "token", "token": "sha256~goodtoken"}, "A"), ({"method": "password", "user": "admin", "password": "goodpass"}, "B")):
+            status, j = self.call("/api/login", {"site": site, **req})
+            self.assertEqual((status, j["ok"], j["user"]), (200, True, "demo"), j)
+            f = state / f"kubeconfig-{site}"
+            self.assertEqual(f.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("good", f.read_text().replace("ok-config", ""))
+        self.assertEqual(list(state.glob(".kubeconfig-*")), [])
+        for f in state.rglob("*"):  # 入力した値は、どこにも残らない
+            if f.is_file():
+                self.assertNotIn("goodpass", f.read_text(errors="replace"))
+                self.assertNotIn("goodtoken", f.read_text(errors="replace"))
+        # 接続先の記録が違うときは、確認を求める
+        store = state / "expected-servers"
+        key = os.path.join(os.path.realpath(state), "kubeconfig-A")
+        store.write_text(f"/other\thttps://x:6443\n{key}\thttps://api.ocp.old.example.com:6443\n")
+        req = {"site": "A", "method": "token", "token": "sha256~goodtoken"}
+        j = self.call("/api/login", req)[1]
+        self.assertEqual(j["confirmCluster"]["recorded"], "https://api.ocp.old.example.com:6443")
+        self.assertTrue(self.call("/api/login", {**req, "acceptClusterChange": True})[1]["ok"])
+        self.assertIn(f"{key}\thttps://api.ocp.new.example.com:6443", store.read_text())
+        self.assertIn("/other\thttps://x:6443", store.read_text())
+
+    def test_login_rejects(self):
+        good = {"site": "A", "method": "token", "token": "sha256~goodtoken"}
+        for bad in ({"site": "Z"}, {"method": "x"}, {"token": "--config=/x"}, {"token": "a b c d e f g h"},
+                    {"method": "password", "user": "-x", "password": "p"}, {"method": "password", "user": "u", "password": "a\nb"}):
+            self.assertEqual(self.call("/api/login", {**good, **bad})[0], 400, bad)
+        # ほかのサイトからの書き込みは断る
+        for h in ({}, {"X-Droneshop-UI": "1", "Origin": "https://evil.example"}, {"X-Droneshop-UI": "1", "Host": "evil.example"}):
+            self.assertEqual(self.call("/api/login", good, headers=h)[0], 403)
 
     def test_args(self):
         self.assertEqual(server.build_args({"command": "up", "sites": ["A"], "stages": ["cicd"]}),

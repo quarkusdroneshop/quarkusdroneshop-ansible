@@ -5,7 +5,8 @@
 
 - 127.0.0.1 だけで受け付ける。Host と Origin を確かめ、POST には専用のヘッダーを求める (ほかのサイトからの操作を防ぐ)。
 - 実行できるのは、下の COMMANDS だけ。削除 (down) などは無い。引数はシェルを通さずに渡す。
-- 入力待ちには応えない (標準入力は閉じる)。パスワードやトークンの入力欄は作らない。
+- 入力待ちには応えない (標準入力は閉じる)。
+- ログイン情報 (トークン・パスワード) は、oc login に渡すだけで保存しない。残すのは kubeconfig だけ (init と同じ)。
 - ログは、トークンなどを伏せてから、画面に出し、保存する。
 - 同時に実行できるのは 1 件。
 """
@@ -15,6 +16,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -185,6 +187,139 @@ def check_login(site):
     same = server.rstrip("/") == api.rstrip("/")
     return {"site": site, "configured": True, "ok": same, "api": api, "user": u.stdout.strip(), "server": server,
             "error": None if same else f"別のクラスターにログインしています ({server})。API URL を直したか、クラスターを作り直した場合は、もう一度ログインしてください"}
+
+
+TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=][A-Za-z0-9._~+/=-]{7,4095}")
+USER_RE = re.compile(r"[^-\s\x00-\x1f][^\x00-\x1f]{0,99}")
+PASSWORD_RE = re.compile(r"[^\x00-\x1f]{1,256}")
+LOGIN_LOCK = threading.Lock()
+
+
+def in_container():
+    return os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
+
+
+def config_kubeconfig(site):
+    """clusters.env に書かれた SITE_<X>_KUBECONFIG の文字列 (無ければ空)"""
+    try:
+        for ln in CONFIG.read_text(encoding="utf-8").splitlines():
+            m = re.match(rf"^SITE_{site}_KUBECONFIG=(.*)$", ln)
+            if m:
+                return os.path.expandvars(m.group(1).strip().strip('"'))
+    except OSError:
+        pass
+    return ""
+
+
+def expected_keys(site, kc):
+    """接続先の記録 (expected-servers) のキー。コンテナの中のパスと、clusters.env のホストのパスの両方"""
+    keys = [os.path.join(os.path.realpath(kc.parent), kc.name)]
+    cfg = config_kubeconfig(site)
+    if cfg and cfg not in keys:
+        keys.append(cfg)
+    return keys
+
+
+def recorded_server(keys):
+    found = {}
+    try:
+        for ln in (STATE.parent / "expected-servers").read_text(encoding="utf-8").splitlines():
+            k, _, v = ln.partition("\t")
+            if k in keys:
+                found[k] = v
+    except OSError:
+        pass
+    return found
+
+
+def record_server(keys, server):
+    store = STATE.parent / "expected-servers"
+    try:
+        lines = [ln for ln in store.read_text(encoding="utf-8").splitlines() if ln.partition("\t")[0] not in keys]
+    except OSError:
+        lines = []
+    tmp = store.with_name(store.name + ".tmp")
+    tmp.write_text("\n".join(lines + [f"{k}\t{server}" for k in keys]) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(store)
+
+
+def login(req):
+    """画面で入力したトークンか、ユーザー名とパスワードで oc login し、サイトの kubeconfig (0600) に残す。
+    入力した値は、保存・応答・ログに出さない。失敗したら、いまの kubeconfig は変えない"""
+    site, method = req.get("site"), req.get("method")
+    if site not in SITES:
+        raise ValueError("サイトの指定が不正です")
+    api = read_config().get(f"SITE_{site}_API", "")
+    if not api:
+        raise ValueError("先に API URL を入力して、保存してください")
+    token, user, password = req.get("token"), req.get("user"), req.get("password")
+    cmd = ["oc", "login", api, "--insecure-skip-tls-verify=true"]  # TLS の扱いは init と同じ
+    stdin = None
+    if method == "token":
+        token = token.strip() if isinstance(token, str) else ""
+        if not TOKEN_RE.fullmatch(token):
+            raise ValueError("トークンの形式が合いません (sha256~… の値を貼り付けてください)")
+        cmd.append(f"--token={token}")
+        secret = token
+    elif method == "password":
+        if not isinstance(user, str) or not USER_RE.fullmatch(user):
+            raise ValueError("ユーザー名の形式が合いません")
+        if not isinstance(password, str) or not PASSWORD_RE.fullmatch(password):
+            raise ValueError("パスワードを入力してください")
+        cmd += ["-u", user]
+        stdin, secret = password + "\n", password  # パスワードは引数にせず、標準入力で渡す
+    else:
+        raise ValueError("ログインの方法が不正です")
+
+    name = f"kubeconfig-{site}"
+    kc = site_kubeconfig(site)
+    if kc.name != name:
+        raise ValueError(f"clusters.env の SITE_{site}_KUBECONFIG が、別のファイル ({kc}) を指しています。画面からは書き換えません")
+    if not kc.parent.is_dir():
+        kc = STATE.parent / name
+
+    with LOGIN_LOCK:
+        if RUNS.current:
+            raise RuntimeError("実行中の処理があります。終わってから、ログインしてください")
+        keys = expected_keys(site, kc)
+        old = sorted({v for v in recorded_server(keys).values() if v.rstrip("/") != api.rstrip("/")})
+        if old and req.get("acceptClusterChange") is not True:
+            return {"ok": False, "site": site, "confirmCluster": {"recorded": old[0], "api": api}}
+        kc.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, tmp = tempfile.mkstemp(prefix=f".{name}.", dir=kc.parent)  # 0600 で作られる
+        os.close(fd)
+        env = {**os.environ, "KUBECONFIG": tmp}
+
+        def fail(msg):
+            msg = msg.replace(secret, "********") if len(secret) >= 4 else msg
+            return {"ok": False, "site": site, "error": mask_plain(msg)[:300]}
+
+        def oc(args, **kw):
+            if "input" not in kw:
+                kw["stdin"] = subprocess.DEVNULL
+            return subprocess.run(args, capture_output=True, text=True, timeout=30, env=env, **kw)
+
+        try:
+            r = oc(cmd, **({"input": stdin} if stdin else {}))
+            if r.returncode != 0:
+                lines = [x for x in (r.stderr + "\n" + r.stdout).splitlines() if x.strip() and "Password:" not in x]
+                return fail(" / ".join(lines[-3:]) or "oc login に失敗しました")
+            who = oc(["oc", "whoami"])
+            srv = oc(["oc", "whoami", "--show-server"])
+            if who.returncode != 0 or srv.returncode != 0 or not srv.stdout.strip():
+                return fail("ログインの確認 (oc whoami) に失敗しました")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, kc)
+            record_server(keys, srv.stdout.strip())
+            return {"ok": True, "site": site, "user": who.stdout.strip()}
+        except FileNotFoundError:
+            return fail("oc コマンドが見つかりません")
+        except subprocess.TimeoutExpired:  # 例外の文にはコマンド (トークン) が入るので、使わない
+            return fail("30 秒たっても応答がありません (API URL・ネットワークを確認してください)")
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
 
 def check_aws(site):
@@ -776,7 +911,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, analysis_view())
             if path == "/api/config":
                 return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "source": {"values": read_config(SOURCE_ENV, SOURCE_VARS), "vars": {k: v[0] for k, v in SOURCE_VARS.items()},
-                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "sites": list(SITES),
+                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "sites": list(SITES), "loginForm": True, "browserLogin": not in_container(),
                                        "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/result", path)
             if m:
@@ -808,6 +943,8 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/runs/([0-9-]+)/delete", self.path)
             if m:
                 return self.send(200, {"deleted": RUNS.delete(m.group(1))})
+            if self.path == "/api/login":  # 応答に、入力した値は含めない
+                return self.send(200, login(req))
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
             if self.path == "/api/analysis/upload":

@@ -40,7 +40,7 @@ details{border:1px solid var(--line);border-radius:6px}summary{cursor:pointer;pa
 .c31{color:#ff6b5e}.c32{color:#4ccc85}.c33,.c208{color:#ff9f43}.c34{color:#6ea8ff}
 dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94vw;padding:20px}dialog::backdrop{background:#0006}
 #cfgBody .row{display:grid;grid-template-columns:290px 1fr auto;gap:10px;align-items:start;margin:8px 0;font-size:14px}#cfgBody input{width:100%;box-sizing:border-box;font-size:15px;padding:9px 11px;border:1px solid var(--line);border-radius:6px}#cfgBody .row button{font-size:14px;padding:8px 14px}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:8px 0 6px}.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:var(--sub);font-size:14px;padding:8px 16px;border-radius:0;cursor:pointer}.tabs button.on{color:inherit;border-bottom-color:#6e56cf;font-weight:600}.pane{min-height:300px}.aws{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}.aws .row{grid-template-columns:170px 1fr}.awsbtn{display:flex;gap:8px;margin-top:6px}.awsbtn button{font-size:14px;padding:8px 14px}.loginres{font-size:12px;margin-top:4px;font-weight:400;word-break:break-all}.loginres.ok{color:#2e9e5b}.loginres.ng{color:#d9443a}.awsres{margin-top:8px;font-size:13px;word-break:break-all}.awsres.ok{color:#2e9e5b}.awsres.ng{color:#d9443a}#cfgBody input.ch{border-color:#6ea8ff}#cfgBody h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:8px 0 6px}.tabs button{border:0;border-bottom:3px solid transparent;background:none;color:var(--sub);font-size:14px;padding:8px 16px;border-radius:0;cursor:pointer}.tabs button.on{color:inherit;border-bottom-color:#6e56cf;font-weight:600}.pane{min-height:300px}.aws{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0}.aws .row{grid-template-columns:170px 1fr}.awsbtn{display:flex;gap:8px;margin-top:6px}.awsbtn button{font-size:14px;padding:8px 14px}.cred{margin:0 0 14px;padding:0 10px}.cred[open]{padding-bottom:10px}.cred summary{font-size:13px;padding:6px 0}#cfgBody .cred .row{grid-template-columns:140px 1fr}#cfgBody .cred input{width:100%}.loginres{font-size:12px;margin-top:4px;font-weight:400;word-break:break-all}.loginres.ok{color:#2e9e5b}.loginres.ng{color:#d9443a}.awsres{margin-top:8px;font-size:13px;word-break:break-all}.awsres.ok{color:#2e9e5b}.awsres.ng{color:#d9443a}#cfgBody input.ch{border-color:#6ea8ff}#cfgBody h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}
 .note{font-size:11px;color:var(--sub)}.hint{font-size:11px;color:var(--sub);margin-top:3px;font-weight:400;line-height:1.4}#cfgBody .row label{display:block;margin:0;font-weight:600}#cfgBody input::placeholder{color:#aab;font-style:italic}
 
 #result{margin:8px 0 12px}#result .rp{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px;background:var(--card)}
@@ -78,7 +78,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 </form></dialog>
 <dialog id="cfg"><form method="dialog" id="cfgForm">
   <h3>接続先と設定 (clusters.env)</h3>
-  <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。トークン・パスワード・LLM の API キーは、ここでは扱いません (<code>./droneshop.sh keychain set &lt;名前&gt;</code> で、キーチェーンに入れます)。AWS のキーは、「AWS」タブで入力します。</p>
+  <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。OpenShift のトークン・パスワードは、「接続先」の各サイトの「ログイン情報」に入力します (値は保存せず、ログインの結果だけを残します)。LLM の API キーは、ここでは扱いません。AWS のキーは、「AWS」タブで入力します。</p>
   <div id="cfgBody"></div>
   <p><button value="save" id="cfgSave">保存</button> <button value="cancel" formnovalidate>閉じる</button> <span id="cfgMsg" class="note"></span></p>
 </form></dialog>
@@ -304,9 +304,36 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
   const row=(k,site,src)=>{const S=src||CFG,r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=S.vars[k];l.title=k;
     const i=document.createElement("input"),hn=(S.hints||{})[k];i.dataset.k=k;if(src)i.dataset.f="source";i.value=S.values[k]||"";i.dataset.orig=i.value;
     if(hn){i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);r.append(l,i);
-    if(site){const lg=document.createElement("button");lg.type="button";lg.textContent="ログイン";lg.title="ブラウザでログインします (URL を変えたら、先に保存してください)";
+    if(site&&CFG.browserLogin!==false){const lg=document.createElement("button");lg.type="button";lg.textContent="ブラウザでログイン";lg.title="ブラウザでログインします (URL を変えたら、先に保存してください)";
       const res=document.createElement("div");res.className="loginres";res.id="lg-"+site;
-      lg.onclick=()=>doLogin(site,lg);r.append(lg);r.dataset.site=site;setTimeout(()=>showLogin(site),0);i.addEventListener("change",()=>{res.className="loginres";res.textContent="URL を変えました。保存してから、ログインしてください";});l.append(res);}return r;};
+      lg.onclick=()=>doLogin(site,lg);r.append(lg);i.addEventListener("change",()=>{res.className="loginres";res.textContent="URL を変えました。保存してから、ログインしてください";});l.append(res);}
+    if(site){const res=$("lg-"+site)||l.querySelector(".loginres")||(()=>{const d=el("div","loginres");d.id="lg-"+site;l.append(d);i.addEventListener("change",()=>{d.className="loginres";d.textContent="URL を変えました。保存してから、ログインしてください";});return d;})();
+      r.dataset.site=site;setTimeout(()=>showLogin(site),0);if(CFG.loginForm){const w=document.createDocumentFragment();w.append(r,credBox(site,i));return w;}}return r;};
+  // ログイン情報の入力。値は保存せず、ログインに使ったら欄を消す
+  const credBox=(site,apiInput)=>{const d=el("details","cred"),sm=el("summary","",`${site} サイトのログイン情報 (トークン / ユーザー名とパスワード)`);
+    const sel=document.createElement("select");sel.append(new Option("トークン","token"),new Option("ユーザー名とパスワード","password"));
+    const mk=(type,ph,label)=>{const x=document.createElement("input");x.type=type;x.placeholder=ph;x.autocomplete=type==="password"?"new-password":"off";x.spellcheck=false;x.setAttribute("aria-label",`${site} ${label}`);return x;};
+    const tok=mk("password","sha256~… (Web コンソール右上の「ログインコマンドのコピー」で表示)","トークン"),usr=mk("text","ユーザー名 (例: admin)","ユーザー名"),pw=mk("password","パスワード","パスワード");
+    const line=(t,x)=>{const rr=el("div","row");rr.append(el("label","",t),x);return rr;};
+    const rt=line("トークン",tok),ru=line("ユーザー名",usr),rp=line("パスワード",pw);ru.hidden=rp.hidden=true;
+    sel.onchange=()=>{const p=sel.value==="password";rt.hidden=p;ru.hidden=rp.hidden=!p;tok.value=pw.value="";};
+    const b=el("button","","保存してログイン");b.type="button";
+    const go=async()=>{
+      if(!apiInput.value.trim()){setLogin(site,"ng","✗ 先に API URL を入力して、保存してください");return;}
+      if(apiInput.classList.contains("ch")){setLogin(site,"ng","✗ API URL が保存されていません。先に「保存」を押してください");return;}
+      const req={site,method:sel.value};
+      if(req.method==="token"){req.token=tok.value.trim();if(!req.token){setLogin(site,"ng","✗ トークンを入力してください");return;}}
+      else{req.user=usr.value.trim();req.password=pw.value;if(!req.user||!req.password){setLogin(site,"ng","✗ ユーザー名とパスワードを入力してください");return;}}
+      b.disabled=true;setLogin(site,"","ログインしています…");
+      try{let j=await api("/api/login",req);
+        if(j.confirmCluster){const c=j.confirmCluster;
+          if(!confirm(`${site} サイトの接続先が、前回と違います。\n記録済み: ${c.recorded}\nいまの API URL: ${c.api}\n\n新しく作り直したクラスターですか？ (OK: 記録を更新してログインする)`)){setLogin(site,"ng","✗ ログインを中止しました (接続先が前回と違います)");return;}
+          j=await api("/api/login",Object.assign({acceptClusterChange:true},req));}
+        if(j.ok){tok.value=pw.value="";setLogin(site,"ok",`✓ ログイン済み: ${j.user}`);d.open=false;}
+        else setLogin(site,"ng","✗ ログインに失敗しました: "+j.error);
+      }catch(e){setLogin(site,"ng","✗ "+e.message);}finally{b.disabled=false;}};
+    b.onclick=go;for(const x of [tok,usr,pw])x.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();go();}};
+    d.append(sm,line("方法",sel),rt,ru,rp,b);return d;};
   // 5 つのタブ: 接続先 / 構成 / AWS / プラットフォーム (source.env) / LLM
   const awsBlock=s=>{const st=CFG.aws[s]||{},d=document.createElement("div");d.className="aws";
     const t=document.createElement("b");t.textContent=`${s} サイト`;const sub=document.createElement("span");sub.className="note";
@@ -324,7 +351,7 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     const row1=document.createElement("div");row1.className="row";const l1=document.createElement("label");l1.textContent="Access Key ID";row1.append(l1,id);
     const row2=document.createElement("div");row2.className="row";const l2=document.createElement("label");l2.textContent="Secret Access Key";row2.append(l2,sec);
     const bt=document.createElement("div");bt.className="awsbtn";bt.append(save,chk);d.append(t,sub,row1,row2,bt,res);return d;};
-  const TABS=[["接続先",()=>[...CFG.sites.map(s=>row(`SITE_${s}_API`,s))],"使うサイトだけ入力します (どれか 1 つでも構いません。空のサイトは対象外になります)。クラスターを作り直したら、API URL を更新して保存し、「ログイン」を押します。結果は、各行の下に出ます。"],
+  const TABS=[["接続先",()=>[...CFG.sites.map(s=>row(`SITE_${s}_API`,s))],"使うサイトだけ入力します (どれか 1 つでも構いません。空のサイトは対象外になります)。クラスターを作り直したら、API URL を更新して保存し、「ログイン情報」を入力してログインします。結果は、各行の下に出ます。"],
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
     ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
     ["プラットフォーム",()=>Object.keys(CFG.source.vars).map(k=>row(k,null,CFG.source)),"source.env: platform ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。接続情報 (CLUSTER_DOMAIN_NAME・TOKEN) は、script/ocpdeploy.sh setup が自動で書くので、ここには出しません。"+(CFG.source.exists?"":" source.env はまだありません。保存すると、作られます。")],

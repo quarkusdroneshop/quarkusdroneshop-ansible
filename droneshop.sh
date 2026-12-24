@@ -247,7 +247,7 @@ site_login() {
         echo "  ▶ $site: ${user:-$OPT_USER} のパスワードを入力してください (入力しても画面には表示されません) — ${api}"
         KUBECONFIG="$kc" oc login "$api" -u "${user:-$OPT_USER}" --insecure-skip-tls-verify=true </dev/tty
     else
-        echo "SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定するか、./droneshop.sh init を実行してください" >&2
+        echo "画面の「⚙ 設定 → 接続先」で ${site} サイトのログイン情報を入力するか、SITE_${site}_TOKEN か SITE_${site}_USER/SITE_${site}_PASSWORD を設定するか、./droneshop.sh init を実行してください" >&2
         return 1
     fi || { echo "$site: oc login に失敗 (トークン期限切れの可能性)" >&2; return 1; }
     ok "  $site: ログイン成功 ($(KUBECONFIG="$kc" oc whoami))"
