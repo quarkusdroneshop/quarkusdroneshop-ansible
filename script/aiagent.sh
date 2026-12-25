@@ -214,6 +214,11 @@ provision_keycloak() {
         return 0
     fi
 
+    if ! _wait_keycloak "$keycloak_route_host"; then
+        echo -e "${RED}Keycloak が応答しません (https://${keycloak_route_host})。起動を確認してから再実行してください${RESET}" >&2
+        return 1
+    fi
+
     local admin_user admin_password base_url
     admin_user="${KEYCLOAK_ADMIN_USER:-$(oc get secret keycloak-initial-admin -n "$keycloak_namespace" -o jsonpath='{.data.username}' 2>/dev/null | base64 -d)}"
     admin_password="${KEYCLOAK_ADMIN_PASSWORD:-$(oc get secret keycloak-initial-admin -n "$keycloak_namespace" -o jsonpath='{.data.password}' 2>/dev/null | base64 -d)}"
@@ -572,6 +577,36 @@ _mm2_tokens_interactive() {
     echo -e "${GREEN}mm2-tokens 完了${RESET}"
 }
 
+# KubeletConfig を当てると、ノードが再起動する (1 ノードなら API も止まる)。全 master の Pod 上限が変わり、
+# MachineConfigPool の更新が終わるまで待つ。当て済みなら、すぐに戻る。
+_wait_max_pods() {
+    local want=500 end pods updated
+    end=$(( SECONDS + ${MCP_WAIT_SECONDS:-1800} ))
+    while :; do
+        pods="$(oc get nodes -l node-role.kubernetes.io/master -o jsonpath='{.items[*].status.allocatable.pods}' 2>/dev/null || true)"
+        updated="$(oc get mcp master -o jsonpath='{.status.conditions[?(@.type=="Updated")].status}' 2>/dev/null || true)"
+        if [ "$updated" = True ] && [ -n "$pods" ] && ! tr ' ' '\n' <<<"$pods" | grep -qvx "$want"; then
+            echo -e "${GREEN}  → Pod 上限 ${want} が反映されました${RESET}"; return 0
+        fi
+        if [ "$SECONDS" -ge "$end" ]; then
+            echo -e "${RED}ノードの更新が終わりません。'oc get mcp master' を確認し、終わってから再実行してください${RESET}" >&2
+            return 1
+        fi
+        echo "  ノードの更新 (再起動) を待っています…"
+        sleep "${MCP_WAIT_INTERVAL:-30}"
+    done
+}
+
+# 再起動の直後は、Keycloak がまだ応答しない。最大 10 分待つ
+_wait_keycloak() { # host
+    local i=0
+    until [ "$(curl -sk -m 10 -o /dev/null -w '%{http_code}' "https://$1/realms/master" || true)" = 200 ]; do
+        i=$((i+1))
+        [ "$i" -lt "${KEYCLOAK_WAIT_TRIES:-60}" ] || return 1
+        sleep "${KEYCLOAK_WAIT_INTERVAL:-10}"
+    done
+}
+
 # ─── setup: 前提 Operator のインストール ───────────────────────────────────────
 setup() {
     # Streams for Apache Kafka (旧 AMQ Streams) は quarkusdroneshop 側 (ocpdeploy.sh) の
@@ -597,6 +632,7 @@ spec:
     maxPods: 500
     podsPerCore: 0
 KUBELETCFG
+    _wait_max_pods || return 1
 
     echo -e "${BLUE}=== [2/9] Skupper 接続確認 ===${RESET}"
     # NOTE: `oc get csv ... | grep -q ...` は pipefail 環境下で誤判定を起こす (SIGPIPE)。
