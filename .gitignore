@@ -26,3 +26,8 @@ skupper-tokens/
 clusters.env.bak
 script/tmp-datamesh-ai-agent-platform/
 
+
+# 手元のツールが作るファイル (Maven のキャッシュ、Red Hat のツールの匿名 ID、空の環境ファイル)
+.m2/
+.redhat/
+fake.env
