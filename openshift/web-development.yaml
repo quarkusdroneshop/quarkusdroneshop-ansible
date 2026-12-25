@@ -42,3 +42,9 @@ spec:
                configMapKeyRef:
                  name: droneshop-config
                  key: STORE_ID
+           - name: DRONESHOP_PSEUDONYM_SECRET
+             valueFrom:
+               secretKeyRef:
+                 name: dataproducts-pseudonym
+                 key: secret
+                 optional: true

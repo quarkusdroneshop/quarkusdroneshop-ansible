@@ -1143,11 +1143,20 @@ dataproducts_provision_keycloak() {
         --from-literal=REGISTRY_CLIENT_SECRET="${registry_client_secret}" \
         --dry-run=client -o yaml | oc apply -f -
 
-    # 公開する注文のお客様名を仮名にする秘密の値 (order-events と web の購入履歴で同じ値を使う)。
-    # 変えると、同じお客様が別の仮名になるので、一度だけ作る。
+    # お客様名と会員番号を仮名にする秘密の値 (order-events、assembly-order-work、web で使う)。
+    # 全サイトで同じ値にする。asite で一度だけ作り、他のサイトには PSEUDONYM_SECRET で渡す。変えると、同じお客様が別の仮名になる。
     if ! oc get secret dataproducts-pseudonym -n "$NAMESPACE" &>/dev/null; then
-        oc create secret generic dataproducts-pseudonym -n "$NAMESPACE" \
-            --from-literal=secret="$(openssl rand -hex 32)"
+        local pseudonym_secret="${PSEUDONYM_SECRET:-}"
+        if [ -z "$pseudonym_secret" ] && [ "${DATAPRODUCTS_SITE:-$(detect_dataproducts_site || true)}" = "asite" ]; then
+            pseudonym_secret="$(openssl rand -hex 32)"
+        fi
+        if [ -n "$pseudonym_secret" ]; then
+            oc create secret generic dataproducts-pseudonym -n "$NAMESPACE" \
+                --from-literal=secret="$pseudonym_secret"
+        else
+            echo -e "${YELLOW}Secret 'dataproducts-pseudonym' を作りませんでした。asite の値を PSEUDONYM_SECRET で渡して、もう一度実行してください:${RESET}"
+            echo "  PSEUDONYM_SECRET=\"\$(oc get secret dataproducts-pseudonym -n $NAMESPACE -o jsonpath='{.data.secret}' | base64 -d)\"   # asite にログインした状態で"
+        fi
     fi
 
     # coordinator/worker 間の内部通信認証用シェアードシークレット。
