@@ -454,11 +454,12 @@ GITHUB_TOKEN 未設定/レート制限で再クロールできないと、復元
 
 ### Operator バージョン不一致でインストールが失敗する
 
-AMQ Streams・Crunchy・ACM の CSV は、実行時に PackageManifest から解決します (固定の値は、ありません)。固定しているのは Apicurio だけです。
-`defaults/main.yml` の `registry_starting_csv` を、実際の Operator に合わせて修正し、commit/push してください。
+AMQ Streams・Crunchy・ACM の CSV は、実行時に PackageManifest から解決します (固定の値は、ありません)。Apicurio Registry は `defaults/main.yml` の `registry_channel` (3.3.x) で指定します。CSV は固定していません。
 
-```yaml
-registry_starting_csv: service-registry-operator.v2.6.10
+2.x が入っているクラスタでは、playbook が止まります。先にスキーマを移してください (`--apply` を付けるまで何も変えません)。
+
+```bash
+KUBECONFIG=<対象クラスタ> ./script/registry-migrate.sh --apply
 ```
 
 ### Kafka CRD が残留して削除できない

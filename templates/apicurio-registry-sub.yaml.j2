@@ -1,12 +1,11 @@
 apiVersion: operators.coreos.com/v1alpha1
 kind: Subscription
 metadata:
-  name: apicurio-registry
+  name: apicurio-registry-3
   namespace: {{ project_namespace }}
 spec:
   channel: {{ registry_channel }}
   installPlanApproval: Automatic
-  name: service-registry-operator
+  name: apicurio-registry-3
   source: redhat-operators
   sourceNamespace: openshift-marketplace
-  startingCSV: {{ registry_starting_csv }}

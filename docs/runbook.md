@@ -193,7 +193,7 @@ Skupper を `issue` と `link` の 2 段階に分けているのは、トーク�
 |---|---|
 | どの Operator を、どのサイトに入れるか。channel・ソース・導入の判定 (CRD) | **`vars/operators.yml`** (一覧) と、そこから参照する **`openshift/*.yaml`** (Subscription など)。`droneshop.sh up` の `operators` ステージ (`playbooks/operators.yml`) が読む |
 | channel を、カタログの既定にしたい | `vars/operators.yml` の `channel_from_catalog` (ACM・NFD・NVIDIA GPU が使う) |
-| A・B・C の AMQ Streams・同 Console・Crunchy Postgres・Apicurio の channel・バージョン | **`defaults/main.yml`** (`amqchannel`、`consolechannel`、`registry_channel`、`registry_starting_csv`、`postgres_version`、`kafka_cluster_name` など)。`platform` ステージのロール (`tasks/*-install.yml`) が読む |
+| A・B・C の AMQ Streams・同 Console・Crunchy Postgres・Apicurio の channel・バージョン | **`defaults/main.yml`** (`amqchannel`、`consolechannel`、`registry_channel`、`postgres_version`、`kafka_cluster_name` など)。`platform` ステージのロール (`tasks/*-install.yml`) が読む |
 | Operator のインスタンス (Kafka・DataScienceCluster・MultiClusterHub など、CR) | 各シェル (`aiagent.sh`、`acmdeploy.sh`、`gpu-setup.sh` など)。Operator 本体は、Ansible が入れ、CR だけを、シェルが作る |
 | どのサイトに接続するか、ディスクの目標サイズ、AWS プロファイル | `clusters.env` (`SITE_<X>_API`、`DISK_SIZE_GB`、`SITE_<X>_AWS_PROFILE`)。Git には入れない |
 

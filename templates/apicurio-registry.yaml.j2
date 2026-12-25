@@ -1,25 +1,16 @@
+# アプリ (Apicurio serde 3 系) は最新版を "latest" で引く。2.x はこれを受け付けないので、3.x を使う
 apiVersion: registry.apicur.io/v1
-kind: ApicurioRegistry
+kind: ApicurioRegistry3
 metadata:
-  name: droneshop-apicurioregistry-kafkasql
+  name: droneshop-registry3
   namespace: {{ project_namespace }}
 spec:
-  configuration:
-    persistence: kafkasql
-    kafkasql:
-      bootstrapServers: 'shop-cluster-kafka-bootstrap.{{ project_namespace }}.svc:9092'
-  deployment:
+  app:
+    storage:
+      type: kafkasql
+      kafkasql:
+        bootstrapServers: 'shop-cluster-kafka-bootstrap.{{ project_namespace }}.svc:9092'
     env:
-      - name: KAFKA_SASL_JAAS_CONFIG
-        valueFrom:
-          secretKeyRef:
-            name: quarkusdroneshop-user
-            key: sasl.jaas.config
-      - name: KAFKA_SASL_MECHANISM
-        value: SCRAM-SHA-512
-      - name: KAFKA_SECURITY_PROTOCOL
-        value: SASL_SSL
-      - name: ENABLE_CONFLUENT_API
-        value: "true"
-      - name: ENABLE_CONFLUENT_ID_MODE
-        value: "true"
+      # 2.x (トピック kafkasql-journal) と分ける。2.x の保存データは 3.x では読めない
+      - { name: APICURIO_KAFKASQL_TOPIC, value: kafkasql-journal-v3 }
+      - { name: APICURIO_KAFKASQL_SNAPSHOTS_TOPIC, value: kafkasql-snapshots-v3 }

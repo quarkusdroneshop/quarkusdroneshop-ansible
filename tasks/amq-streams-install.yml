@@ -170,6 +170,22 @@
   tags:
     - amq
 
+- name: Check for Apicurio Registry 2.x
+  command: "{{ oc_location }} get apicurioregistry droneshop-apicurioregistry-kafkasql -n {{ project_namespace }} -o name"
+  register: registry2
+  failed_when: false
+  changed_when: false
+  when: not delete_deployment|bool
+  tags:
+    - amq
+
+- name: Stop if Apicurio Registry 2.x remains
+  fail:
+    msg: "Apicurio Registry 2.x があります。先に script/registry-migrate.sh --apply でスキーマを 3.x に移してください"
+  when: not delete_deployment|bool and registry2.rc == 0
+  tags:
+    - amq
+
 - name: Create Apicurio Registry Subscription
   kubernetes.core.k8s:
     state: present
@@ -185,8 +201,39 @@
     namespace:  "{{ project_namespace }}"
     definition: "{{ lookup('template', 'apicurio-registry.yaml.j2') }}"
   when: not delete_deployment|bool
-  retries: 3
-  delay: 60
+  retries: 10
+  delay: 30
+  register: registry3
+  until: registry3 is succeeded
+  tags:
+    - amq
+
+- name: Wait for Apicurio Registry
+  command: "{{ oc_location }} rollout status deployment/droneshop-registry3-app-deployment -n {{ project_namespace }} --timeout=300s"
+  register: registry_ready
+  until: registry_ready.rc == 0
+  retries: 10
+  delay: 15
+  changed_when: false
+  when: not delete_deployment|bool
+  tags:
+    - amq
+
+- name: Get apps domain
+  command: "{{ oc_location }} get ingresses.config.openshift.io cluster -o jsonpath={.spec.domain}"
+  register: apps_domain_result
+  changed_when: false
+  when: not delete_deployment|bool
+  tags:
+    - amq
+
+- name: Expose Apicurio Registry
+  command: "{{ oc_location }} apply -f -"
+  args:
+    stdin: "{{ lookup('template', 'apicurio-registry-expose.yaml.j2') }}"
+  vars:
+    apps_domain: "{{ apps_domain_result.stdout }}"
+  when: not delete_deployment|bool
   tags:
     - amq
 

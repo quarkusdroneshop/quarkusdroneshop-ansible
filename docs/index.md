@@ -239,12 +239,7 @@ oc get crds -o name | grep '.*\.strimzi\.io' | xargs -r -n 1 oc delete
 
 Operatorがバージョンアップが変わっている可能性があります。
 amqstartingCSVとcrunchystartingCSVはPackageManifestから都度最新のCSVを自動解決するため、手動修正は不要です。
-registry_starting_csvはdefaults/main.ymlのバージョンをオペレータに合わせて修正してください。
-修正後反映するには、コミット、Pushまで行う必要があることに注意くしてください。
-
-```
-registry_starting_csv: service-registry-operator.v2.6.10
-```
+Apicurio Registryはdefaults/main.ymlのregistry_channelで指定します (CSVは固定しません)。2.xからの移行はscript/registry-migrate.shを使います。
 
 もしオペレータのバージョンがあっていても失敗する場合、
 もう一度 script/ocpdeploy.sh を実行してみてください。

@@ -1,0 +1,25 @@
+# 2.x の Operator が作っていた名前とホストで公開する。アプリ、Flink、他サイトの接続先を変えないため
+apiVersion: v1
+kind: Service
+metadata:
+  name: droneshop-apicurioregistry-kafkasql-service
+  namespace: {{ project_namespace }}
+  labels: { app: droneshop-apicurioregistry }
+spec:
+  selector: { app: droneshop-registry3, app.kubernetes.io/component: app }
+  ports: [ { name: http, port: 8080, targetPort: http } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: droneshop-apicurioregistry-kafkasql-ingress
+  namespace: {{ project_namespace }}
+  labels: { app: droneshop-apicurioregistry }
+spec:
+  rules:
+    - host: droneshop-apicurioregistry-kafkasql.{{ project_namespace }}.router-default.{{ apps_domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: droneshop-apicurioregistry-kafkasql-service, port: { number: 8080 } } }

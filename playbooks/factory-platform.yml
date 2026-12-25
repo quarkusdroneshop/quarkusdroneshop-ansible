@@ -16,6 +16,7 @@
       subscription: "{{ root }}/templates/apicurio-registry-sub.yaml.j2"
       kafka: "{{ root }}/templates/amq-kafka-instance.yaml.j2"
       registry: "{{ root }}/templates/apicurio-registry.yaml.j2"
+      expose: "{{ root }}/templates/apicurio-registry-expose.yaml.j2"
   tasks:
     - name: namespace
       ansible.builtin.shell: "oc get namespace {{ project_namespace }} || oc new-project {{ project_namespace }}"
@@ -28,6 +29,12 @@
         printf '%s' {{ lookup('template', templates.group) | quote }} | oc apply -f -
       args:
         executable: /bin/bash
+
+    - name: Apicurio Registry 2.x が残っていないか
+      ansible.builtin.command: oc get apicurioregistry droneshop-apicurioregistry-kafkasql -n {{ project_namespace }} -o name
+      register: registry2
+      failed_when: registry2.rc == 0
+      changed_when: false
 
     - name: Apicurio Registry の Subscription
       ansible.builtin.command: oc apply -f -
@@ -44,7 +51,7 @@
       changed_when: false
 
     - name: Apicurio Registry の CRD を待つ
-      ansible.builtin.command: oc get crd apicurioregistries.registry.apicur.io
+      ansible.builtin.command: oc get crd apicurioregistries3.registry.apicur.io
       register: crd
       retries: 60
       delay: 10
@@ -55,6 +62,30 @@
       ansible.builtin.command: oc apply -f -
       args:
         stdin: "{{ lookup('template', templates.registry) }}"
+      register: registry3
+      until: registry3 is succeeded
+      retries: 10
+      delay: 15
+
+    - name: Apicurio Registry の起動を待つ
+      ansible.builtin.command: oc rollout status deployment/droneshop-registry3-app-deployment -n {{ project_namespace }} --timeout=300s
+      register: ready
+      until: ready.rc == 0
+      retries: 10
+      delay: 15
+      changed_when: false
+
+    - name: クラスタの apps ドメイン
+      ansible.builtin.command: oc get ingresses.config.openshift.io cluster -o jsonpath={.spec.domain}
+      register: domain
+      changed_when: false
+
+    - name: 従来の名前で公開する
+      ansible.builtin.command: oc apply -f -
+      args:
+        stdin: "{{ lookup('template', templates.expose) }}"
+      vars:
+        apps_domain: "{{ domain.stdout }}"
 
     - name: droneshop-config (無いときだけ)
       ansible.builtin.shell: >-

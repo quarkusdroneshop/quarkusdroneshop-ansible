@@ -29,5 +29,5 @@ postgres_logical_slots:
   - inventory_outbox_slot_v6
 
 # Apicurio Registry information
-registry_channel: 2.x
-registry_starting_csv: service-registry-operator.v2.6.13-r2-0.1763986602.p
+# 2.x から移すクラスタは、先に script/registry-migrate.sh を実行する
+registry_channel: 3.3.x
