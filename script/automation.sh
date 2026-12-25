@@ -69,6 +69,10 @@ site() {
     for f in "$DP"/dataproduct/*/deploy/argocd/application-"${lower}"site.yaml; do
         if [ -f "$f" ]; then oc apply -f "$f"; fi
     done
+    # Sync の前に、書き込み先の Iceberg テーブルをそろえる (空のサイトは、バックアップから戻す)。失敗しても up は止めない
+    if [ "${SYNC_DATAPRODUCTS:-1}" = 1 ]; then
+        "$SCRIPT_DIR_AUTOMATION/dataproducts-seed.sh" "$letter" || warn "テーブルをそろえられませんでした"
+    fi
     # 品質ゲート (検査の Pipeline) が通ったときだけ Sync する。失敗しても up は止めない
     if run_release "$lower" && [ "${RUN_PIPELINE:-1}" = 1 ] && [ "${SYNC_DATAPRODUCTS:-1}" = 1 ]; then
         "$SCRIPT_DIR_AUTOMATION/dataproducts-sync.sh" "$letter" \

@@ -896,7 +896,7 @@ run_plan() {
 # verify (起動確認。読み取りだけ)
 # ----------------------------------------------------------------------------
 # サイトごとに、Deployment が揃っているか (準備できた数 = 望む数。0 台は「停止中」)、Route が応答するか (HTTP。401/403/302 も「応答あり」。000 と 5xx は NG) を確かめる。
-# 結果は、画面と、`.droneshop/logs/<時刻>.verify` (@@VERIFY <時刻> <サイト> <deploy|route> <名前> <ok|ng|stopped> <詳細>) に出す。NG があれば 1
+# 結果は、画面と、`.droneshop/logs/<時刻>.verify` (@@VERIFY <時刻> <サイト> <deploy|route|data> <名前> <ok|ng|stopped> <詳細>) に出す。NG があれば 1
 verify_namespaces() { if [ "$1" = DH ]; then echo "$RHDH_NS openmetadata datamesh-console"; else echo "$DEMO_NS"; fi; }
 cmd_verify() {
     local site ns line name want ready host code n_ok=0 n_ng=0 n_stop=0 vf="" out
@@ -932,6 +932,19 @@ cmd_verify() {
                 esac
             done <<<"$out"
         done
+        # データプロダクト: 書き込み先のテーブルがあり、ジョブが RUNNING か
+        [ "$site" = DH ] && continue
+        out="$(KUBECONFIG="$(site_kc "$site")" "$SCRIPTS/dataproducts-seed.sh" check "$site" 2>/dev/null)" \
+            || out="table (確認できない) ng"
+        while read -r kind name; do
+            [ -n "$kind" ] || continue
+            local state="${name##* }" label=テーブル; name="${name% *}"
+            [ "$kind" = job ] && label=ジョブ
+            [ "$kind" = column ] && label=列
+            if [ "$state" = ok ]; then n_ok=$((n_ok+1)); ok "  ✓ $label $name"
+            else n_ng=$((n_ng+1)); err "  ✗ $label $name: $([ "$kind" = job ] && echo "動いていません" || echo "ありません")"; fi
+            vmark "$site data $kind/${name// /_} $state $label"
+        done <<<"$out"
     done
     echo
     if [ "$n_ng" = 0 ]; then ok "起動確認: すべて OK (確認 $n_ok 件、停止中 $n_stop 件)"; else err "起動確認: NG が $n_ng 件あります (OK $n_ok 件、停止中 $n_stop 件)"; fi

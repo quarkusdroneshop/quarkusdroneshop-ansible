@@ -166,7 +166,8 @@ function renderResult(j){const box=$("result");box.replaceChildren();box.hidden=
     for(const [s,d] of Object.entries(v)){const tr=el("tr");tr.append(el("td","",s));
       const ng=d.ng.length||d.routes.some(x=>x.state!=="ok");
       tr.append(el("td",d.ng.length?"x":"o",`${d.ng.length?"✗":"✓"} ${d.deploy_ok} / ${d.deploy_total}`+(d.ng.length?`  (${d.ng.join(", ")})`:"")+(d.stopped.length?`  停止中 ${d.stopped.length}`:"")));
-      const bad=d.routes.filter(x=>x.state!=="ok");tr.append(el("td",bad.length?"x":"o",bad.length?"✗ "+bad.map(x=>x.name.split("/").pop()+" "+x.code).join(", "):`✓ Route ${d.routes.length} 件`));t2.append(tr);}
+      const bad=d.routes.filter(x=>x.state!=="ok");tr.append(el("td",bad.length?"x":"o",bad.length?"✗ "+bad.map(x=>x.name.split("/").pop()+" "+x.code).join(", "):`✓ Route ${d.routes.length} 件`));
+      const dn=d.data_ng||[];tr.append(el("td",dn.length?"x":d.data_total?"o":"n",d.data_total?`${dn.length?"✗":"✓"} データ ${d.data_ok} / ${d.data_total}`+(dn.length?`  (${dn.join(", ")})`:""):"—"));t2.append(tr);}
     p.append(t2);box.append(p);}
   if(j.links.length){const p=el("div","rp lk");p.append(el("h4","","アクセス先"));let cur="",row=null;
     for(const l of j.links){if(l.site!==cur){cur=l.site;row=el("div");row.append(el("span","",l.site));p.append(row);}

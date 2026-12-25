@@ -754,7 +754,7 @@ def run_result(run_id):
             cols.append(st["stage"])
     verify, links = {}, []
     for v in r.get("verify", []):
-        d = verify.setdefault(v["site"], {"deploy_ok": 0, "deploy_total": 0, "stopped": [], "ng": [], "routes": []})
+        d = verify.setdefault(v["site"], {"deploy_ok": 0, "deploy_total": 0, "stopped": [], "ng": [], "routes": [], "data_ok": 0, "data_total": 0, "data_ng": []})
         if v["kind"] == "deploy":
             if v["state"] == "stopped":
                 d["stopped"].append(v["name"])
@@ -763,6 +763,11 @@ def run_result(run_id):
                 d["deploy_ok"] += v["state"] == "ok"
                 if v["state"] != "ok":
                     d["ng"].append(f'{v["name"]} {v["detail"]}')
+        elif v["kind"] == "data":
+            d["data_total"] += 1
+            d["data_ok"] += v["state"] == "ok"
+            if v["state"] != "ok":
+                d["data_ng"].append(v["name"])
         elif v["kind"] == "route":
             d["routes"].append({"name": v["name"], "state": v["state"], "code": v["detail"].replace("HTTP-", "")})
             if v.get("host") and v["state"] == "ok":
