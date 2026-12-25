@@ -1393,7 +1393,8 @@ dataproducts_submit_flink_jobs() {
     case "${DATAPRODUCTS_SITE:-csite}" in
         asite)
             orders_in_topic="orders-in"
-            orders_up_topic="shop-bsite.orders-up"
+            # 完了は、工場の結果を受けた A の counter が、A の orders-up に書く
+            orders_up_topic="orders-up"
             eighty_six_topic="shop-bsite.eighty-six"
             ;;
         bsite)
