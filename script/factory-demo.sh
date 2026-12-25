@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# 工場デモで増えたもの (トピック、スキーマ、Secret、DB、ConfigMap、factory と production-control) を配備する。
+# 工場デモで増えたもの (トピック、スキーマ、Secret、DB、ConfigMap) を用意して、工場連携を有効にする。
 # 既定は試行で、実行する内容を表示するだけ。--apply を付けると、確認のうえで実行する。
 #
 #   ./script/factory-demo.sh prepare [--apply]                        トピック、スキーマ、Secret、DB
-#   ./script/factory-demo.sh deploy factory|production-control [--apply]  手元のソースからビルドして配備
 #   ./script/factory-demo.sh enable [--apply]                         counter の工場連携を有効にする (最後に実行)
 #
-# factory と production-control は GitHub のリポジトリがまだないので、Tekton と Argo CD を使わない。
-# counter、web、inventory は、main へのマージと push のあと、今までの Pipeline で配備する。
+# アプリの配備は Tekton と Argo CD で行う (prepare のあと):
+#   PIPELINE_APPS="factory production-control" ./script/ocpdeploy.sh pipeline deploy
+# このあと Argo CD の画面で、2 つの Application を Sync する。
+# 担当者の画面には、Keycloak のクライアント、Secret production-oidc、Route が要る (無い間は、担当者の操作を拒否する)。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,7 +20,6 @@ for a in "$@"; do
     if [ "$a" = "--apply" ]; then APPLY=true; else ARGS+=("$a"); fi
 done
 CMD="${ARGS[0]:-}"
-TARGET="${ARGS[1]:-}"
 
 run() {
     echo "+ $*"
@@ -94,37 +94,8 @@ prepare() {
     production_db
 }
 
-deploy() {
-    case "$TARGET" in
-        factory|production-control) ;;
-        *) echo "deploy は factory か production-control を指定します" >&2; exit 1 ;;
-    esac
-    local repo="$WORKSPACE/quarkusdroneshop-$TARGET"
-    confirm
-    run "$repo/mvnw" -B -q -f "$repo/pom.xml" clean package -DskipTests
-    local context; context="$(mktemp -d)"
-    if $APPLY; then
-        cp -f "$repo/src/main/docker/Dockerfile.jvm" "$context/Dockerfile"
-        mkdir -p "$context/target"
-        cp -R "$repo/target/quarkus-app" "$context/target/"
-        oc get buildconfig "$TARGET" -n "$NS" >/dev/null 2>&1 \
-            || oc new-build --binary --strategy=docker --name="$TARGET" -n "$NS"
-    else
-        echo "+ oc new-build --binary --strategy=docker --name=$TARGET (無いときだけ)"
-    fi
-    run oc start-build "$TARGET" -n "$NS" --from-dir="$context" --follow --wait
-    rm -rf "$context"
-    run oc apply -k "$repo/deploy/base" -n "$NS"
-    run oc rollout restart "deployment/$TARGET" -n "$NS"
-    run oc rollout status "deployment/$TARGET" -n "$NS" --timeout=300s
-    if [ "$TARGET" = "production-control" ]; then
-        echo "担当者の画面を使うには、Keycloak のクライアントを作り、Secret production-oidc"
-        echo "(enabled, auth-server-url, client-id, client-secret) と Route を用意します。無い間、担当者の操作はすべて拒否されます。"
-    fi
-}
-
 enable() {
-    echo "前提: prepare と 2 つの deploy が済み、counter、web、inventory が新しい版で動いていること。"
+    echo "前提: prepare と、factory と production-control の Sync が済み、counter、web、inventory が新しい版で動いていること。"
     echo "qdca10 と qdca10pro を止めます (同じ注文を二重に製造しないため)。"
     confirm
     local sql="$WORKSPACE/quarkusdroneshop-counter/src/main/resources/db/factory-integration.sql"
@@ -141,7 +112,6 @@ enable() {
 
 case "$CMD" in
     prepare) prepare ;;
-    deploy)  deploy ;;
     enable)  enable ;;
-    *) sed -n '2,11p' "$0"; exit 1 ;;
+    *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

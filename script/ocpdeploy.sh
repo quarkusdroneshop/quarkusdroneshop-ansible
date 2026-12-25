@@ -429,13 +429,14 @@ pipeline_deploy() {
         OPTIONS=(
             "qdca10" "qdca10pro" "counter" "web" "inventory"
             "homeofficebackend" "homeoffice-ui" "homecustomer-ui"
+            "factory" "production-control"
             "all" "cancel"
         )
         PS3="実行したい Pipeline を選択してください（番号）: "
 
         select opt in "${OPTIONS[@]}"; do
             case $opt in
-                "qdca10"|"qdca10pro"|"counter"|"web"|"inventory"|"homeofficebackend"|"homeoffice-ui"|"homecustomer-ui")
+                "qdca10"|"qdca10pro"|"counter"|"web"|"inventory"|"homeofficebackend"|"homeoffice-ui"|"homecustomer-ui"|"factory"|"production-control")
                     _pipeline_apply_app "$opt"
                     ;;
                 "all")
