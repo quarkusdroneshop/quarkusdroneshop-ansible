@@ -171,7 +171,8 @@ enable() {
             confirm
             local sql="$WORKSPACE/quarkusdroneshop-counter/src/main/resources/db/factory-integration.sql"
             echo "+ $sql を droneshopdb に適用"
-            if $APPLY; then psql_primary droneshopdb < "$sql"; fi
+            # 表はアプリのロールで作る。管理者のまま作ると、counter が "permission denied" で読み書きできない
+            if $APPLY; then { echo 'set role droneshopadmin;'; cat "$sql"; } | psql_primary droneshopdb; fi
             local host='<web-audience の Route のホスト名>'
             if $APPLY; then host="$(oc get route web-audience -n "$NS" -o jsonpath='{.spec.host}')"; fi
             run oc patch configmap droneshop-config -n "$NS" --type=merge -p \
