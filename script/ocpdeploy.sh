@@ -282,6 +282,33 @@ pipeline_setup() {
 }
 
 # Pipelines Operator が Ready でも SA を作らないことがあった (Operator の再起動で作られた)。自動では再起動しない
+# Deployment の環境変数を設定する。Git の定義どおり droneshop-config を参照している項目は、
+# 値を直接書くと Argo CD が適用できなくなる (value と valueFrom の衝突) ため、ConfigMap を更新する。
+# 使い方: set_env_keep_ref <deployment> KEY=VALUE...
+set_env_keep_ref() {
+    local deploy="$1" pair key value ref literals=() changed=0
+    shift
+    for pair in "$@"; do
+        key="${pair%%=*}"
+        value="${pair#*=}"
+        ref=$(oc get deployment "$deploy" -n "$NAMESPACE" \
+            -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$key\")].valueFrom.configMapKeyRef.name}" 2>/dev/null || true)
+        if [ "$ref" != "droneshop-config" ]; then
+            literals+=("$pair")
+        elif [ "$(oc get configmap droneshop-config -n "$NAMESPACE" -o jsonpath="{.data.$key}")" != "$value" ]; then
+            oc patch configmap droneshop-config -n "$NAMESPACE" --type=merge -p "{\"data\":{\"$key\":\"$value\"}}"
+            changed=1
+        fi
+    done
+    if [ ${#literals[@]} -gt 0 ]; then
+        oc set env deployment/"$deploy" -n "$NAMESPACE" "${literals[@]}"
+    fi
+    # 直接の値が変わらないと Pod は作り直されないので、ConfigMap を変えたときは再起動する
+    if [ "$changed" = 1 ]; then
+        oc rollout restart deployment/"$deploy" -n "$NAMESPACE"
+    fi
+}
+
 # アプリの kustomize 出力から ConfigMap droneshop-config を除く (stdin → stdout)。
 # アプリ側の写しはキーが古く、apply すると REWARD_STREAM_URL などが消え、接続先も localhost に戻る。
 # droneshop-config は openshift/droneshop-configmap.yaml だけで管理する。
@@ -1586,7 +1613,7 @@ dataproducts_sync_cross_site_env() {
                 -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="APICURIO_REGISTRY_URL")].value}' 2>/dev/null || true)
             if [ "$current" != "$local_apicurio_url" ]; then
                 echo -e "${BLUE}${svc}: APICURIO_REGISTRY_URL を ${local_apicurio_url} に同期${RESET}"
-                oc set env deployment/"$svc" -n "$NAMESPACE" APICURIO_REGISTRY_URL="$local_apicurio_url"
+                set_env_keep_ref "$svc" "APICURIO_REGISTRY_URL=$local_apicurio_url"
             else
                 echo -e "${GREEN}${svc}: APICURIO_REGISTRY_URL は既に同期済み${RESET}"
             fi
@@ -1620,7 +1647,7 @@ dataproducts_sync_cross_site_env() {
 
         if [ ${#set_args[@]} -gt 0 ]; then
             echo -e "${BLUE}homeoffice-backend: asite 向けクロスサイト設定を同期${RESET}"
-            oc set env deployment/homeoffice-backend -n "$NAMESPACE" "${set_args[@]}"
+            set_env_keep_ref homeoffice-backend "${set_args[@]}"
         else
             echo -e "${YELLOW}homeoffice-backend: 値が未指定のためスキップしました (ASITE_APICURIO_REGISTRY_URL / ASITE_KAFKA_EXTERNAL_BOOTSTRAP_URLS を環境変数で渡すか対話入力してください)${RESET}"
         fi
@@ -1634,7 +1661,7 @@ dataproducts_sync_cross_site_env() {
         fi
         if [ -n "$bsite_registry_url" ]; then
             echo -e "${BLUE}web: BSITE_APICURIO_REGISTRY_URL を同期${RESET}"
-            oc set env deployment/web -n "$NAMESPACE" BSITE_APICURIO_REGISTRY_URL="$bsite_registry_url"
+            set_env_keep_ref web "BSITE_APICURIO_REGISTRY_URL=$bsite_registry_url"
         else
             echo -e "${YELLOW}web: BSITE_APICURIO_REGISTRY_URL が未指定のためスキップしました${RESET}"
         fi
