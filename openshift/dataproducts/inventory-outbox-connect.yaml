@@ -65,6 +65,9 @@ spec:
     # OID 固定ではない) で登録するだけなので superuser 不要で、
     # droneshop.outboxevent が drop-and-create で再作成されても問題ない。
     publication.autocreate.mode: filtered
+    # 読み取り位置が DB に残っていないとき (再起動などでスロットが消えたとき) は、表を読み直す。
+    # 無いと、タスクが FAILED のまま戻らない。表に残る行は、もう一度送られる。
+    snapshot.mode: when_needed
     schema.include.list: droneshop
     table.include.list: droneshop.outboxevent
     tombstones.on.delete: "false"
