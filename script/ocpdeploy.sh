@@ -1327,6 +1327,24 @@ DATAPRODUCTS_CSITE_ORDER=(
     "dataproduct-assembly-lead-time-qdca10pro"
 )
 
+# 動いているジョブの名前を出す。Flink を読めなければ失敗 (分からないまま投入すると、二重に動く)
+_flink_active_jobs() {
+    local out i=0
+    until out="$(oc exec -n "$NAMESPACE" deploy/dataproducts-flink -c flink-main-container -- curl -sf localhost:8081/jobs/overview 2>/dev/null)"; do
+        i=$((i+1)); [ "$i" -lt "${FLINK_READ_TRIES:-12}" ] || return 1
+        sleep "${FLINK_READ_INTERVAL:-10}"
+    done
+    printf '%s' "$out" | python3 -c 'import json,sys
+for j in json.load(sys.stdin)["jobs"]:
+    if j["state"] in ("RUNNING","RESTARTING","CREATED","FAILING"): print(j["name"])'
+}
+
+# $1 の SQL のジョブ (pipeline.name) が、$2 (動いているジョブの名前) に 1 つでもあれば 0
+_sql_job_running() {
+    grep -v '^[[:space:]]*--' "$1" | sed -nE "s/.*'pipeline\.name'[[:space:]]*=[[:space:]]*'([^']+)'.*/\1/p" \
+        | grep -qxF -f <(printf '%s\n' "$2" | grep .)
+}
+
 # datamesh-dataproducts/dataproduct/*/flink/*.sql を dataproducts-flink Session Cluster に
 # SQL Client 経由で投入する。引数を指定するとそのプロダクトのみ投入する。
 dataproducts_submit_flink_jobs() {
@@ -1434,7 +1452,8 @@ dataproducts_submit_flink_jobs() {
         sleep 5
     done
 
-    local product sql job_name confirm
+    local product sql job_name confirm active_jobs
+    active_jobs="$(_flink_active_jobs)" || { echo -e "${RED}Flink のジョブを読めないため、投入しません (二重に動くのを防ぐため)${RESET}" >&2; return 1; }
     for product in "${targets[@]}"; do
         # 誤ったサイトへの投入を防ぐため、プロダクトごとに投入先サイトを確認する。
         _ask_yes confirm "$(echo -e "${YELLOW}『${product}』を ${DATAPRODUCTS_SITE} に投入してよいですか？(yes/no/skip): ${RESET}")"
@@ -1474,6 +1493,10 @@ dataproducts_submit_flink_jobs() {
         for sql in "${DATAPRODUCTS_DIR}/dataproduct/${product}"/flink/*.sql; do
             [ -e "$sql" ] || continue
             job_name="dataproducts-$(basename "$sql" .sql)"
+            if _sql_job_running "$sql" "$active_jobs"; then
+                echo -e "${YELLOW}投入しません: ${product}/$(basename "$sql") (同じ名前のジョブが動いています。入れ替えは、ArgoCD の Sync で行います)${RESET}"
+                continue
+            fi
             echo -e "${BLUE}投入中: ${product}/$(basename "$sql") → ${DATAPRODUCTS_SITE}${RESET}"
 
             oc create configmap "${job_name}-sql" \
