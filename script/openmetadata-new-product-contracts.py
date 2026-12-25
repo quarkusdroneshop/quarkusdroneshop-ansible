@@ -5,7 +5,8 @@
 
 項目は各アプリの Avro から、鮮度・品質の条件は request.md から作る。
 出力した <名前>.odcs.json を、OpenMetadata のデータ契約の取り込みで読み込む。
-品質の条件は文章 (type: text) で、OpenMetadata が自動で検査するものではない。
+品質の条件は文章 (type: text) で、OpenMetadata は検査しない。各アプリ (発行側) のテストが、
+発行するメッセージで確かめる。条件を変えるときは、そのアプリのテストも直す。
 """
 import json
 import sys
@@ -72,7 +73,7 @@ def contract(name, workspace=WORKSPACE):
         if p["name"] in keys:
             p["primaryKey"] = True
             p["primaryKeyPosition"] = keys.index(p["name"]) + 1
-    quality = [{"type": "text", "description": r} for r in [f"キー ({', '.join(keys)}) が欠けていない", *rules]]
+    quality = [{"type": "text", "description": f"{r} (発行側 {app} のテストで確認)"} for r in [f"キー ({', '.join(keys)}) が欠けていない", *rules]]
     out = {
         "apiVersion": "v3.1.0", "kind": "DataContract", "id": f"{NAMESPACE}-{name}", "name": name,
         "version": "1.0.0", "status": "draft", "domain": domain,
