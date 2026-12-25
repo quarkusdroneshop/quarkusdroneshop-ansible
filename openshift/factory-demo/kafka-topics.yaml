@@ -1,16 +1,16 @@
 # 工場連携で増えるトピック。shop-cluster は auto.create.topics.enable=false のため、配備の前に作る。
-# 適用は script/factory-demo.sh prepare。cmd-* はアプリ間の指示と返答、dataproduct-* はデータプロダクト。
+# 適用は script/factory-demo.sh prepare。request-* / response-* はアプリ間の指示と返答、dataproduct-* はデータプロダクト。
 # 既存のトピック (web-updates、dataproduct-component-stock-quantity など) は、ここに含めない。
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-production-order
+  name: request-production-order
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-production-order
+  topicName: request-production-order
   partitions: 3
   replicas: 3
   config:
@@ -19,12 +19,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-production-order-reply
+  name: response-production-order
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-production-order-reply
+  topicName: response-production-order
   partitions: 3
   replicas: 3
   config:
@@ -33,12 +33,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-work-order
+  name: request-work-order
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-work-order
+  topicName: request-work-order
   partitions: 3
   replicas: 3
   config:
@@ -47,12 +47,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-work-order-reply
+  name: response-work-order
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-work-order-reply
+  topicName: response-work-order
   partitions: 3
   replicas: 3
   config:
@@ -61,12 +61,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-parts-consume
+  name: request-parts-consume
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-parts-consume
+  topicName: request-parts-consume
   partitions: 3
   replicas: 3
   config:
@@ -75,12 +75,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-work-order-quarantine
+  name: request-work-order-quarantine
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-work-order-quarantine
+  topicName: request-work-order-quarantine
   partitions: 3
   replicas: 3
   config:
@@ -215,12 +215,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-production-order.dlq
+  name: request-production-order.dlq
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-production-order.dlq
+  topicName: request-production-order.dlq
   partitions: 1
   replicas: 3
   config:
@@ -229,12 +229,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-production-order-reply.dlq
+  name: response-production-order.dlq
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-production-order-reply.dlq
+  topicName: response-production-order.dlq
   partitions: 1
   replicas: 3
   config:
@@ -243,12 +243,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-work-order.dlq
+  name: request-work-order.dlq
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-work-order.dlq
+  topicName: request-work-order.dlq
   partitions: 1
   replicas: 3
   config:
@@ -257,12 +257,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-work-order-reply.dlq
+  name: response-work-order.dlq
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-work-order-reply.dlq
+  topicName: response-work-order.dlq
   partitions: 1
   replicas: 3
   config:
@@ -271,12 +271,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: cmd-parts-consume.dlq
+  name: request-parts-consume.dlq
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
-  topicName: cmd-parts-consume.dlq
+  topicName: request-parts-consume.dlq
   partitions: 1
   replicas: 3
   config:

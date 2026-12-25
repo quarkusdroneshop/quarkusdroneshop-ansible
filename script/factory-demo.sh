@@ -68,7 +68,7 @@ schemas() {
     local dir app
     dir="$(mktemp -d)"
     for app in production-control factory inventory counter; do
-        cp -f "$WORKSPACE/quarkusdroneshop-$app"/src/main/resources/avro/{cmd,dataproduct}-*.avsc "$dir/"
+        find "$WORKSPACE/quarkusdroneshop-$app/src/main/resources/avro" \( -name 'request-*.avsc' -o -name 'response-*.avsc' -o -name 'dataproduct-*.avsc' \) -exec cp -f {} "$dir/" \;
     done
     echo "+ スキーマ $(ls "$dir" | wc -l | tr -d ' ') 件を Apicurio に登録 (Secret dataproducts-flink-auth を使う)"
     if $APPLY; then
