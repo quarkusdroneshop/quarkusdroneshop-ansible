@@ -1,6 +1,5 @@
-# 工場デモのサイト間の複製 (fsite → asite)。A クラスタに適用する。
-# 既存の mm2 は名前に "shop-xsite." を付けるので、アプリが同じ名前で読めるように、名前を変えない複製を別に作る。
-# 同じトピックは一方向にだけ複製する (両方向にすると、回り続ける)。
+# 工場デモのサイト間の複製 (工場 (F) → B)。B クラスタに適用する。
+# 名前を変えない複製。同じトピックは一方向にだけ複製する (両方向にすると、回り続ける)。
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaMirrorMaker2
 metadata:
@@ -10,7 +9,7 @@ spec:
   version: 4.1.0
   replicas: 1
   target:
-    alias: "shop-asite"
+    alias: "shop-bsite"
     bootstrapServers: "shop-cluster-kafka-bootstrap:9092"
     groupId: "mm2-from-factory-cluster"
     configStorageTopic: "mm2-from-factory-configs"
@@ -24,7 +23,7 @@ spec:
     - source:
         alias: "shop-fsite"
         bootstrapServers: "external-shop-cluster-kafka-fsite:9094"
-      topicsPattern: "^(response-work-order|dataproduct-process-progress|dataproduct-equipment-status|dataproduct-warehouse-stock)$"
+      topicsPattern: "^(response-factory-job|dataproduct-process-progress|dataproduct-equipment-status|dataproduct-warehouse-stock)$"
       sourceConnector:
         tasksMax: 3
         config:

@@ -156,9 +156,8 @@ site_apps()  {
     base="${!v:-}"
     if [ "$FACTORY_DEMO" = 1 ]; then
         case "$1" in
-            A) in_list production-control "$base" || base="$base production-control"
-               ;;
-            B) [ "$FACTORY_SITE" = B ] && ! in_list factory "$base" && base="$base factory" ;;
+            B) in_list production-control "$base" || base="$base production-control"
+               [ "$FACTORY_SITE" = B ] && ! in_list factory "$base" && base="$base factory" ;;
         esac
     fi
     if [ -n "$OPT_APPS" ]; then
@@ -636,8 +635,9 @@ factory_stage() {
     local action="$1" site="$2" dc="" factory="" backoffice=""
     if [ "$action" = link ] && [ "$DRY_RUN" != 1 ]; then
         case "$site" in
-            F) dc="$(apicurio_url_of A)" || { warn "  F: A のレジストリの URL を取得できません"; return 1; } ;;
-            B) dc="$(apicurio_url_of A)" || { warn "  B: A のレジストリの URL を取得できません"; return 1; } ;;
+            F) backoffice="$(apicurio_url_of B)" || { warn "  F: B のレジストリの URL を取得できません"; return 1; } ;;
+            B) dc="$(apicurio_url_of A)" || { warn "  B: A のレジストリの URL を取得できません"; return 1; }
+               factory="$(apicurio_url_of "$FACTORY_SITE")" || { warn "  B: 工場 ($FACTORY_SITE) のレジストリの URL を取得できません"; return 1; } ;;
             A) backoffice="$(apicurio_url_of B)" || { warn "  A: B のレジストリの URL を取得できません"; return 1; }
                factory="$(apicurio_url_of "$FACTORY_SITE")" || { warn "  A: 工場 ($FACTORY_SITE) のレジストリの URL を取得できません"; return 1; } ;;
         esac
@@ -706,7 +706,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,A,B gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:A,B,F rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"

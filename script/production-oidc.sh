@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# production-control の担当者画面のログインを用意する (A クラスタ)。何度実行してもよい。
-#   KUBECONFIG=<A の kubeconfig> ./script/production-oidc.sh [担当者にする既存ユーザー (既定: admin)]
+# production-control の担当者画面のログインを用意する (B クラスタ)。何度実行してもよい。
+#   KUBECONFIG=<B の kubeconfig> ./script/production-oidc.sh [担当者にする既存ユーザー (既定: admin)]
 # Keycloak (realm sso) にクライアント production-control とロール operator を作り、ユーザーに operator を付ける。
 # 接続情報は Secret production-oidc に入れる。秘密の値は画面に出さない。Route はアプリの deploy/base にある。
 set -euo pipefail

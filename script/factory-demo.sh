@@ -3,9 +3,9 @@
 # 接続先は今の KUBECONFIG。--site で、そのクラスタの役割を指定する (A: DC、B: バックオフィス、F: 工場)。
 #
 #   ./script/factory-demo.sh platform --site F            工場クラスタの Kafka とスキーマレジストリ
-#   ./script/factory-demo.sh link     --site F|A|B        サイト間の接続と、他サイトのレジストリの URL (F → A → B の順)
+#   ./script/factory-demo.sh link     --site F|B|A        サイト間の接続と、他サイトのレジストリの URL (F → B → A の順)
 #   ./script/factory-demo.sh prepare  --site A|B|F        トピック、そのクラスタで発行するスキーマ、Secret、DB
-#   ./script/factory-demo.sh enable   --site A|B          工場連携を有効にする (A)、qdca10 と qdca10pro を止める (B)
+#   ./script/factory-demo.sh enable   --site B|A          qdca10 と qdca10pro をファサードにする (B)、工場連携を有効にする (A)。B → A の順
 #
 # F クラスタがない間は、factory (模擬工場) を B に置き、そのデータを工場のデータとする (FACTORY_SITE=B が既定)。
 # F を使うときは FACTORY_SITE=F。アプリの配備は Tekton と Argo CD (droneshop.sh の cicd) で行う。
@@ -72,13 +72,12 @@ SQL
 
 # クラスタごとの、スキーマの発行元 (受ける側は、発行元のレジストリを読む)
 subjects() {
-    local factory="response-work-order dataproduct-process-progress dataproduct-equipment-status dataproduct-warehouse-stock"
+    local factory="response-factory-job dataproduct-process-progress dataproduct-equipment-status dataproduct-warehouse-stock"
     case "$SITE" in
-        A) echo "request-production-order response-production-order request-work-order request-parts-consume" \
-                "dataproduct-order-tracking dataproduct-production-plan dataproduct-production-result" \
-                "dataproduct-delivery-estimate dataproduct-parts-catalog"
-           ;;
-        B) echo "dataproduct-parts-stock"
+        A) echo "request-production-order dataproduct-order-tracking" ;;
+        B) echo "response-production-order request-work-order response-work-order request-factory-job" \
+                "request-parts-consume dataproduct-parts-stock dataproduct-production-plan" \
+                "dataproduct-production-result dataproduct-delivery-estimate dataproduct-parts-catalog"
            if [ "$FACTORY_SITE" = B ]; then echo "$factory"; fi ;;
         F) echo "$factory" ;;
     esac
@@ -88,7 +87,7 @@ schemas() {
     local dir name file
     dir="$(mktemp -d)"
     for name in $(subjects); do
-        file="$(find "$WORKSPACE"/quarkusdroneshop-{production-control,factory,inventory,counter}/src/main/resources/avro -name "$name.avsc" | head -1)"
+        file="$(find "$WORKSPACE"/quarkusdroneshop-{production-control,factory,inventory,counter,qdca10}/src/main/resources/avro -name "$name.avsc" | head -1)"
         [ -n "$file" ] || { echo "スキーマがありません: $name" >&2; return 1; }
         cp -f "$file" "$dir/"
     done
@@ -130,27 +129,19 @@ registry_urls() {
     [ -z "$data" ] || run oc patch configmap droneshop-config -n "$NS" --type=merge -p "{\"data\":{$data}}"
 }
 
-# 工場との複製は F 向けに書いてある。模擬工場が B にある間は、fsite を bsite に読み替える
-apply_factory_mirror() {
-    if [ "$FACTORY_SITE" = F ]; then run oc apply -f "$1"; return; fi
-    echo "+ oc apply -f $1 (fsite を bsite に読み替え)"
-    if $APPLY; then sed 's/fsite/bsite/g' "$1" | oc apply -f -; fi
-}
-
 link() {
     local dir="$ROOT/openshift/factory-demo"
     confirm
     case "$SITE" in
         F) run env SKUPPER_SITE=F "$ROOT/script/ocpdeploy.sh" skupper deploy
-           run oc apply -f "$dir/mm2-a-to-factory.yaml" ;;
-        A) if [ "$FACTORY_SITE" = F ]; then
+           run oc apply -f "$dir/mm2-b-to-factory.yaml" ;;
+        B) if [ "$FACTORY_SITE" = F ]; then
                run skupper token redeem "$ROOT/skupper-token-f.yaml" -n "$NS"
                run skupper listener create external-shop-cluster-kafka-fsite 9094 -n "$NS"
+               run oc apply -f "$dir/mm2-factory-to-b.yaml"
            fi
-           apply_factory_mirror "$dir/mm2-factory-to-a.yaml"
-           run oc apply -f "$dir/mm2-b-to-a.yaml" ;;
-        B) run oc apply -f "$dir/mm2-a-to-b.yaml"
-           if [ "$FACTORY_SITE" = B ]; then apply_factory_mirror "$dir/mm2-a-to-factory.yaml"; fi ;;
+           run oc apply -f "$dir/mm2-a-to-b.yaml" ;;
+        A) run oc apply -f "$dir/mm2-b-to-a.yaml" ;;
     esac
     registry_urls
 }
@@ -163,16 +154,20 @@ prepare() {
     if [ "$SITE" = "$FACTORY_SITE" ]; then
         secret factory-admin "token=$(random)"
     fi
-    if [ "$SITE" = A ]; then
-        secret web-audience "admin-token=$(random)"
-        production_db
-    fi
+    if [ "$SITE" = A ]; then secret web-audience "admin-token=$(random)"; fi
+    if [ "$SITE" = B ]; then production_db; fi
 }
 
 enable() {
     case "$SITE" in
+        B)
+            echo "qdca10 と qdca10pro を、工場の手前のファサードにします (模擬製造の受注は読み捨てます)。"
+            confirm
+            run oc patch configmap droneshop-config -n "$NS" --type=merge -p '{"data":{"DRONESHOP_FACADE_ENABLED":"true"}}'
+            run oc rollout restart deployment/qdca10 deployment/qdca10pro -n "$NS"
+            echo "続けて、A で工場連携を有効にします: enable --site A" ;;
         A)
-            echo "前提: A、B (と F) の prepare と link が済み、アプリが Argo CD で Sync されていること。"
+            echo "前提: 全サイトの prepare と link が済み、アプリが Sync され、B の enable が済んでいること。"
             confirm
             local sql="$WORKSPACE/quarkusdroneshop-counter/src/main/resources/db/factory-integration.sql"
             echo "+ $sql を droneshopdb に適用"
@@ -181,13 +176,8 @@ enable() {
             if $APPLY; then host="$(oc get route web-audience -n "$NS" -o jsonpath='{.spec.host}')"; fi
             run oc patch configmap droneshop-config -n "$NS" --type=merge -p \
                 "{\"data\":{\"DRONESHOP_FACTORY_ENABLED\":\"true\",\"DRONESHOP_CONFIGURATOR_ENABLED\":\"true\",\"AUDIENCE_PUBLIC_HOST\":\"$host\",\"AUDIENCE_PUBLIC_URL\":\"https://$host/audience\"}}"
-            run oc rollout restart deployment/counter deployment/web -n "$NS"
-            echo "続けて、B で qdca10 と qdca10pro を止めます: enable --site B" ;;
-        B)
-            echo "qdca10 と qdca10pro を止めます (同じ注文を二重に製造しないため)。"
-            confirm
-            run oc scale deployment/qdca10 deployment/qdca10pro -n "$NS" --replicas=0 ;;
-        *) echo "enable は --site A か B です" >&2; exit 1 ;;
+            run oc rollout restart deployment/counter deployment/web -n "$NS" ;;
+        *) echo "enable は --site B か A です" >&2; exit 1 ;;
     esac
 }
 
