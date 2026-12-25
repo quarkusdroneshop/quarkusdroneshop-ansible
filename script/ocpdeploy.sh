@@ -736,6 +736,16 @@ _patch_skupper_router_access_type() {
     oc patch routeraccess.skupper.io skupper-router -n "$ns" --type merge -p '{"spec":{"accessType":"route"}}'
 }
 
+# トークンを発行する。前の発行のファイル (前のクラスターのもの) を使わないよう、先に消し、作れなければ止める。
+# -r / -e は、Skupper CLI 2.3 に無いので、長い名前で指定する。
+_skupper_issue() { # file namespace
+    rm -f "$1"
+    if ! skupper token issue "$1" --redemptions-allowed 3 --expiration-window 1h -n "$2" || [ ! -s "$1" ]; then
+        echo "エラー: skupper のトークンを発行できません ($(basename "$1"), namespace $2)" >&2
+        exit 1
+    fi
+}
+
 skupper_deploy() {
     skupper_operator_setup
 
@@ -750,7 +760,7 @@ skupper_deploy() {
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
-        skupper token issue "$REPO_ROOT/skupper-token-a.yaml" -r 3 -e 1h -n "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-a.yaml" "$NAMESPACE"
         fi
         if [ "${SKUPPER_PHASE:-all}" = "issue" ]; then return 0; fi
 
@@ -785,7 +795,7 @@ skupper_deploy() {
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
-        skupper token issue "$REPO_ROOT/skupper-token-b.yaml" -r 3 -e 1h -n "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-b.yaml" "$NAMESPACE"
         fi
         if [ "${SKUPPER_PHASE:-all}" = "issue" ]; then return 0; fi
 
@@ -819,7 +829,7 @@ skupper_deploy() {
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
-        skupper token issue "$REPO_ROOT/skupper-token-c.yaml" -r 3 -e 1h -n "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-c.yaml" "$NAMESPACE"
         fi
         if [ "${SKUPPER_PHASE:-all}" = "issue" ]; then return 0; fi
 
@@ -859,7 +869,7 @@ skupper_deploy() {
         _patch_skupper_router_access_type "$RHDH_NAMESPACE"
         _wait_skupper_site_ready "$RHDH_NAMESPACE"
         skupper site status -n "$RHDH_NAMESPACE"
-        skupper token issue "$REPO_ROOT/skupper-token-rhdh.yaml" -r 3 -e 1h -n "$RHDH_NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-rhdh.yaml" "$RHDH_NAMESPACE"
         fi
         if [ "${SKUPPER_PHASE:-all}" = "issue" ]; then return 0; fi
 
@@ -898,26 +908,26 @@ skupper_retoken() {
     _ask_preset SITE_CONFREM "どのサイトで LINK を再作成しますか？(A/B/C/DH): " "${SKUPPER_SITE:-}"
 
     if [ "$SITE_CONFREM" = "A" ]; then
-        skupper token issue "$REPO_ROOT/skupper-token-a.yaml" -r 3 -e 1h -n "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-a.yaml" "$NAMESPACE"
         oc delete accesstokens.skupper.io --all -n "$NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-b.yaml" "$NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-c.yaml" "$NAMESPACE"
 
     elif [ "$SITE_CONFREM" = "B" ]; then
-        skupper token issue "$REPO_ROOT/skupper-token-b.yaml" -r 3 -e 1h -n "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-b.yaml" "$NAMESPACE"
         oc delete accesstokens.skupper.io --all -n "$NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-a.yaml" "$NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-c.yaml" "$NAMESPACE"
 
     elif [ "$SITE_CONFREM" = "C" ]; then
-        skupper token issue "$REPO_ROOT/skupper-token-c.yaml" -r 3 -e 1h -n "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-c.yaml" "$NAMESPACE"
         oc delete accesstokens.skupper.io --all -n "$NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-a.yaml" "$NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-b.yaml" "$NAMESPACE"
 
     elif [ "$SITE_CONFREM" = "DH" ]; then
         # DHサイトは quarkusdroneshop-rhdh namespace が対象
-        skupper token issue "$REPO_ROOT/skupper-token-rhdh.yaml" -r 3 -e 1h -n "$RHDH_NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-rhdh.yaml" "$RHDH_NAMESPACE"
         oc delete accesstokens.skupper.io --all -n "$RHDH_NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-a.yaml" "$RHDH_NAMESPACE"
         _skupper_redeem "$REPO_ROOT/skupper-token-b.yaml" "$RHDH_NAMESPACE"
