@@ -1143,6 +1143,13 @@ dataproducts_provision_keycloak() {
         --from-literal=REGISTRY_CLIENT_SECRET="${registry_client_secret}" \
         --dry-run=client -o yaml | oc apply -f -
 
+    # 公開する注文のお客様名を仮名にする秘密の値 (order-events と web の購入履歴で同じ値を使う)。
+    # 変えると、同じお客様が別の仮名になるので、一度だけ作る。
+    if ! oc get secret dataproducts-pseudonym -n "$NAMESPACE" &>/dev/null; then
+        oc create secret generic dataproducts-pseudonym -n "$NAMESPACE" \
+            --from-literal=secret="$(openssl rand -hex 32)"
+    fi
+
     # coordinator/worker 間の内部通信認証用シェアードシークレット。
     # 既存の Secret があれば使い回し、新規作成時のみ生成する
     # (helm upgrade のたびに変わるとローリング時に不整合が起きるため)。
@@ -1463,11 +1470,12 @@ dataproducts_submit_flink_jobs() {
     \"containers\": [{
       \"name\": \"${job_name}\",
       \"image\": \"apache/flink:1.19-java17\",
-      \"command\": [\"/bin/sh\", \"-c\", \"set -e; curl -fL -o /opt/flink/lib/flink-sql-connector-kafka.jar https://repo.maven.apache.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.2.0-1.19/flink-sql-connector-kafka-3.2.0-1.19.jar; curl -fL -o /opt/flink/lib/flink-sql-avro-confluent-registry.jar https://repo.maven.apache.org/maven2/org/apache/flink/flink-sql-avro-confluent-registry/1.19.1/flink-sql-avro-confluent-registry-1.19.1.jar; curl -fL -o /opt/flink/lib/iceberg-flink-runtime.jar https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-flink-runtime-1.19/1.10.2/iceberg-flink-runtime-1.19-1.10.2.jar; curl -fL -o /opt/flink/lib/iceberg-aws-bundle.jar https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/1.10.2/iceberg-aws-bundle-1.10.2.jar; curl -fL -o /opt/flink/lib/hadoop-client-api.jar https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-client-api/3.3.6/hadoop-client-api-3.3.6.jar; curl -fL -o /opt/flink/lib/hadoop-client-runtime.jar https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-client-runtime/3.3.6/hadoop-client-runtime-3.3.6.jar; envsubst < /etc/flink-sql/job.sql > /tmp/job.sql; /opt/flink/bin/sql-client.sh -Dexecution.target=remote -Drest.address=${flink_deployment}-rest.${NAMESPACE}.svc -Drest.port=8081 -f /tmp/job.sql\"],
+      \"command\": [\"/bin/sh\", \"-c\", \"set -e; curl -fL -o /opt/flink/lib/flink-sql-connector-kafka.jar https://repo.maven.apache.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.2.0-1.19/flink-sql-connector-kafka-3.2.0-1.19.jar; curl -fL -o /opt/flink/lib/flink-sql-avro-confluent-registry.jar https://repo.maven.apache.org/maven2/org/apache/flink/flink-sql-avro-confluent-registry/1.19.1/flink-sql-avro-confluent-registry-1.19.1.jar; curl -fL -o /opt/flink/lib/iceberg-flink-runtime.jar https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-flink-runtime-1.19/1.10.2/iceberg-flink-runtime-1.19-1.10.2.jar; curl -fL -o /opt/flink/lib/iceberg-aws-bundle.jar https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/1.10.2/iceberg-aws-bundle-1.10.2.jar; curl -fL -o /opt/flink/lib/hadoop-client-api.jar https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-client-api/3.3.6/hadoop-client-api-3.3.6.jar; curl -fL -o /opt/flink/lib/hadoop-client-runtime.jar https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-client-runtime/3.3.6/hadoop-client-runtime-3.3.6.jar; if grep -q PSEUDONYM_SECRET /etc/flink-sql/job.sql; then : \${PSEUDONYM_SECRET:?Secret dataproducts-pseudonym is required}; fi; envsubst < /etc/flink-sql/job.sql > /tmp/job.sql; /opt/flink/bin/sql-client.sh -Dexecution.target=remote -Drest.address=${flink_deployment}-rest.${NAMESPACE}.svc -Drest.port=8081 -f /tmp/job.sql\"],
       \"env\": [
         {\"name\": \"FLINK_REST_HOST\", \"value\": \"${flink_deployment}-rest.${NAMESPACE}.svc\"},
         {\"name\": \"KAFKA_BOOTSTRAP_URLS\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"dataproducts-flink-auth\", \"key\": \"KAFKA_BOOTSTRAP_URLS\", \"optional\": true}}},
         {\"name\": \"APICURIO_REGISTRY_URL\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"dataproducts-flink-auth\", \"key\": \"APICURIO_REGISTRY_URL\", \"optional\": true}}},
+        {\"name\": \"PSEUDONYM_SECRET\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"dataproducts-pseudonym\", \"key\": \"secret\", \"optional\": true}}},
         {\"name\": \"ORDERS_IN_TOPIC\", \"value\": \"${orders_in_topic}\"},
         {\"name\": \"ORDERS_UP_TOPIC\", \"value\": \"${orders_up_topic}\"},
         {\"name\": \"EIGHTY_SIX_TOPIC\", \"value\": \"${eighty_six_topic}\"},
