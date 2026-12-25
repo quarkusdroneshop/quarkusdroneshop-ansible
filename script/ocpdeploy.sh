@@ -1751,7 +1751,7 @@ dataproducts_deploy() {
 # API 経由でスキーマを解決する。Registry REST API v2 で group=dataproducts に
 # 登録しても ccompat の subjects 一覧には出てこない (group スコープが ccompat の
 # フラットな subject 名前空間にマッピングされないため)。そのため ccompat API
-# (/apis/ccompat/v6/subjects/{subject}/versions) に直接登録する。
+# (/apis/ccompat/v7/subjects/{subject}/versions) に直接登録する。
 dataproducts_register_schemas() {
     # 引数でプロダクトを絞り込める (例: dataproduct-order-events)。未指定時は全プロダクトの
     # スキーマを登録する。
@@ -1778,7 +1778,7 @@ dataproducts_register_schemas() {
 
             echo -e "${BLUE}登録中: subject=${artifact_id} (${avsc})${RESET}"
             schema_json="$(python3 -c "import json,sys; print(json.dumps({'schema': open(sys.argv[1]).read()}))" "${avsc}")"
-            curl -sf -X POST "${APICURIO_REGISTRY_URL}/apis/ccompat/v6/subjects/${artifact_id}/versions" \
+            curl -sf -X POST "${APICURIO_REGISTRY_URL}/apis/ccompat/v7/subjects/${artifact_id}/versions" \
                 -H "Authorization: Bearer ${access_token}" \
                 -H "Content-Type: application/vnd.schemaregistry.v1+json" \
                 --data-binary "${schema_json}" \

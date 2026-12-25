@@ -20,7 +20,7 @@ case "$*" in *bad.example.test*) printf 503 ;; *) printf 302 ;; esac
 S
 chmod +x "$W/bin/"*
 printf 'SITES="A"\nSITE_A_API=https://api.ocp.aaaaa.sandbox1.opentlc.com:6443\n' > "$W/c.env"
-run() { env PATH="$W/bin:$PATH" DRONESHOP_STATE_DIR="$W/state" NO_COLOR=1 "$@" "$ROOT/droneshop.sh" verify --config "$W/c.env" 2>&1; echo "rc=$?"; }
+run() { env PATH="$W/bin:$PATH" DRONESHOP_STATE_DIR="$W/state" DATAPRODUCTS_DIR="$W/no-dataproducts" NO_COLOR=1 "$@" "$ROOT/droneshop.sh" verify --config "$W/c.env" 2>&1; echo "rc=$?"; }
 o="$(run env)"
 check "準備できた Deployment は OK" grep -q "✓ quarkusdroneshop-demo/web: 2/2" <<<"$o"
 check "足りない Deployment は NG (1/2)" grep -q "✗ quarkusdroneshop-demo/counter: 1/2" <<<"$o"
