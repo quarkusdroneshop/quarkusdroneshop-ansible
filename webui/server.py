@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = Path(os.environ.get("DRONESHOP_SCRIPT", ROOT / "droneshop.sh"))
 STATE = Path(os.environ.get("DRONESHOP_STATE_DIR", ROOT / ".droneshop")) / "webui"
 PAGE = Path(__file__).resolve().parent / "index.html"
-SITES = ("A", "B", "C", "DH")
+SITES = ("A", "B", "C", "DH", "F")
 COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "up": ["up"],
     "status": ["status"],
@@ -45,7 +45,7 @@ CONFIG = Path(os.environ.get("DRONESHOP_CONFIG", ROOT / "clusters.env"))
 # 画面から変えられる設定 (clusters.env の、秘密でないもの)。名前 → (説明, 値の形式)。サイトごとの API URL と AWS プロファイルは、別に扱う
 URL = r"https://[A-Za-z0-9.-]+(:[0-9]{2,5})?/?"
 CONFIG_VARS = {
-    "SITES": ("使うサイト (空白区切り)", r"(A|B|C|DH)( (A|B|C|DH)){0,3}"),
+    "SITES": ("使うサイト (空白区切り)", r"(A|B|C|DH|F)( (A|B|C|DH|F)){0,4}"),
     "DISK_SIZE_GB": ("ノードのディスク (GiB)。空なら広げない", r"[0-9]{2,4}|"),
     "ENABLE_AIAGENT": ("AI Agent Platform も構築する (1/0)", r"[01]"),
     "ENABLE_VLLM": ("vLLM / GPU を構築する (1/0)", r"[01]"),
@@ -55,7 +55,9 @@ CONFIG_VARS = {
     "APPS_A": ("A サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
     "APPS_B": ("B サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
     "APPS_C": ("C サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
-    "KEYCLOAK_SITES": ("Keycloak を前提とするサイト", r"(A|B|C|DH)( (A|B|C|DH)){0,3}"),
+    "APPS_F": ("F (工場) サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
+    "FACTORY_DEMO": ("工場デモを構築する (0/1)", r"[01]"),
+    "KEYCLOAK_SITES": ("Keycloak を前提とするサイト", r"(A|B|C|DH|F)( (A|B|C|DH|F)){0,4}"),
     "LLM_API_BASE_URL": ("外部 LLM API の URL", URL + "|"),
     "LLM_MODEL": ("外部 LLM のモデル名", r"[A-Za-z0-9._:/-]{0,60}"),
 }
@@ -71,12 +73,14 @@ CONFIG_HINTS = {
     "APPS_A": ("web counter", "web counter", "A サイトで確認・起動の対象にするアプリ名 (空白区切り)。"),
     "APPS_B": ("qdca10 qdca10pro inventory", "qdca10 qdca10pro inventory", "B サイトのアプリ名 (空白区切り)。"),
     "APPS_C": ("homeofficebackend homeoffice-ui homecustomer-ui", "homeofficebackend homeoffice-ui homecustomer-ui", "C サイトのアプリ名 (空白区切り)。"),
+    "APPS_F": ("factory", "factory", "F (工場) サイトで確認・起動の対象にするアプリ名。F がない間、factory は B で動きます。"),
+    "FACTORY_DEMO": ("1", "1", "工場デモ (production-control、factory、サイト間の複製) を構築するか。"),
     "KEYCLOAK_SITES": ("A B C DH", "A B C DH", "Keycloak を前提とするサイト。構築済みなら、自動で飛ばします。"),
     "LLM_API_BASE_URL": ("https://api.anthropic.com/v1/", "(使わない)", "外部の LLM API (OpenAI 互換) の URL。例は Claude (Anthropic) の OpenAI 互換エンドポイントです。GPU が要りません。API キーは、ここに書かず、キーチェーンに入れます。"),
     "LLM_MODEL": ("claude-sonnet-5-6", "(使わない)", "外部 LLM のモデル名。例は Claude Sonnet 5.6 です。"),
 }
 for _s in SITES:
-    CONFIG_HINTS[f"SITE_{_s}_API"] = ("https://api.ocp.xxxxx.sandbox123.opentlc.com:6443", "(空: このサイトは使わない)", "OpenShift の API URL。使うサイトだけ入力します (A・B・C・DH のうち、1 つだけでも構いません)。Web コンソールの URL ではありません (console-openshift-console… ではなく api.…:6443)。")
+    CONFIG_HINTS[f"SITE_{_s}_API"] = ("https://api.ocp.xxxxx.sandbox123.opentlc.com:6443", "(空: このサイトは使わない)", "OpenShift の API URL。使うサイトだけ入力します (A・B・C・DH・F のうち、1 つだけでも構いません)。Web コンソールの URL ではありません (console-openshift-console… ではなく api.…:6443)。")
     CONFIG_HINTS[f"SITE_{_s}_AWS_PROFILE"] = (f"droneshop-{_s.lower()}site", "(使わない)", "~/.aws/credentials にあるプロファイルの名前。キー自体は、ここに書きません。disk ステージを使うときだけ必要です。")
 for _s in SITES:
     CONFIG_VARS[f"SITE_{_s}_API"] = (f"{_s} の OpenShift API URL", r"https://[A-Za-z0-9.-]+:[0-9]{2,5}|")  # 空: 使わないサイト

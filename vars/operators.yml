@@ -19,7 +19,7 @@ operators:
     csv_namespace: openshift-operators
     csv_prefix: openshift-gitops-operator
     crds: [applications.argoproj.io]
-    sites: [A, B, C, DH]
+    sites: [A, B, C, DH, F]
 
   - name: OpenShift Pipelines (Tekton)
     manifest: openshift/openshift-pipline.yaml
@@ -28,14 +28,14 @@ operators:
     csv_namespace: openshift-operators
     csv_prefix: openshift-pipelines-operator-rh
     crds: [tektonconfigs.operator.tekton.dev]
-    sites: [A, B, C]
+    sites: [A, B, C, F]
 
   - name: Skupper
     manifest: openshift/skupper-operator.yaml
     csv_namespace: openshift-operators
     csv_prefix: skupper-operator
     crds: [sites.skupper.io]
-    sites: [A, B, C, DH]
+    sites: [A, B, C, DH, F]
 
   - name: Flink Kubernetes Operator
     manifest: openshift/flink-operator.yaml
@@ -65,7 +65,7 @@ operators:
     csv_namespace: openshift-operators
     subscription: amq-streams
     crds: [kafkas.kafka.strimzi.io, kafkanodepools.kafka.strimzi.io, kafkatopics.kafka.strimzi.io]
-    sites: [DH]
+    sites: [DH, F]
 
   - name: Streams for Apache Kafka Console
     manifest: openshift/amq-streams-console-operator.yaml

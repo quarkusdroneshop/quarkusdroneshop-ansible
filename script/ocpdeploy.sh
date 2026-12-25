@@ -749,7 +749,7 @@ _skupper_issue() { # file namespace
 skupper_deploy() {
     skupper_operator_setup
 
-    _ask_preset SITE_CONFREM "どのサイトを構築しますか？(A/B/C/DH): " "${SKUPPER_SITE:-}"
+    _ask_preset SITE_CONFREM "どのサイトを構築しますか？(A/B/C/DH/F): " "${SKUPPER_SITE:-}"
 
     if [ "$SITE_CONFREM" = "A" ]; then
         # SKUPPER_PHASE=issue: site作成+トークン発行のみ / link: 他サイトのトークンを redeem して
@@ -889,6 +889,18 @@ skupper_deploy() {
         skupper listener create external-shop-cluster-postgres-asite 5432 -n "$RHDH_NAMESPACE"
         skupper listener create external-shop-cluster-postgres-bsite 5432 -n "$RHDH_NAMESPACE"
         skupper listener create external-shop-cluster-postgres-csite 5432 -n "$RHDH_NAMESPACE"
+    elif [ "$SITE_CONFREM" = "F" ]; then
+        # 工場クラスタ。F がトークンを発行し、A が受け取る (script/factory-demo.sh link --site A)
+        skupper site create skupper-fsite -n "$NAMESPACE"
+        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
+        _patch_skupper_router_access_type "$NAMESPACE"
+        _wait_skupper_site_ready "$NAMESPACE"
+        _skupper_issue "$REPO_ROOT/skupper-token-f.yaml" "$NAMESPACE"
+        skupper listener create external-shop-cluster-kafka-fsite --host external-shop-cluster-kafka-fsite 9094 -n "$NAMESPACE"
+        skupper connector create external-shop-cluster-kafka-fsite 9094 --selector strimzi.io/broker-role=true -n "$NAMESPACE"
+        skupper listener create external-shop-cluster-kafka-asite 9094 -n "$NAMESPACE"
+        _apply_kafka_bootstrap_listeners "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-fsite.yaml"
+        _patch_kafka_advertised_host
     fi
 
     if [ "$SITE_CONFREM" = "DH" ]; then

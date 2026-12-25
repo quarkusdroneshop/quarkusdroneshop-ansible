@@ -10,7 +10,7 @@
 #   ./runner.sh logs [-f]        コンテナのログ
 #   ./runner.sh shell            コンテナの中で、bash を開く (調べもの用)
 #   ./runner.sh host <droneshop.sh の引数>  ホストで droneshop.sh を実行する (platform ステージ用。例: ./runner.sh host up --only platform)
-#   ./runner.sh login <A|B|C|DH>  ホストで、ブラウザでログインする (コンテナの中では、ブラウザが開けないため)
+#   ./runner.sh login <A|B|C|DH|F>  ホストで、ブラウザでログインする (コンテナの中では、ブラウザが開けないため)
 #
 # 環境変数: RUNNER_PORT (既定 8765) / RUNNER_IMAGE / RUNNER_NAME / CONTAINER_CMD (podman か docker。既定: podman)
 #
@@ -101,7 +101,7 @@ case "${1:-}" in
         say "ホストで実行します: droneshop.sh $*"
         exec "$ROOT/droneshop.sh" "$@" ;;
     login)
-        site="${2:-}"; case "$site" in A|B|C|DH) ;; *) die "使い方: ./runner.sh login <A|B|C|DH>" ;; esac
+        site="${2:-}"; case "$site" in A|B|C|DH|F) ;; *) die "使い方: ./runner.sh login <A|B|C|DH|F>" ;; esac
         say "ホストで、ブラウザでログインします (結果の kubeconfig は、.droneshop/ に残り、コンテナからも使えます)"
         exec "$ROOT/droneshop.sh" login --web --site "$site" ;;
     *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; [ -z "${1:-}" ] || exit 1 ;;

@@ -4,7 +4,7 @@
 #   KUBECONFIG=<サイトの kubeconfig> ansible-playbook playbooks/operators.yml -e site=A
 #   (droneshop.sh up の operators ステージが、サイトごとに、これを実行する)
 #
-#   -e site=A|B|C|DH           そのサイトに入れる Operator だけ (vars/operators.yml の sites)。必須
+#   -e site=A|B|C|DH|F         そのサイトに入れる Operator だけ (vars/operators.yml の sites)。必須
 #   -e operator_only=<名前>    1 つだけ入れる (name の一部。例: Serverless)
 #   -e operator_wait_retries=60 -e operator_wait_delay=10   CRD / CSV を待つ回数と間隔 (秒)
 #
@@ -24,8 +24,8 @@
   tasks:
     - name: site を指定する
       ansible.builtin.assert:
-        that: site in ['A', 'B', 'C', 'DH']
-        fail_msg: "-e site=A|B|C|DH を指定してください"
+        that: site in ['A', 'B', 'C', 'DH', 'F']
+        fail_msg: "-e site=A|B|C|DH|F を指定してください"
 
     - name: このサイトに入れる Operator
       ansible.builtin.set_fact:

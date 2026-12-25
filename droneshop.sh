@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# droneshop.sh — quarkusdroneshop 4 クラスタ (A / B / C / DH) 一括運用ラッパー
+# droneshop.sh — quarkusdroneshop 4 クラスタ (A / B / C / DH) + 工場 (F) 一括運用ラッパー
 #
 #   ./droneshop.sh init                   対話で4クラスタを登録し clusters.env を作成 (パスワードは保存しない)
 #   ./droneshop.sh up         [opts]      構築 (ミドルウェア → Skupper → CI/CD → データプロダクト → RHDH …)
@@ -20,7 +20,7 @@
 #   ./droneshop.sh stages                 ステージ一覧
 #
 # 共通オプション:
-#   --site A,B,C,DH     対象サイトを絞る           (既定: clusters.env の SITES)
+#   --site A,B,C,DH,F   対象サイトを絞る           (既定: clusters.env の SITES。F は SITE_F_API があれば加わる)
 #   --only s1,s2        指定ステージだけ実行
 #   --skip s1,s2        指定ステージを飛ばす
 #   --from stage        指定ステージから再開 (失敗後の再実行用)
@@ -52,7 +52,7 @@ CONFIG_FILE="${DRONESHOP_CONFIG:-$ROOT_DIR/clusters.env}"
 DEMO_NS="quarkusdroneshop-demo"
 CICD_NS="quarkusdroneshop-cicd"
 RHDH_NS="quarkusdroneshop-rhdh"
-ALL_SITES="A B C DH"
+ALL_SITES="A B C DH F"
 
 # 色: 実行コマンド=緑 / コメント・見出し=青 / エラー=赤 / 警告と結果=オレンジ
 # 端末に出すときだけ色を付ける (ログファイルやパイプには、制御文字を入れない)。NO_COLOR=1 で無効、FORCE_COLOR=1 で強制
@@ -116,6 +116,15 @@ case "$CMD" in keychain|-h|--help|help|"") ;; *) resolve_keychain_vars || exit 1
 : "${APPS_B:=qdca10 qdca10pro inventory}"
 : "${APPS_C:=homeofficebackend homeoffice-ui homecustomer-ui}"
 : "${APPS_DH:=}"
+: "${APPS_F:=factory}"
+: "${FACTORY_DEMO:=1}"   # 工場デモ (A の production-control、工場の factory、サイト間の複製)。0 で無効
+# 工場クラスタ (F) は、SITE_F_API を設定すると対象に加わる。無い間は、factory (模擬工場) を B で動かし、そのデータを工場のデータとする
+if [ -n "${SITE_F_API:-}" ]; then
+    case " $SITES " in *" F "*) ;; *) SITES="$SITES F" ;; esac
+    FACTORY_SITE=F
+else
+    FACTORY_SITE=B
+fi
 : "${KEYCLOAK_SITES:=A B C DH}"
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
@@ -124,7 +133,7 @@ case "$CMD" in keychain|-h|--help|help|"") ;; *) resolve_keychain_vars || exit 1
 # ----------------------------------------------------------------------------
 # サイト関連ヘルパー
 # ----------------------------------------------------------------------------
-valid_site() { case "$1" in A|B|C|DH) return 0 ;; *) return 1 ;; esac; }
+valid_site() { case "$1" in A|B|C|DH|F) return 0 ;; *) return 1 ;; esac; }
 site_cfg()   { local v="SITE_${1}_${2}"; echo "${!v:-}"; }
 # SITE_<X>_KUBECONFIG を指定すると、既存の kubeconfig (例: ~/.kube/config) をそのまま使う
 # (パスワード/トークンを clusters.env に書かずに済む)。未指定なら .droneshop/ 配下に専用ファイルを作る
@@ -141,10 +150,17 @@ site_kc()    {
     if [ ! -e "$p" ] && [ "${p##*/}" = "kubeconfig-$1" ] && [ -f "$STATE_DIR/kubeconfig-$1" ]; then p="$STATE_DIR/kubeconfig-$1"; fi
     echo "$p"
 }
-site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; esac; }
+site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; F) echo fsite ;; esac; }
 site_apps()  {
     local v="APPS_$1" base a out=""
     base="${!v:-}"
+    if [ "$FACTORY_DEMO" = 1 ]; then
+        case "$1" in
+            A) in_list production-control "$base" || base="$base production-control"
+               ;;
+            B) [ "$FACTORY_SITE" = B ] && ! in_list factory "$base" && base="$base factory" ;;
+        esac
+    fi
     if [ -n "$OPT_APPS" ]; then
         for a in $OPT_APPS; do
             case " $base " in *" $a "*) out="$out $a" ;; esac
@@ -469,6 +485,10 @@ do_stage() {
             in_site "$site" env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False ansible-playbook "$ROOT_DIR/playbooks/operators.yml" -e "site=$site" ;;
         # Apicurio の全体の互換性ルール (BACKWARD)。ルールが無いと、古いデータを読めないスキーマが登録できてしまう。届かなければ警告だけ
         registry-rules) in_site "$site" "$SCRIPTS/apicurio-compat-rule.sh" ;;
+        factory-platform) in_site "$site" env FACTORY_SITE="$FACTORY_SITE" ASSUME_YES=1 "$SCRIPTS/factory-demo.sh" platform --site F --apply ;;
+        factory-link|factory-prepare)
+            if [ "$FACTORY_DEMO" != 1 ]; then warn "  $site: FACTORY_DEMO=0 のため、飛ばします"; return 0; fi
+            factory_stage "${stage#factory-}" "$site" ;;
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
@@ -611,6 +631,21 @@ do_stage() {
     esac
 }
 
+# 工場デモのサイト間の接続と準備。他サイトのレジストリの URL は、ここで調べて渡す
+factory_stage() {
+    local action="$1" site="$2" dc="" factory="" backoffice=""
+    if [ "$action" = link ] && [ "$DRY_RUN" != 1 ]; then
+        case "$site" in
+            F) dc="$(apicurio_url_of A)" || { warn "  F: A のレジストリの URL を取得できません"; return 1; } ;;
+            B) dc="$(apicurio_url_of A)" || { warn "  B: A のレジストリの URL を取得できません"; return 1; } ;;
+            A) backoffice="$(apicurio_url_of B)" || { warn "  A: B のレジストリの URL を取得できません"; return 1; }
+               factory="$(apicurio_url_of "$FACTORY_SITE")" || { warn "  A: 工場 ($FACTORY_SITE) のレジストリの URL を取得できません"; return 1; } ;;
+        esac
+    fi
+    in_site "$site" env ASSUME_YES=1 FACTORY_SITE="$FACTORY_SITE" DC_REGISTRY_URL="$dc" FACTORY_REGISTRY_URL="$factory" \
+        BACKOFFICE_REGISTRY_URL="$backoffice" "$SCRIPTS/factory-demo.sh" "$action" --site "$site" --apply
+}
+
 # RHDH が参照する A/B/C の SA トークンを更新 (developer-hub.sh system-token をサイト別 kubeconfig で実行)
 rhdh_system_token() {
     local dh="$1" s extra=""
@@ -671,10 +706,10 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C registry-rules:A,B,C skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,A,B gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:A,B,F rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
-PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C cicd-down:A,B,C skupper-down:DH,A,B,C platform-down:A,B,C"
+PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
 
@@ -1178,7 +1213,7 @@ cmd_init() {
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
     cur_server="$(oc whoami --show-server 2>/dev/null || true)"
 
-    echo "4 クラスタを登録します。使わないサイトは API URL を空 Enter でスキップ。"
+    echo "クラスタを登録します (A / B / C / DH と、あれば工場の F)。使わないサイトは API URL を空 Enter でスキップ。"
     [ -f "$CONFIG_FILE" ] && warn "既存の $CONFIG_FILE は clusters.env.bak に退避し、SITE_* 以外の設定は引き継ぎます。"
     echo
 
@@ -1186,6 +1221,7 @@ cmd_init() {
         case "$site" in
             A) label="A  (web / counter)" ;; B) label="B  (qdca10 / qdca10pro / inventory)" ;;
             C) label="C  (homeoffice)" ;;   DH) label="DH (RHDH / OpenMetadata / AI Agent)" ;;
+            F) label="F  (工場。無ければ空 Enter。模擬工場は B で動く)" ;;
         esac
         local def; def="$(site_cfg "$site" API)"
         read -rp "[$label] API URL${def:+ [$def]}: " api

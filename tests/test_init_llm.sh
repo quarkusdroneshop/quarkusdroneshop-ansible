@@ -8,8 +8,8 @@ mkdir "$W/bin" "$W/state"
 printf '#!/bin/bash\ncase "$*" in "whoami --show-server") echo x ;; esac\n' > "$W/bin/oc"; chmod +x "$W/bin/oc"
 API="https://api.ocp.aaaaa.sandbox1.opentlc.com:6443"
 KEY="SECRET-LLM-KEY-777"
-# 入力: A の URL、認証 1 (ブラウザ)、B・C・DH は空、ディスクサイズ空、そのあと LLM の質問 ($1...)
-run() { local cfg="$1"; shift; { printf '%s\n1\n\n\n\n\n' "$API"; printf '%s\n' "$@"; } | env PATH="$W/bin:$PATH" DRONESHOP_STATE_DIR="$W/state" "$ROOT/droneshop.sh" init --config "$cfg" 2>&1; }
+# 入力: A の URL、認証 1 (ブラウザ)、B・C・DH・F は空、ディスクサイズ空、そのあと LLM の質問 ($1...)
+run() { local cfg="$1"; shift; { printf '%s\n1\n\n\n\n\n\n' "$API"; printf '%s\n' "$@"; } | env PATH="$W/bin:$PATH" DRONESHOP_STATE_DIR="$W/state" "$ROOT/droneshop.sh" init --config "$cfg" 2>&1; }
 
 o="$(run "$W/g.env" 1 6)"
 check "1 (GPU): ENABLE_GPU=1 と ENSURE_HOURS を clusters.env に書く" bash -c "grep -q '^ENABLE_GPU=1' '$W/g.env' && grep -q '^ENSURE_HOURS=6' '$W/g.env'"
