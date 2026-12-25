@@ -14,6 +14,9 @@ metadata:
   name: droneshopdb
   namespace: quarkusdroneshop-demo
 spec:
+  # PGO の自動判定に任せない。クラスタの再起動直後に「OpenShift ではない」と判定されると、
+  # fsGroup が付いて SCC に拒否され、DB が起動できない。
+  openshift: true
   image: registry.developers.crunchydata.com/crunchydata/crunchy-postgres:ubi9-17.7-2547
   postgresVersion: 17
   instances:
