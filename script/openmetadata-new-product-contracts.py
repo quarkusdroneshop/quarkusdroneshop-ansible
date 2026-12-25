@@ -17,19 +17,19 @@ NAMESPACE = "quarkusdroneshop"
 
 # 名前: (アプリ, ドメイン, キー, 鮮度の秒, 説明, 品質の条件)
 PRODUCTS = {
-    "delivery-estimate": ("production-control", "生産管理", ["whiteQty", "redQty"], 5, "白と赤の数の組み合わせごとの納期見込み",
+    "delivery-estimate": ("production-control", "ProductionControl", ["whiteQty", "redQty"], 5, "白と赤の数の組み合わせごとの納期見込み",
                           ["数量は 0 以上", "expiresAt は calculatedAt より後", "acceptable が true なら earliestDueAt がある"]),
-    "production-plan": ("production-control", "生産管理", ["workOrderId"], 5, "指図ごとの生産計画",
+    "production-plan": ("production-control", "ProductionControl", ["workOrderId"], 5, "指図ごとの生産計画",
                         ["plannedEndAt は plannedStartAt 以降", "attempt は 1 以上"]),
-    "production-result": ("production-control", "生産管理", ["workOrderId"], 5, "指図ごとの生産実績",
+    "production-result": ("production-control", "ProductionControl", ["workOrderId"], 5, "指図ごとの生産実績",
                           ["goodQty と defectQty は 0 以上"]),
-    "parts-catalog": ("production-control", "生産管理", ["partId"], None, "部品と組み合わせの条件",
+    "parts-catalog": ("production-control", "ProductionControl", ["partId"], None, "部品と組み合わせの条件",
                       ["price と extraSeconds は 0 以上"]),
-    "process-progress": ("factory", "製造", ["workOrderId"], 5, "工程の開始・完了・失敗",
+    "process-progress": ("factory", "Manufacturing", ["workOrderId"], 5, "工程の開始・完了・失敗",
                          ["phase は開始・完了・失敗のいずれか"]),
-    "equipment-status": ("factory", "製造", ["equipmentId"], 5, "設備の状態", []),
-    "warehouse-stock": ("factory", "製造", ["slot"], 5, "倉庫の棚ごとの在庫 (空きは color が null)", []),
-    "parts-stock": ("inventory", "生産管理", ["partId"], 5, "オプション部品の在庫",
+    "equipment-status": ("factory", "Manufacturing", ["equipmentId"], 5, "設備の状態", []),
+    "warehouse-stock": ("factory", "Manufacturing", ["slot"], 5, "倉庫の棚ごとの在庫 (空きは color が null)", []),
+    "parts-stock": ("inventory", "ProductionControl", ["partId"], 5, "オプション部品の在庫",
                     ["quantity と restockSeconds は 0 以上"]),
     "order-tracking": ("counter", "受注", ["orderId"], 5, "注文ごとの工程と配送の状況", []),
 }
