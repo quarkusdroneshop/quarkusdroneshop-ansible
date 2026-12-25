@@ -1,4 +1,4 @@
-# Droneshop Runner を、コンテナ (Podman) で動かすためのイメージ。中身は、道具 (oc・aws・git・python3) だけ。
+# Droneshop Runner を、コンテナ (Podman) で動かすためのイメージ。中身は、道具 (oc・aws・git・python3・JDK 21・Maven など) だけ。
 # Runner と droneshop.sh のコードは、イメージに入れず、実行のときに、ホストのディレクトリをマウントして使う (runner.sh start)。
 #   build:  ./runner.sh build
 # Docker Hub のレート制限を避けるため、Red Hat のレジストリのイメージを使う。
@@ -38,6 +38,10 @@ RUN dnf install -y --setopt=install_weak_deps=0 python3-pip && dnf clean all \
     && ln -sf /opt/app-root/bin/ansible /usr/local/bin/ansible \
     && ln -sfn /tmp/workspace /opt/workspace \
     && mkdir -p /home/runner && chmod 1777 /home/runner && rm -rf /tmp/ansible-local /tmp/ansible-remote
+# aiagent ステージが business-api を mvn でビルドする (Java 21。mvnw は、リポジトリに無い)
+RUN dnf install -y --setopt=install_weak_deps=0 java-21-openjdk-devel maven-openjdk21 && dnf clean all \
+    && mvn -version
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 COPY sudo-shim.sh /usr/local/bin/sudo
 RUN chmod 755 /usr/local/bin/sudo
 
