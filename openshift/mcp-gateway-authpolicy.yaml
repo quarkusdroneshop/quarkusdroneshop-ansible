@@ -25,6 +25,14 @@ spec:
               value: admin
     response:
       success:
+        # 監査ログ (mcp-server が出力) 用に、認証した利用者を渡す。クライアントが送った同名のヘッダーは上書きする
+        headers:
+          x-auth-sub:
+            plain:
+              selector: auth.identity.sub
+          x-auth-username:
+            plain:
+              selector: auth.identity.preferred_username
         filters:
           identity:
             json:

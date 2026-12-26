@@ -19,6 +19,9 @@ DH クラスターの orchestrator API を、Red Hat Connectivity Link (Kuadrant
 (Keycloak `ai-agent` レルムの JWT。orchestrator の入口と同じ) と認可 (レルムロール `admin` を持つ利用者だけ) を適用する。証明書と DNSRecord の扱いは `agent` と同じ
 (証明書が無いときは `COPY_DEFAULT_CERT=1`)。ドメインサービスの REST / GraphQL API は載せない。レート制限は、下の不具合のため適用しない。
 
+監査ログは 2 か所で見る。誰が何を呼んだかは mcp-server のログ (`"event": "mcp_audit"` の行)、
+拒否された呼び出し (401 / 403) は Gateway の Pod のアクセスログ。
+
 ## 使い分け (重要)
 
 **Datamesh Console のブラウザは、この Gateway を使わない。** 従来の Route
