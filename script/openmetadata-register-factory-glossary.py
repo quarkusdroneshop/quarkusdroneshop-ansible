@@ -148,9 +148,18 @@ def register(call, apply):
                 print(f"  とばす    紐付け {name} → {kind} {product} (ありません)")
                 continue
             tagged = any(t.get("tagFQN") == f"{GLOSSARY}.{name}" for t in asset.get("tags") or [])
-            step(f"紐付け {name} → {kind} {product}", tagged,
-                 lambda: call("PUT", f"glossaryTerms/{found[name]['id']}/assets/add",
-                              {"assets": [{"id": asset["id"], "type": kind}]}))
+            def attach(asset=asset, kind=kind, name=name, product=product):
+                # 資産のタグを、直接書き換える (用語の assets/add は非同期で、データプロダクトに効かないことがあったため)
+                tag = {"tagFQN": f"{GLOSSARY}.{name}", "source": "Glossary", "labelType": "Manual", "state": "Confirmed"}
+                path = "dataProducts" if kind == "dataProduct" else "topics"
+                tags = asset.get("tags") or []
+                op = [{"op": "add", "path": "/tags/-", "value": tag}] if tags else [{"op": "add", "path": "/tags", "value": [tag]}]
+                call("PATCH", f"{path}/{asset['id']}", op)
+                after = call("GET", f"{path}/{asset['id']}", params={"fields": "tags"})
+                if not any(t.get("tagFQN") == tag["tagFQN"] for t in after.get("tags") or []):
+                    sys.exit(f"紐付けを書いたのに、タグに載っていません: {kind} {product} ← {name}")
+                return after
+            step(f"紐付け {name} → {kind} {product}", tagged, attach)
     return done
 
 
