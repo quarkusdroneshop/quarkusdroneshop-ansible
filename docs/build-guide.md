@@ -81,6 +81,7 @@ datamesh-ai-agent-platform/  quarkusdroneshop-counter/ など各アプリ
 | `DISK_SIZE_GB` | 未設定 | ノードのディスクをこのサイズまで広げる。`SITE_<X>_AWS_PROFILE` が必要 |
 | `FACTORY_DEMO` | `1` | 工場デモを含める |
 | `ENABLE_AIAGENT` | `1` | AI Agent を配備する |
+| `ENABLE_MCP_GATEWAY` | `0` | `1` で MCP の Gateway を作る (**インターネットに公開されます**。デフォルトの証明書をコピーします) |
 | `ENABLE_GPU` | `0` | `1` で GPU を確保する (**課金が始まります**) |
 | `LLM_API_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY` | 未設定 | 外部の LLM API |
 | `GITHUB_TOKEN` | 未設定 | 未設定なら `gh auth token` を使う |

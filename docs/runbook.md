@@ -166,6 +166,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | 17 | `openmetadata` | DH | `openmetadata.sh deploy` |
 | 18 | `gpu` | DH | `ENABLE_GPU=1` のときのみ (既定は飛ばす)。`gpu-acquire.sh` で、Qwen4 の GPU を確保する (米国のクラスター → APAC の EC2)。APAC で確保したときは、接続先を `LLM_API_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` に設定し、応答を待つ (数十分)。`LLM_API_BASE_URL` を指定済みなら、飛ばす。GPU の課金が始まる (自動終了: `ENSURE_HOURS`、既定 4 時間)。APAC には `SITE_DH_AWS_PROFILE` (または `AWS_PROFILE`) が要る |
 | 19 | `aiagent` | DH | `ENABLE_AIAGENT=1` のときのみ。`gpu` ステージで APAC に確保した記録 (`.droneshop/gpu-llm.env`) があれば、その接続先を、LLM として使う (`--only aiagent` の再実行でも) |
+| 19b | `gateway` | DH | `ENABLE_MCP_GATEWAY=1` のときのみ (既定は飛ばす)。`connectivitylink.sh setup` と `deploy` で、MCP の Gateway を作る。インターネットに公開され、デフォルトのワイルドカード証明書 (秘密鍵を含む) を `connectivitylink` にコピーする |
 
 `down` には、最初に `gpu-down` があります。APAC の EC2 の記録 (`.droneshop/gpu-llm.env`) があれば、`gpu-ec2-vllm.sh down` で終了します (クラスターの外にあるため、クラスターを消しても残り、課金が続くからです)。AWS の認証情報が無ければ、課金が続くと警告します。
 

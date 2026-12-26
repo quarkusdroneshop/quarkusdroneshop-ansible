@@ -590,6 +590,11 @@ do_stage() {
                 if [ "$DRY_RUN" = 1 ] || ! oc_site "$site" get istag "$img:dev" -n ai-agent-platform &>/dev/null; then missing=1; fi
             done
             if [ "$missing" = 1 ]; then in_site "$site" "$SCRIPTS/aiagent.sh" build-agent || return 1; fi ;;
+        gateway)
+            # MCP の入口はインターネットに公開され、デフォルトのワイルドカード証明書 (秘密鍵を含む) をコピーするので、指定したときだけ作る
+            if [ "${ENABLE_MCP_GATEWAY:-0}" != 1 ]; then warn "  ENABLE_MCP_GATEWAY!=1 のためスキップ (MCP の Gateway を作るときは ENABLE_MCP_GATEWAY=1)"; return 0; fi
+            in_site "$site" "$SCRIPTS/connectivitylink.sh" setup || return 1
+            in_site "$site" env COPY_DEFAULT_CERT=1 "$SCRIPTS/connectivitylink.sh" deploy || return 1 ;;
         # ---------------- redeploy ----------------
         skupper-retoken)
             if [ "$site" = DH ]; then
@@ -706,7 +711,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH secrets:DH automation:A,B,C,DH gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"

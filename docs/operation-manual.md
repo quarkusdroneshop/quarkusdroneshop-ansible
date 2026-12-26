@@ -446,6 +446,7 @@ AI Agent が使う、外部 LLM の接続先 (URL とモデル名) です。**AP
 | 21 | `console` | DH | Data Mesh Console (ビルドと配備) |
 | 22 | `gpu` | DH | `ENABLE_GPU=1` のときだけ (課金が始まります) |
 | 23 | `aiagent` | DH | `ENABLE_AIAGENT=1` のとき |
+| 23b | `gateway` | DH | `ENABLE_MCP_GATEWAY=1` のときだけ (インターネットに公開されます) |
 | 24 | `secrets` | (ステージの中で決まる) | 必要な Secret の確認と、足りないものの作成 |
 | 25 | `automation` | A・B・C | データプロダクトのリリース (検査・Argo CD の Sync) |
 | 26 | `gitops` | DH | DH のアプリ (Console など) の Argo CD |
