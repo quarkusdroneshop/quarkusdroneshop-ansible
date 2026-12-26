@@ -81,7 +81,7 @@ echo "OpenShift にログイン済み: $(oc whoami)"
 source "${SCRIPT_DIR}/lib/cluster-guard.sh"; cluster_guard
 
 setup() {
-    oc new-project "$NAMESPACE"
+    oc get namespace "$NAMESPACE" &>/dev/null || oc new-project "$NAMESPACE"
     oc project "$NAMESPACE"
 
     # Operator の導入は Ansible (droneshop.sh up の operators ステージ)。ここでは入れない
@@ -94,12 +94,32 @@ setup() {
     # kuadrant-operator は AuthPolicy/RateLimitPolicy を Accepted にはするが、
     # この Kuadrant CR (Authorino/Limitador を実際に起動するトップレベルリソース) が
     # 無いといつまでも Enforced=False (MissingResource: kuadrant is not installed) のまま。
+    # Kuadrant は Gateway API の実装 (Istio) が無いと Ready にならない。GatewayClass を先に作ると、
+    # OpenShift が Service Mesh の Operator と Istio を入れる。
+    echo -e "${BLUE}GatewayClass を用意しています (Istio が自動で入ります)...${RESET}"
+    printf '%s\n' 'apiVersion: gateway.networking.k8s.io/v1' 'kind: GatewayClass' 'metadata: {name: openshift-gateway}' \
+        'spec: {controllerName: openshift.io/gateway-controller/v1}' | oc apply -f -
+    oc wait --for=condition=Accepted gatewayclass/openshift-gateway --timeout=600s
+
     echo -e "${BLUE}Kuadrant 本体(Authorino/Limitador)を起動中...${RESET}"
     oc apply -f "$REPO_ROOT/openshift/kuadrant.yaml"
 
     echo -e "${BLUE}Kuadrant の準備を待っています...${RESET}"
+    local i=0 restarted=0 message
     until [ "$(oc get kuadrant kuadrant -n openshift-operators -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = "True" ]; do
-        sleep 10
+        i=$((i + 1))
+        if [ "$i" -gt 60 ]; then
+            echo -e "${RED}  Kuadrant が Ready になりません: oc get kuadrant kuadrant -n openshift-operators -o yaml${RESET}"
+            exit 1
+        fi
+        # Operator は起動したときに Istio の有無を調べる。後から入った場合は、再起動すると見つける
+        message="$(oc get kuadrant kuadrant -n openshift-operators -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' 2>/dev/null || true)"
+        if [ "$restarted" = 0 ] && [[ "$message" == *"Gateway API provider"* ]]; then
+            echo -e "${YELLOW}  Kuadrant の Operator を再起動して、Istio を認識させます${RESET}"
+            oc delete pod -n openshift-operators -l control-plane=controller-manager,app=kuadrant
+            restarted=1
+        fi
+        sleep "${KUADRANT_POLL_SECONDS:-10}"
     done
     echo -e "${GREEN}  → Kuadrant Ready${RESET}"
 }
