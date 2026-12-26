@@ -26,7 +26,7 @@ spec:
           - "ReadWriteOnce"
         resources:
           requests:
-            storage: 2Gi
+            storage: 5Gi
       resources:
         limits:
           cpu: 300m

@@ -4,6 +4,8 @@ metadata:
   name: droneshopdb
   namespace: {{ project_namespace }}
 spec:
+  # PGO の自動判定に任せない (再起動直後の誤判定で fsGroup が付き、DB が起動できなくなる)
+  openshift: true
   backups:
     pgbackrest:
       image: registry.connect.redhat.com/crunchydata/crunchy-pgbackrest@sha256:ccd5291f05c5d47345f32033840c4830e10a0e507c8e57f59b0271caccc37841
@@ -25,7 +27,8 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 1Gi
+            # WAL だけで 1GB 前後になる (1Gi では満杯になって DB が止まった)
+            storage: 5Gi
   port: 5432
   postgresVersion: {{ postgres_version }}
   users:
