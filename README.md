@@ -27,6 +27,9 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 
 ## クイックスタート (`droneshop.sh`)
 
+- [構築ガイド](docs/build-guide.md) — プロビジョニングの方法と、構築の手順
+- [Runner の使い方](docs/runner.md) — ブラウザーから構築する
+
 4 クラスター (A / B / C / DH) の構築は、`droneshop.sh` で行います。詳しくは [運用手順書](docs/runbook.md) を参照してください。
 
 ```bash

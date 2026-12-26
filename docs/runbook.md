@@ -86,7 +86,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | `SITES` | `A B C DH` | 使うサイト (例: `"A B C"` で DH を除外) |
 | `APPS_A` / `APPS_B` / `APPS_C` | 上表のとおり | サイトごとに Pipeline で配備するアプリ |
 | `KEYCLOAK_SITES` | `A B C DH` | Keycloak を構築するサイト (構築済みなら自動スキップ) |
-| `ENABLE_AIAGENT` | `0` | `1` で `up` 時に AI Agent Platform も配備 |
+| `ENABLE_AIAGENT` | `1` | `0` で AI Agent Platform の配備を飛ばす |
 | `GITHUB_TOKEN` | 未設定 | 未設定なら `gh auth token`、無ければ deploy 中に入力 |
 | `POSTGRESQL_PASSWORD` / `OPENMETADATA_JWT_TOKEN` | 未設定 | `ENABLE_AIAGENT=1` のとき入力待ちを避けるために設定 |
 | `ASITE_APICURIO_REGISTRY_URL` ほか | 自動取得 | データプロダクトのクロスサイト設定 (取得できない場合に指定) |

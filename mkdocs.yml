@@ -2,6 +2,8 @@ site_name: 'Ansible Deployment'
 docs_dir: docs
 nav:
   - ホーム: index.md
+  - 構築ガイド: build-guide.md
+  - Runner の使い方: runner.md
   - 運用手順書: runbook.md
   - プロビジョニング実行の改善 (設計): provisioning-console-design.md
   - Connectivity Link: connectivity-link.md
