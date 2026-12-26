@@ -30,6 +30,7 @@ HAS_TLS=1 run; rc=$?; check "deploy が成功する" [ "$rc" = 0 ]
 check "ホスト名は apps ドメインの下" has 'mcp.apps.ocp.example.com'
 check "DNSRecord を作る" has 'dnsName: mcp.apps.ocp.example.com.'
 check "ドメインサービスの API は載せない" no 'api-inventory\|api-https\|api.apps.ocp.example.com'
+check "admin ロールだけを許可する" has 'value: admin'
 check "レート制限は適用しない" no 'kind: RateLimitPolicy'
 check "証明書があればコピーしない" no 'kind": *"Secret'
 COPY_DEFAULT_CERT=1 run; check "指定したときは証明書をコピーする" has '"name": "mcp-gateway-tls"'

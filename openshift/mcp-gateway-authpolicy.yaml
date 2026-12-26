@@ -1,8 +1,6 @@
-# 認証は Keycloak (realm: drone-platform) に全任せする。
-# issuerUrl を指定するだけで Authorino が Keycloak の JWKS を自動解決し、
-# トークンの署名検証を行う。Gateway 層はここで「誰であるか」までを確認し、
-# 「そのユーザーがどの Tool を叩けるか」の認可判断は行わない
-# (Planner Agent 後段の OPA Policy Engine の責務)。
+# 認証は Keycloak (realm: ai-agent) の JWT。issuerUrl を指定すると、Authorino が JWKS を解決して署名を検証する。
+# 認可は、レルムロール admin を持つ利用者だけを許可する (Console の承認と同じ基準)。持たない場合は 403。
+# ツールごとに分けるときは、ここに条件を足す。
 apiVersion: kuadrant.io/v1
 kind: AuthPolicy
 metadata:
@@ -18,6 +16,13 @@ spec:
       keycloak-oidc:
         jwt:
           issuerUrl: "https://__KEYCLOAK_HOST__/realms/ai-agent"
+    authorization:
+      admin-only:
+        patternMatching:
+          patterns:
+            - selector: auth.identity.realm_access.roles
+              operator: incl
+              value: admin
     response:
       success:
         filters:
