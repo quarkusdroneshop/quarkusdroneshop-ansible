@@ -12,7 +12,7 @@
 #
 # Usage:
 #   ./script/connectivitylink.sh setup     - rhcl-operator の確認と Kuadrant の起動 (Operator は Ansible が入れる)
-#   ./script/connectivitylink.sh deploy    - Gateway/HTTPRoute/AuthPolicy/RateLimitPolicy デプロイ
+#   ./script/connectivitylink.sh deploy    - Gateway/HTTPRoute/AuthPolicy デプロイ (MCP の入口)
 #   ./script/connectivitylink.sh agent     - (DH) orchestrator API を Gateway 配下に置く (agent-gateway)
 #   ./script/connectivitylink.sh status    - MCP Gateway ステータス確認
 #   ./script/connectivitylink.sh cleanup   - MCP Gateway 関連リソースの削除
@@ -38,9 +38,7 @@ NAMESPACE="connectivitylink"
 # namespace にデプロイされる。Gateway とは別 namespace のため、
 # ReferenceGrant によるクロス namespace backendRef 許可が必要。
 APP_NAMESPACE="ai-agent-platform"
-# ドメインサービス(counter/web/qdca10/qdca10pro/inventory/homeoffice-backend 等)の
-# REST/GraphQL API 本体がデプロイされる namespace。サイト(A/B/C)ごとに稼働している
-# サービスは異なるが、namespace 名自体はどのサイトも同じ。
+# 以前の版がドメインサービスの API 用に作ったものを、cleanup で消すための namespace
 DOMAIN_APP_NAMESPACE="quarkusdroneshop-demo"
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
@@ -48,7 +46,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 usage() {
     echo -e "${YELLOW}使用方法:${RESET}"
     echo "  $0 setup                  rhcl-operator の確認と Kuadrant の起動 (Operator は Ansible が入れる)"
-    echo "  $0 deploy                 Gateway/HTTPRoute/AuthPolicy/RateLimitPolicy デプロイ"
+    echo "  $0 deploy                 Gateway/HTTPRoute/AuthPolicy デプロイ (MCP の入口)"
     echo "  $0 agent                  (DH) orchestrator API を Gateway 配下に置く"
     echo "  $0 status                 MCP Gateway ステータス確認"
     echo "  $0 cleanup                MCP Gateway 関連リソースの削除"
@@ -82,8 +80,6 @@ fi
 echo "OpenShift にログイン済み: $(oc whoami)"
 source "${SCRIPT_DIR}/lib/cluster-guard.sh"; cluster_guard
 
-DOMAIN_NAME=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}' | cut -d'.' -f2-)
-
 setup() {
     oc new-project "$NAMESPACE"
     oc project "$NAMESPACE"
@@ -108,6 +104,44 @@ setup() {
     echo -e "${GREEN}  → Kuadrant Ready${RESET}"
 }
 
+# Gateway の証明書。無ければ COPY_DEFAULT_CERT=1 でデフォルトのワイルドカード証明書 (openshift-ingress) をコピーする
+# (秘密鍵を複製するため、明示したときだけ)。
+ensure_tls_secret() { # secret
+    oc get secret "$1" -n "$NAMESPACE" &>/dev/null && return 0
+    if [ "${COPY_DEFAULT_CERT:-0}" != 1 ]; then
+        echo -e "${RED}  Secret $1 が無いため中止します。用意するか COPY_DEFAULT_CERT=1 を付けてください${RESET}"; exit 1
+    fi
+    local sec
+    sec="$(oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}' 2>/dev/null)"
+    sec="${sec:-router-certs-default}"
+    echo -e "${YELLOW}  デフォルトの証明書 (${sec}) を $1 にコピーします${RESET}"
+    oc get secret "$sec" -n openshift-ingress -o json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print(json.dumps({"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/tls","metadata":{"name":sys.argv[1],"namespace":sys.argv[2]},"data":{"tls.crt":d["data"]["tls.crt"],"tls.key":d["data"]["tls.key"]}}))' "$1" "$NAMESPACE" | oc apply -f -
+}
+
+# Gateway は専用の LoadBalancer を持つため、ワイルドカード DNS (ルーター宛) ではなく、
+# このホスト名だけを Gateway の ELB に向ける DNSRecord が必要 (openshift-ingress の DNS operator が Route53 に反映)。
+ensure_dns_record() { # record host gateway
+    local elb
+    until elb="$(oc get gateway "$3" -n "$NAMESPACE" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null)"; [ -n "$elb" ]; do sleep 5; done
+    oc apply -f - <<EOF
+apiVersion: ingress.operator.openshift.io/v1
+kind: DNSRecord
+metadata:
+  name: $1
+  namespace: openshift-ingress
+  labels: {app: $3, managed-by: connectivitylink.sh}
+spec:
+  dnsName: $2.
+  recordType: CNAME
+  recordTTL: 30
+  dnsManagementPolicy: Managed
+  targets: ["${elb}"]
+EOF
+}
+
 deploy() {
     oc project "$NAMESPACE"
 
@@ -118,22 +152,24 @@ deploy() {
         exit 1
     fi
     echo -e "${GREEN}  Keycloak Host: ${keycloak_host}${RESET}"
-    echo -e "${GREEN}  Cluster Domain: ${DOMAIN_NAME}${RESET}"
+    # ホスト名は apps ドメインの下に置く (デフォルトのワイルドカード証明書と DNS がこのドメインを前提にしている)
+    local apps_domain
+    apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
+    echo -e "${GREEN}  Cluster Domain: ${apps_domain}${RESET}"
+
+    ensure_tls_secret mcp-gateway-tls
 
     echo -e "${BLUE}MCP Gateway (GatewayClass/Gateway) を適用中...${RESET}"
-    sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
+    sed -e "s/__DOMAIN_NAME__/${apps_domain}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
         "$REPO_ROOT/openshift/mcp-gateway.yaml" | oc apply -f -
 
-    echo -e "${YELLOW}  ※ Gateway の TLS には Secret 'mcp-gateway-tls' (namespace: $NAMESPACE) が必要です。${RESET}"
-    echo -e "${YELLOW}    未作成の場合は事前に certificate/Secret を用意してください (例: cert-manager 等)。${RESET}"
+    ensure_dns_record mcp-gateway-mcp "mcp.${apps_domain}" mcp-gateway
 
     # mcp-server (AI Agent Platform) はオプションのコンポーネントで、全サイトに
-    # デプロイされるとは限らない。無い場合はこの部分だけスキップし、Gateway 本体
-    # (AuthPolicy/RateLimitPolicy によるガードレールと、ドメインサービス API の
-    # HTTPRoute)は全サイト共通で適用を続ける。
+    # デプロイされるとは限らない。無い場合はこの部分だけスキップする。
     if oc get namespace "$APP_NAMESPACE" &>/dev/null; then
         echo -e "${BLUE}MCP HTTPRoute を適用中...${RESET}"
-        sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" -e "s/__APP_NAMESPACE__/${APP_NAMESPACE}/g" \
+        sed -e "s/__DOMAIN_NAME__/${apps_domain}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" -e "s/__APP_NAMESPACE__/${APP_NAMESPACE}/g" \
             "$REPO_ROOT/openshift/mcp-httproute.yaml" | oc apply -f -
 
         echo -e "${BLUE}ReferenceGrant (${APP_NAMESPACE} 側でクロス namespace backendRef を許可) を適用中...${RESET}"
@@ -147,37 +183,12 @@ deploy() {
     sed -e "s/__KEYCLOAK_HOST__/${keycloak_host}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
         "$REPO_ROOT/openshift/mcp-gateway-authpolicy.yaml" | oc apply -f -
 
-    echo -e "${BLUE}RateLimitPolicy を適用中...${RESET}"
-    sed "s/__NAMESPACE__/${NAMESPACE}/g" "$REPO_ROOT/openshift/mcp-gateway-ratelimitpolicy.yaml" | oc apply -f -
+    # レート制限 (openshift/mcp-gateway-ratelimitpolicy.yaml) は適用しない。ユーザー単位の条件は、RHCL 1.4.3 の
+    # 不具合で接続が切れる (docs/connectivity-link.md)。
 
     echo -e "${GREEN}MCP Gateway のデプロイが完了しました。${RESET}"
 
-    # ── ここから REST/GraphQL API 連携 (api.<domain> 経由) ──
-    if ! oc get namespace "$DOMAIN_APP_NAMESPACE" &>/dev/null; then
-        echo -e "${YELLOW}  namespace '$DOMAIN_APP_NAMESPACE' が見つからないため、ドメインサービス API の HTTPRoute はスキップします。${RESET}"
-        return 0
-    fi
-
-    echo -e "${BLUE}ReferenceGrant (${DOMAIN_APP_NAMESPACE} 側でクロス namespace backendRef を許可) を適用中...${RESET}"
-    sed -e "s/__NAMESPACE__/${NAMESPACE}/g" -e "s/__APP_NAMESPACE__/${DOMAIN_APP_NAMESPACE}/g" \
-        "$REPO_ROOT/openshift/mcp-httproute-referencegrant.yaml" | oc apply -f -
-
-    # サイト(A/B/C)によって稼働しているドメインサービスは異なる。存在しない
-    # Service を backendRef にする HTTPRoute は Accepted=True/ResolvedRefs=False の
-    # まま無害に残るだけなので、3サイト分すべて適用してよい。
-    echo -e "${BLUE}ドメインサービス API の HTTPRoute (Aサイト: web/counter) を適用中...${RESET}"
-    sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" -e "s/__APP_NAMESPACE__/${DOMAIN_APP_NAMESPACE}/g" \
-        "$REPO_ROOT/openshift/api-httproutes-asite.yaml" | oc apply -f -
-
-    echo -e "${BLUE}ドメインサービス API の HTTPRoute (Bサイト: qdca10/qdca10pro/inventory) を適用中...${RESET}"
-    sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" -e "s/__APP_NAMESPACE__/${DOMAIN_APP_NAMESPACE}/g" \
-        "$REPO_ROOT/openshift/api-httproutes-bsite.yaml" | oc apply -f -
-
-    echo -e "${BLUE}ドメインサービス API の HTTPRoute (Cサイト: homeoffice GraphQL) を適用中...${RESET}"
-    sed -e "s/__DOMAIN_NAME__/${DOMAIN_NAME}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" -e "s/__APP_NAMESPACE__/${DOMAIN_APP_NAMESPACE}/g" \
-        "$REPO_ROOT/openshift/api-httproutes-csite.yaml" | oc apply -f -
-
-    echo -e "${GREEN}ドメインサービス API の HTTPRoute 適用が完了しました。${RESET}"
+    echo -e "${GREEN}  → https://mcp.${apps_domain}${RESET}"
 }
 
 # DH: orchestrator API (agent-api.<domain>) を Connectivity Link の Gateway 配下に置く。
@@ -193,50 +204,20 @@ agent() {
     [ -n "$keycloak_host" ] || { echo -e "${RED}  keycloak の Route が見つかりません${RESET}"; exit 1; }
     oc get crd authpolicies.kuadrant.io &>/dev/null || { echo -e "${RED}  Connectivity Link が未導入です。先に setup を実行してください${RESET}"; exit 1; }
 
-    if ! oc get secret agent-gateway-tls -n "$NAMESPACE" &>/dev/null; then
-        if [ "${COPY_DEFAULT_CERT:-0}" = 1 ]; then
-            local sec
-            sec="$(oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}' 2>/dev/null)"
-            sec="${sec:-router-certs-default}"
-            echo -e "${YELLOW}  デフォルトの証明書 (${sec}) を agent-gateway-tls にコピーします${RESET}"
-            oc get secret "$sec" -n openshift-ingress -o json | python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-print(json.dumps({"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/tls","metadata":{"name":"agent-gateway-tls","namespace":"'"$NAMESPACE"'"},"data":{"tls.crt":d["data"]["tls.crt"],"tls.key":d["data"]["tls.key"]}}))' | oc apply -f -
-        else
-            echo -e "${RED}  Secret agent-gateway-tls が無いため中止します。用意するか COPY_DEFAULT_CERT=1 を付けてください${RESET}"; exit 1
-        fi
-    fi
+    ensure_tls_secret agent-gateway-tls
     if ! oc get gatewayclass openshift-gateway &>/dev/null; then
         printf '%s\n' 'apiVersion: gateway.networking.k8s.io/v1' 'kind: GatewayClass' 'metadata: {name: openshift-gateway}' \
             'spec: {controllerName: openshift.io/gateway-controller/v1}' | oc apply -f -
     fi
     echo -e "${BLUE}agent-gateway / HTTPRoute / AuthPolicy を適用中...${RESET}"
     # ホスト名は apps ドメイン (*.apps.<cluster>) の下に置く。デフォルトのワイルドカード証明書と DNS の
-    # ワイルドカードが、このドメインを前提にしているため。DOMAIN_NAME は apps. を落とした値なので使わない。
+    # ワイルドカードが、このドメインを前提にしているため。
     local apps_domain
     apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
     sed -e "s/__DOMAIN_NAME__/${apps_domain}/g" -e "s/__NAMESPACE__/${NAMESPACE}/g" \
         -e "s/__APP_NAMESPACE__/${AI_AGENT_NAMESPACE:-ai-agent-platform}/g" -e "s/__KEYCLOAK_HOST__/${keycloak_host}/g" \
         "$REPO_ROOT/openshift/agent-gateway.yaml" | oc apply -f -
-    # Gateway は専用の LoadBalancer を持つため、ワイルドカード DNS (ルーター宛) ではなく、
-    # このホスト名だけを Gateway の ELB に向ける DNSRecord が必要 (openshift-ingress の DNS operator が Route53 に反映)。
-    local elb
-    until elb="$(oc get gateway agent-gateway -n "$NAMESPACE" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null)"; [ -n "$elb" ]; do sleep 5; done
-    oc apply -f - <<EOF
-apiVersion: ingress.operator.openshift.io/v1
-kind: DNSRecord
-metadata:
-  name: agent-gateway-agent-api
-  namespace: openshift-ingress
-  labels: {app: agent-gateway, managed-by: connectivitylink.sh}
-spec:
-  dnsName: agent-api.${apps_domain}.
-  recordType: CNAME
-  recordTTL: 30
-  dnsManagementPolicy: Managed
-  targets: ["${elb}"]
-EOF
+    ensure_dns_record agent-gateway-agent-api "agent-api.${apps_domain}" agent-gateway
     echo -e "${GREEN}  → https://agent-api.${apps_domain} (切替前に status と curl で確認すること)${RESET}"
 }
 
@@ -258,7 +239,7 @@ cleanup() {
     oc delete httproute orchestrator -n "$NAMESPACE" --ignore-not-found=true
     oc delete authpolicy orchestrator-auth -n "$NAMESPACE" --ignore-not-found=true
     oc delete ratelimitpolicy orchestrator-ratelimit -n "$NAMESPACE" --ignore-not-found=true
-    oc delete dnsrecord agent-gateway-agent-api -n openshift-ingress --ignore-not-found=true
+    oc delete dnsrecord agent-gateway-agent-api mcp-gateway-mcp -n openshift-ingress --ignore-not-found=true
     oc delete referencegrant agent-gateway-to-orchestrator -n "${AI_AGENT_NAMESPACE:-ai-agent-platform}" --ignore-not-found=true
     oc delete gatewayclass openshift-gateway --ignore-not-found=true
     oc delete referencegrant mcp-gateway-to-app-services -n "$APP_NAMESPACE" --ignore-not-found=true

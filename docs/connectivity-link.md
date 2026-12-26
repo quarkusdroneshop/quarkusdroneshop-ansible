@@ -13,6 +13,12 @@ DH クラスターの orchestrator API を、Red Hat Connectivity Link (Kuadrant
 | TLS | Secret `agent-gateway-tls` (デフォルトのワイルドカード証明書のコピー) |
 | 定義 | `openshift/agent-gateway.yaml` / 適用: `./script/connectivitylink.sh agent` |
 
+## MCP の入口 (mcp-gateway)
+
+`./script/connectivitylink.sh deploy` は、`mcp.<apps ドメイン>` の Gateway、mcp-server への HTTPRoute、AuthPolicy
+(Keycloak `drone-platform` レルムの JWT) を適用する。証明書と DNSRecord の扱いは `agent` と同じ
+(証明書が無いときは `COPY_DEFAULT_CERT=1`)。ドメインサービスの REST / GraphQL API は載せない。レート制限は、下の不具合のため適用しない。
+
 ## 使い分け (重要)
 
 **Datamesh Console のブラウザは、この Gateway を使わない。** 従来の Route
