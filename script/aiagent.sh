@@ -263,6 +263,29 @@ provision_keycloak() {
         -d '{"displayName":"Datamesh Console","displayNameHtml":"Datamesh Console"}' >/dev/null
     echo -e "${GREEN}  → レルムの表示名: Datamesh Console${RESET}"
 
+    # ユーザープロファイル: メールアドレス・名・姓を必須にしない (必須だと、初回ログインで「Update Account Information」が出る)。
+    # 既存の定義を取り、email / firstName / lastName の required だけを外して戻す (べき等。ほかの設定は変えない)
+    auth_header="Authorization: Bearer $(_kc_token)"
+    local up_json
+    up_json="$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/users/profile" | python3 -c '
+import sys, json
+try:
+    p = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+ch = False
+for a in p.get("attributes", []):
+    if a.get("name") in ("email", "firstName", "lastName") and "required" in a:
+        del a["required"]; ch = True
+if ch: print(json.dumps(p))
+' 2>/dev/null || true)"
+    if [ -n "$up_json" ]; then
+        curl -sk -X PUT "${base_url}/${keycloak_realm}/users/profile" -H "$auth_header" -H "Content-Type: application/json" -d "$up_json" >/dev/null
+        echo -e "${GREEN}  → ユーザープロファイル: メール・名・姓を必須にしませんでした${RESET}"
+    else
+        echo -e "${YELLOW}  → ユーザープロファイル: メール・名・姓は必須ではありません${RESET}"
+    fi
+
     # business-api用 confidentialクライアント (サービスアカウント有効)
     auth_header="Authorization: Bearer $(_kc_token)"
     if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=business-api" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
