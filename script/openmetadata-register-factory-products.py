@@ -30,7 +30,9 @@ TOPICS_YAML = HERE.parent / "openshift" / "factory-demo" / "kafka-topics.yaml"
 NAMES = ["delivery-estimate", "production-plan", "production-result", "parts-catalog", "parts-stock",
          "process-progress", "equipment-status", "warehouse-stock"]
 DOMAINS = {"ProductionControl": ("Production Control", "納期見込み・生産計画・生産実績・部品に関するデータ"),
-           "Manufacturing": ("Manufacturing", "工場の工程・設備・倉庫に関するデータ")}
+           "Manufacturing": ("Manufacturing", "工場の工程・設備・倉庫に関するデータ"),
+           # 在庫のデータプロダクトが、以前から使っているドメイン
+           "InventoryManagement": ("Inventory Management", "部品在庫と補充に関するデータ")}
 # 以前の日本語の名前で作ったドメインは、名前を変える (紐付けと契約は残る)
 RENAMES = {"生産管理": "ProductionControl", "製造": "Manufacturing"}
 # 工場のトピックは B サイトの Kafka に置く (OpenMetadata のメッセージングサービス名の一部で選ぶ)

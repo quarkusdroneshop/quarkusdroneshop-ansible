@@ -29,7 +29,7 @@ PRODUCTS = {
                          ["phase は開始・完了・失敗のいずれか"]),
     "equipment-status": ("factory", "Manufacturing", ["equipmentId"], 5, "設備の状態", []),
     "warehouse-stock": ("factory", "Manufacturing", ["slot"], 5, "倉庫の棚ごとの在庫 (空きは color が null)", []),
-    "parts-stock": ("inventory", "ProductionControl", ["partId"], 5, "オプション部品の在庫",
+    "parts-stock": ("inventory", "InventoryManagement", ["partId"], 5, "オプション部品の在庫",
                     ["quantity と restockSeconds は 0 以上"]),
     "order-tracking": ("counter", "受注", ["orderId"], 5, "注文ごとの工程と配送の状況", []),
 }
