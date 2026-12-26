@@ -1,0 +1,36 @@
+# 工場デモのサイト間の複製 (C → B)。B クラスタに適用する。
+# 名前を変えない複製。同じトピックは一方向にだけ複製する (両方向にすると、回り続ける)。
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaMirrorMaker2
+metadata:
+  name: mm2-from-hq
+  namespace: quarkusdroneshop-demo
+spec:
+  version: 4.1.0
+  replicas: 1
+  target:
+    alias: "shop-bsite"
+    bootstrapServers: "shop-cluster-kafka-bootstrap:9092"
+    groupId: "mm2-from-hq-cluster"
+    configStorageTopic: "mm2-from-hq-configs"
+    offsetStorageTopic: "mm2-from-hq-offsets"
+    statusStorageTopic: "mm2-from-hq-status"
+    config:
+      config.storage.replication.factor: 1
+      offset.storage.replication.factor: 1
+      status.storage.replication.factor: 1
+  mirrors:
+    - source:
+        alias: "shop-csite"
+        bootstrapServers: "external-shop-cluster-kafka-csite:9094"
+      topicsPattern: "^(request-parts-restock|request-inventory-restock)$"
+      sourceConnector:
+        tasksMax: 3
+        config:
+          replication.policy.class: "org.apache.kafka.connect.mirror.IdentityReplicationPolicy"
+          replication.factor: 3
+          offset-syncs.topic.replication.factor: 1
+          refresh.topics.interval.seconds: 10
+          sync.topic.acls.enabled: false
+          consumer.fetch.max.wait.ms: "10"
+          producer.linger.ms: "0"
