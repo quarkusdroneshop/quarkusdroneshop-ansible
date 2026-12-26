@@ -11,9 +11,12 @@ A / B / C / DH の 4 つの OpenShift クラスタに対する構築・停止・
 | サイト | 役割 | 既定のアプリ |
 |---|---|---|
 | **A** | 注文受付 | web, counter |
-| **B** | 製造・在庫 | qdca10, qdca10pro, inventory |
-| **C** | ホームオフィス | homeoffice-backend, homeoffice-ui |
+| **B** | 生産管理・製造・在庫 | production-control, qdca10, qdca10pro, inventory, factory (F が無い間) |
+| **C** | ホームオフィス | homeoffice-backend, homeoffice-ui, homecustomer-ui |
 | **DH** | Developer Hub / OpenMetadata / AI Agent | (RHDH, OpenMetadata, 任意で AI Agent) |
+| **F** (任意) | 工場 | factory |
+
+production-control と factory は `FACTORY_DEMO=1` (既定) のときに加わります。
 
 A/B/C は Skupper (VAN) と KafkaMirrorMaker2 で接続し、DH は A/B/C へ Skupper リンクを張ります。
 

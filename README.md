@@ -57,9 +57,10 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 
 ```
 [Aサイト]                    [Bサイト]                [Cサイト]
-quarkusdroneshop-web         qdca10                  homeoffice-backend
-quarkusdroneshop-counter     qdca10pro               homeoffice-ui
-                             inventory
+quarkusdroneshop-web         production-control      homeoffice-backend
+quarkusdroneshop-counter     qdca10 / qdca10pro      homeoffice-ui
+                             inventory               homecustomer-ui
+                             factory (模擬工場)
 
          ↕ Skupper (VAN)  ↕ KafkaMirrorMaker2 ↕
 
@@ -146,8 +147,8 @@ Skupper VAN の構築と KafkaMirrorMaker2 の設定を自動的に行います�
 | サイト | デプロイアプリ |
 |---|---|
 | **Aサイト** | web, counter |
-| **Bサイト** | qdca10, qdca10pro, inventory |
-| **Cサイト** | homeoffice-backend, homeoffice-ui |
+| **Bサイト** | production-control, qdca10, qdca10pro, inventory, factory (工場クラスタ F が無い間) |
+| **Cサイト** | homeoffice-backend, homeoffice-ui, homecustomer-ui |
 
 Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プロジェクトから各 Pipeline を手動実行します。
 
