@@ -257,6 +257,12 @@ provision_keycloak() {
         echo -e "${YELLOW}  → レルム ${keycloak_realm}: 作成済み${RESET}"
     fi
 
+    # ログイン画面の見出し (レルムの表示名)。Console のログインに使うので、Console の名前にする (べき等。他の設定は変えない)
+    auth_header="Authorization: Bearer $(_kc_token)"
+    curl -sk -X PUT "${base_url}/${keycloak_realm}" -H "$auth_header" -H "Content-Type: application/json" \
+        -d '{"displayName":"Datamesh Console","displayNameHtml":"Datamesh Console"}' >/dev/null
+    echo -e "${GREEN}  → レルムの表示名: Datamesh Console${RESET}"
+
     # business-api用 confidentialクライアント (サービスアカウント有効)
     auth_header="Authorization: Bearer $(_kc_token)"
     if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=business-api" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
