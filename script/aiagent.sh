@@ -320,6 +320,28 @@ provision_keycloak() {
         echo -e "${YELLOW}  → 初期ユーザー ${initial_username}: 作成済み${RESET}"
     fi
 
+    # 通常ユーザー (KEYCLOAK_NORMAL_USERS。空白区切り。既定: user1 user2 user3)。admin は付けない = Console では、
+    # データプロダクト・データメッシュ・利用申請だけ使える利用者になる。
+    # パスワードは、環境変数 KEYCLOAK_USER_PASSWORD を渡したときだけ、初回ログインで変更が必要な一時パスワードとして設定する。
+    # 渡さないときは、パスワード無しで作る (Keycloak の管理コンソールの Credentials で、各自が決める)。
+    local nu
+    for nu in ${KEYCLOAK_NORMAL_USERS:-user1 user2 user3}; do
+        auth_header="Authorization: Bearer $(_kc_token)"
+        if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/users?username=${nu}&exact=true" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
+            local cred=""
+            [ -z "${KEYCLOAK_USER_PASSWORD:-}" ] || cred=", \"credentials\": [{\"type\": \"password\", \"value\": \"${KEYCLOAK_USER_PASSWORD}\", \"temporary\": true}]"
+            curl -sk -X POST "${base_url}/${keycloak_realm}/users" -H "$auth_header" -H "Content-Type: application/json" \
+                -d "{\"username\": \"${nu}\", \"enabled\": true${cred}}" >/dev/null
+            if [ -n "${KEYCLOAK_USER_PASSWORD:-}" ]; then
+                echo -e "${GREEN}  → 通常ユーザー ${nu} を作成しました (一時パスワード。初回ログイン時に変更)${RESET}"
+            else
+                echo -e "${GREEN}  → 通常ユーザー ${nu} を作成しました${RESET}${YELLOW} (パスワード未設定: Keycloak の Credentials で設定してください)${RESET}"
+            fi
+        else
+            echo -e "${YELLOW}  → 通常ユーザー ${nu}: 作成済み${RESET}"
+        fi
+    done
+
     # 承認・設定変更など「状態を変える API」を許可するレルムロール admin (orchestrator の APPROVER_ROLES と
     # Datamesh Console の承認が検証する)。ロールを作り、承認者に付与する (冪等)。
     # 承認者は KEYCLOAK_APPROVER_USERS (空白区切り。既定: 初期ユーザー) で指定する。
