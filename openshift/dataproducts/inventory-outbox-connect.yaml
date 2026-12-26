@@ -68,6 +68,11 @@ spec:
     # 読み取り位置が DB に残っていないとき (再起動などでスロットが消えたとき) は、表を読み直す。
     # 無いと、タスクが FAILED のまま戻らない。表に残る行は、もう一度送られる。
     snapshot.mode: when_needed
+    # 対象の表に書き込みが無いと、読み取り位置が進まず、WAL が残り続けてディスクが満杯になる。
+    # 定期的に小さな記録を書いて、位置を進める。記録そのもののメッセージは送らない。
+    heartbeat.interval.ms: "60000"
+    heartbeat.action.query: "SELECT pg_logical_emit_message(false, 'heartbeat', now()::varchar)"
+    message.prefix.exclude.list: heartbeat
     schema.include.list: droneshop
     table.include.list: droneshop.outboxevent
     tombstones.on.delete: "false"

@@ -27,8 +27,8 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            # WAL だけで 1GB 前後になる (1Gi では満杯になって DB が止まった)
-            storage: 5Gi
+            # WAL だけで 1GB 前後になる (1Gi でも 5Gi でも、満杯になって DB が止まった)
+            storage: 10Gi
   port: 5432
   postgresVersion: {{ postgres_version }}
   users:
@@ -43,6 +43,8 @@ spec:
       postgresql:
         parameters:
           shared_preload_libraries: "pg_stat_statements"
+          # 読まれないスロットが WAL を残し続けて、ディスクが満杯になるのを防ぐ
+          max_slot_wal_keep_size: "2GB"
 {% if postgres_logical_slots | length > 0 %}
       # Debezium などの論理レプリケーションスロット。Patroni に登録しないと、DB の再起動時に「不明なスロット」として削除される
       slots:
