@@ -32,6 +32,7 @@ NS="${DATAMESH_CONSOLE_NS:-datamesh-console}"
 APP="datamesh-console"
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
+source "${SCRIPT_DIR}/lib/console-restore.sh"
 
 usage() {
     echo "使用方法: $0 {deploy|status|cleanup}"
@@ -286,6 +287,7 @@ spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}
 EOF
+        console_restore_mark "$NS" "${APP}-data"   # 新しい PVC だけ、バックアップから戻す
     fi
     oc apply -n "$NS" -f - <<EOF
 apiVersion: apps/v1
@@ -350,6 +352,7 @@ spec:
   tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
 EOF
     oc rollout status deployment/"$APP" -n "$NS" --timeout=180s
+    console_auto_restore "$NS" "${APP}-data"
     status
 }
 
