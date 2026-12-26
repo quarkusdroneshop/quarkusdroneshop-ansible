@@ -16,7 +16,7 @@ DH クラスターの orchestrator API を、Red Hat Connectivity Link (Kuadrant
 ## MCP の入口 (mcp-gateway)
 
 `./script/connectivitylink.sh deploy` は、`mcp.<apps ドメイン>` の Gateway、mcp-server への HTTPRoute、AuthPolicy
-(Keycloak `drone-platform` レルムの JWT) を適用する。証明書と DNSRecord の扱いは `agent` と同じ
+(Keycloak `ai-agent` レルムの JWT。orchestrator の入口と同じ) を適用する。証明書と DNSRecord の扱いは `agent` と同じ
 (証明書が無いときは `COPY_DEFAULT_CERT=1`)。ドメインサービスの REST / GraphQL API は載せない。レート制限は、下の不具合のため適用しない。
 
 ## 使い分け (重要)

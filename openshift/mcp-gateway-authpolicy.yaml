@@ -17,7 +17,7 @@ spec:
     authentication:
       keycloak-oidc:
         jwt:
-          issuerUrl: "https://__KEYCLOAK_HOST__/realms/drone-platform"
+          issuerUrl: "https://__KEYCLOAK_HOST__/realms/ai-agent"
     response:
       success:
         filters:

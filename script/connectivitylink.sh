@@ -24,7 +24,7 @@
 #   - OCP の Gateway API ネイティブサポート
 #     (GatewayClass controllerName: openshift.io/gateway-controller/v1) を前提とする。
 #     Istio/OSSM の個別インストールは不要。
-#   - keycloak namespace に Keycloak (realm: drone-platform) がデプロイ済みであること
+#   - keycloak namespace に Keycloak (realm: ai-agent) がデプロイ済みであること
 #
 # =============================================================================
 
