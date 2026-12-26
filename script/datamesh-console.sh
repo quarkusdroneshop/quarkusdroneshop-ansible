@@ -317,7 +317,7 @@ spec:
             # 承認 (POST /api/proposals/*/approve|reject) の認証: Keycloak の署名付きトークン + ロール。
             # AUTH_ENFORCE=false にすると警告を出すだけで通す (移行期間用)。既定は true。既存値は再デプロイでも保たれる。
             - {name: OIDC_ISSUER, value: "${OIDC_ISSUER:-}"}
-            - {name: OIDC_ALLOWED_CLIENTS, value: chat-ui}
+            - {name: OIDC_ALLOWED_CLIENTS, value: "datamesh-console,chat-ui"}
             - {name: APPROVER_ROLES, value: admin}
             - {name: AUTH_ENFORCE, value: "${AUTH_ENFORCE:-true}"}
             # トピック追加/削除の承認時に、登録を依頼する orchestrator

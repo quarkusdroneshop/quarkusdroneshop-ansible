@@ -65,7 +65,7 @@ usage() {
     echo "  $0 vllm          vLLM モデルサービングをデプロイ (${MODEL_NAME})"
     echo "  $0 build-agent   ローカルの datamesh-ai-agent-platform から orchestrator イメージを OpenShift 上でビルドして反映"
     echo "                    (LLM_API_BASE_URL/LLM_MODEL/LLM_API_KEY を指定すると外部 LLM API (DeepSeek 等) を使う)"
-    echo "  $0 keycloak      Keycloak レルム/クライアント(business-api, chat-ui=Datamesh Console のログイン用)/初期ユーザーの作成 (べき等)"
+    echo "  $0 keycloak      Keycloak レルム/クライアント(business-api, datamesh-console / chat-ui=Datamesh Console のログイン用)/初期ユーザーの作成 (べき等)"
     echo "  $0 mm2-tokens    A/B/CサイトのKafka書き込み用トークンを ai-agent-platform に反映 (サイトの kubeconfig があれば自動。無いサイトだけ対話入力)"
     echo "  $0 deploy        AI Agent Platform を dev 環境にデプロイ"
     echo "  $0 deploy-prod   AI Agent Platform を prod 環境にデプロイ (確認あり)"
@@ -275,12 +275,13 @@ provision_keycloak() {
         echo -e "${YELLOW}  → クライアント business-api: 作成済み${RESET}"
     fi
 
-    # 画面(Datamesh Console)のログイン用 publicクライアント (Authorization Code + PKCE)。クライアントIDは chat-ui のまま
+    # 画面(Datamesh Console)のログイン用 publicクライアント (Authorization Code + PKCE)。クライアント ID は datamesh-console (旧 chat-ui も残す。古い画面・トークンが使えなくなるため)
+    for cid in datamesh-console chat-ui; do
     auth_header="Authorization: Bearer $(_kc_token)"
-    if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=chat-ui" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
+    if [ "$(curl -sk -H "$auth_header" "${base_url}/${keycloak_realm}/clients?clientId=${cid}" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null)" == "0" ]; then
         auth_header="Authorization: Bearer $(_kc_token)"
         curl -sk -X POST "${base_url}/${keycloak_realm}/clients" -H "$auth_header" -H "Content-Type: application/json" -d "{
-      \"clientId\": \"chat-ui\",
+      \"clientId\": \"${cid}\",
       \"publicClient\": true,
       \"enabled\": true,
       \"standardFlowEnabled\": true,
@@ -289,10 +290,11 @@ provision_keycloak() {
       \"webOrigins\": [\"*\"],
       \"attributes\": {\"pkce.code.challenge.method\": \"S256\"}
     }" >/dev/null
-        echo -e "${GREEN}  → クライアント chat-ui を作成しました${RESET}"
+        echo -e "${GREEN}  → クライアント ${cid} を作成しました${RESET}"
     else
-        echo -e "${YELLOW}  → クライアント chat-ui: 作成済み${RESET}"
+        echo -e "${YELLOW}  → クライアント ${cid}: 作成済み${RESET}"
     fi
+    done
 
     # 初期ユーザー
     local initial_username="${KEYCLOAK_INITIAL_USERNAME:-nmushino}"
