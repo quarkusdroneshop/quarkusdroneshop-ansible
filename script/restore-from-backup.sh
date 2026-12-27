@@ -345,12 +345,19 @@ done
 
 # Lakekeeper を戻したサイトは、データプロダクトを Sync する (SYNC_DATAPRODUCTS=0 で飛ばす)
 if $APPLY && has_stage lakekeeper && [ "${SYNC_DATAPRODUCTS:-1}" = 1 ] && [ "$FAILED" = 0 ]; then
+  # ジョブの確認の待ちは、全サイトの Sync の後に 1 回だけ
+  recheck="$(mktemp)"
   for s in A B C; do
     has_site "$s" || continue
     say "[dataproducts-sync $s]"
-    KUBECONFIG="$(kc_of "$s")" \
+    KUBECONFIG="$(kc_of "$s")" SYNC_RECHECK_FILE="$recheck" \
       "$(dirname "${BASH_SOURCE[0]}")/dataproducts-sync.sh" "$s" || fail "データプロダクトの Sync ($s)"
   done
+  if [ -s "$recheck" ]; then
+    say "[dataproducts-check]"
+    "$(dirname "${BASH_SOURCE[0]}")/dataproducts-sync.sh" recheck "$recheck" || fail "データプロダクトのジョブの確認"
+  fi
+  command rm -f "$recheck"
 fi
 
 echo

@@ -17,7 +17,7 @@ ARGO=openshift-gitops
 warn() { echo "⚠ $*" >&2; }
 
 letter="${1:-}"
-case "$letter" in A|B|C) ;; *) echo "使い方: $0 A|B|C" >&2; exit 2 ;; esac
+case "$letter" in A|B|C|recheck) ;; *) echo "使い方: $0 A|B|C | recheck <記録ファイル>" >&2; exit 2 ;; esac
 site="$(printf '%s' "$letter" | tr 'A-C' 'a-c')site"
 
 job_names() { # <product>...  SQL の pipeline.name
@@ -37,6 +37,27 @@ missing_jobs() { # <product>: RUNNING でないジョブの名前
     running="$(running_jobs)" || { echo "(Flink を読めない)"; return; }
     for n in $(job_names "$1"); do printf '%s\n' "$running" | grep -qxF -- "$n" || echo "$n"; done
 }
+
+# 後回しにした確認を、まとめて行う。記録は 1 行が「時刻 サイト kubeconfig プロダクト...」(| 区切り。kubeconfig は空のこともある)。最後の Sync から SYNC_RECHECK 秒を空ける
+if [ "$letter" = recheck ]; then
+    record="${2:-}"
+    [ -s "$record" ] || exit 0
+    wait=$(( $(awk '$1>m{m=$1} END{print m+0}' "$record") + ${SYNC_RECHECK:-600} - $(date +%s) ))
+    if [ "$wait" -gt 0 ]; then
+        echo "  ${wait} 秒後に、全サイトのジョブが動き続けているかを確かめます"
+        sleep "$wait"
+    fi
+    failed=0
+    while IFS='|' read -r _ s kc products; do
+        [ -z "$kc" ] || export KUBECONFIG="$kc"
+        for p in $products; do
+            missing="$(missing_jobs "$p" </dev/null)"
+            [ -z "$missing" ] && echo "  $s datamesh-$p: OK" || { warn "$s datamesh-$p: ジョブが止まりました: $(echo $missing)"; failed=1; }
+        done
+    done < "$record"
+    command rm -f "$record"
+    exit "$failed"
+fi
 
 # このサイトのプロダクト。イベントを作る側 (assembly-line, order-events, inventory-event) を先に
 products=""
@@ -100,7 +121,10 @@ print(json.dumps({"spec":{"source":{"kustomize":{"patches":[{"target":{"kind":"C
     echo "  $app: 起動しました"
 done
 # データを書く段階で失敗するジョブがあるので、しばらくしてから、もう一度確かめる
-if [ -n "$done_products" ]; then
+if [ -n "$done_products" ] && [ -n "${SYNC_RECHECK_FILE:-}" ]; then
+    printf '%s|%s|%s|%s\n' "$(date +%s)" "$letter" "${KUBECONFIG:-}" "${done_products# }" >> "$SYNC_RECHECK_FILE"
+    echo "  ジョブの確認は、全サイトの Sync の後にまとめて行います"
+elif [ -n "$done_products" ]; then
     echo "  ${SYNC_RECHECK:-600} 秒後に、ジョブが動き続けているかを確かめます"
     sleep "${SYNC_RECHECK:-600}"
     for p in $done_products; do

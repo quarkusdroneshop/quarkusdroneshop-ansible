@@ -409,6 +409,22 @@ load_pseudonym_secret() { # site
     export PSEUDONYM_SECRET="$v"
 }
 
+# データプロダクトのジョブの確認 (10 分) は、サイトごとに待たず、最後のサイトの後に 1 回だけ行う
+automation_site() { # A|B|C
+    local record="$STATE_DIR/dataproducts-recheck" s first="" last=""
+    for s in $(selected_sites); do
+        case "$s" in A|B|C) first="${first:-$s}"; last="$s" ;; esac
+    done
+    [ "$DRY_RUN" = 1 ] || [ "$1" != "$first" ] || command rm -f "$record"
+    local rc=0
+    in_site "$1" env SYNC_RECHECK_FILE="$record" "$SCRIPTS/automation.sh" site "$1" || rc=$?
+    if [ "$1" = "$last" ]; then
+        in_site "$1" "$SCRIPTS/dataproducts-sync.sh" recheck "$record" \
+            || warn "  止まったデータプロダクトのジョブがあります。上の表示を確認してください"
+    fi
+    return "$rc"
+}
+
 ensure_source_env() {
     [ -f "$ROOT_DIR/source.env" ] && return 0
     [ "$DRY_RUN" = 1 ] && return 0
@@ -566,7 +582,7 @@ do_stage() {
         # Console の受け入れ検査・データプロダクトのリリース・watcher の定義を入れる (起動と Sync は人が行う)
         automation)
             if [ "$site" = DH ]; then in_site "$site" "$SCRIPTS/automation.sh" hub
-            else in_site "$site" "$SCRIPTS/automation.sh" site "$site"; fi ;;
+            else automation_site "$site"; fi ;;
         gitops)        in_site "$site" "$SCRIPTS/gitops.sh" apply ;;
         # Qwen4 の GPU を確保する (任意。ENABLE_GPU=1 のときだけ)。米国のクラスターを試し、だめなら APAC の EC2 を順に試す。
         # APAC で確保したときは、接続先を LLM_API_BASE_URL などに設定して、次の aiagent ステージが使う。確保に時間がかかるので、aiagent の直前に置く
