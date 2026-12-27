@@ -643,6 +643,13 @@ do_stage() {
             fi
             # gpu ステージで APAC に確保した記録があれば、その接続先を使う (--only aiagent の再実行でも)
             if [ -z "${LLM_API_BASE_URL:-}" ] && [ "$DRY_RUN" != 1 ] && load_gpu_llm_env; then say "  APAC の EC2 の Qwen4 を、LLM の接続先に使います: ${LLM_API_BASE_URL}"; fi
+            # init で保存した Keycloak のパスワード (nmushino / user1〜user3) を、環境に読む (source はしない。環境に既にあれば、それを使う)
+            local _kv
+            for _kv in KEYCLOAK_INITIAL_USER_PASSWORD KEYCLOAK_USER_PASSWORD; do
+                if [ -z "${!_kv:-}" ] && [ -f "$STATE_DIR/secrets.env" ]; then
+                    _v="$(sed -n "s/^${_kv}=//p" "$STATE_DIR/secrets.env" | tail -1)"; [ -n "$_v" ] && export "$_kv=$_v"
+                fi
+            done; unset _v _kv
             in_site "$site" "$SCRIPTS/aiagent.sh" setup || return 1
             # LLM: LLM_API_BASE_URL (+LLM_API_KEY/LLM_MODEL) があれば外部 API。
             # 既定では vLLM を起動しない (Qwen3 は廃止)。GPU ノード上の Qwen3-32B-FP8 を使うときだけ ENABLE_VLLM=1
@@ -1291,6 +1298,22 @@ LLM_MODEL=${model}
     esac
 }
 
+# init の続き: Keycloak (レルム ai-agent) のユーザーのパスワード。aiagent ステージの provision_keycloak が使う。
+#   nmushino (初期ユーザー。Console の管理者 = レルムロール admin) と、user1〜user3 (利用者)。空 Enter: 変えない
+# どちらも、一時パスワード (初回ログインで変更)。非表示で聞き、.droneshop/secrets.env (権限 600) に保存する。clusters.env には書かない
+init_keycloak_users() {
+    local p1="" p2=""
+    [ "${ENABLE_AIAGENT:-1}" = 1 ] || return 0
+    echo
+    echo "Keycloak のユーザー (レルム ai-agent。どちらも、初回ログインで変更が必要な一時パスワード):"
+    echo "  nmushino は、Console の管理者 (ロール admin) として、自動で作ります"
+    read -rsp "  nmushino のパスワード (非表示。空 Enter: 変えない / 未設定なら、既定の一時パスワード): " p1 || true; echo
+    if [ -n "$p1" ]; then secrets_env_set KEYCLOAK_INITIAL_USER_PASSWORD "$p1" && ok "  nmushino のパスワードを $STATE_DIR/secrets.env に保存しました"; fi
+    read -rsp "  user1〜user3 のパスワード (非表示。空 Enter: 変えない / 未設定なら、パスワード無しで作る=ログイン不可): " p2 || true; echo
+    if [ -n "$p2" ]; then secrets_env_set KEYCLOAK_USER_PASSWORD "$p2" && ok "  user1〜user3 のパスワードを $STATE_DIR/secrets.env に保存しました"; fi
+    p1=""; p2=""
+}
+
 # init: ログインした接続先が、記録 (.droneshop/expected-servers) と違うとき、新規 (作り直した) か既存かを聞く。
 # 新規なら、そのサイトの記録だけを更新する (以降、up で止まらない)。既存 (N) なら、記録を変えない (ガードが止め続ける)
 init_confirm_cluster() { # <site> <kubeconfig>
@@ -1372,6 +1395,7 @@ SITE_${site}_KUBECONFIG=${kc}
     [ -n "$cfg_sites" ] || die "登録されたサイトがありません"
     init_aws_github "${cfg_sites# }"
     init_llm
+    init_keycloak_users
 
     tmp="$(mktemp)"
     {
