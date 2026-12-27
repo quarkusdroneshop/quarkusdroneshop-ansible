@@ -183,7 +183,7 @@ KUBECONFIG=.droneshop/kubeconfig-B ./script/factory-demo.sh enable --site B --ap
 KUBECONFIG=.droneshop/kubeconfig-A ./script/factory-demo.sh enable --site A --apply
 ```
 
-4. **生産管理の担当者ログインを作る** (B)。
+4. **生産管理の担当者ログイン** (B) は、`cicd` ステージが作る (担当者は `admin`)。失敗したときや、担当者を変えるときは、手で実行する。
 
 ```bash
 KUBECONFIG=.droneshop/kubeconfig-B ./script/production-oidc.sh

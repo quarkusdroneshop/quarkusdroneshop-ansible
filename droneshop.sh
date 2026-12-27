@@ -539,6 +539,11 @@ do_stage() {
             # 書いたキーを消す。push-oc-apps が ConfigMap を読むのはテスト完了後なので、
             # ここで書き直せば間に合う。
             sync_site_config "$site" || return 1
+            # 生産管理の担当者画面 (/admin) のログインを用意する。失敗しても up は止めない
+            if [ "$FACTORY_DEMO" = 1 ] && [ "$site" = B ] && in_list production-control "$apps"; then
+                in_site "$site" "$SCRIPTS/production-oidc.sh" \
+                    || warn "  生産管理のログインを設定できませんでした。production-oidc.sh を手で実行してください"
+            fi
             [ "$site" = C ] && heal_homeoffice_env "$site"
             return 0 ;;
         dataproducts)

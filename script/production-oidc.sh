@@ -2,6 +2,7 @@
 # production-control の担当者画面のログインを用意する (B クラスタ)。何度実行してもよい。
 #   KUBECONFIG=<B の kubeconfig> ./script/production-oidc.sh [担当者にする既存ユーザー (既定: admin)]
 # Keycloak (realm sso) にクライアント production-control とロール operator を作り、ユーザーに operator を付ける。
+# droneshop.sh の cicd ステージ (B) からも呼ぶ (ASSUME_YES=1 で確認を省く)。
 # 接続情報は Secret production-oidc に入れる。秘密の値は画面に出さない。Route はアプリの deploy/base にある。
 set -euo pipefail
 NS="${NAMESPACE:-quarkusdroneshop-demo}"
@@ -14,7 +15,9 @@ APP_HOST="production-control-$NS.$(oc get ingresses.config.openshift.io cluster 
 echo "接続先: $(oc whoami --show-server)"
 echo "Keycloak: https://$KC_HOST  realm: $REALM"
 echo "画面: https://$APP_HOST  担当者: $USER_NAME"
-read -rp "この内容で作成しますか？(yes/no): " a; [ "$a" = yes ] || { echo "中止しました"; exit 1; }
+if [ "${ASSUME_YES:-0}" != 1 ]; then
+    read -rp "この内容で作成しますか？(yes/no): " a; [ "$a" = yes ] || { echo "中止しました"; exit 1; }
+fi
 
 secret_of() { oc get secret keycloak-initial-admin -n "$KC_NS" -o "jsonpath={.data.$1}" | base64 -d; }
 CLIENT_SECRET="$(KC="https://$KC_HOST" REALM="$REALM" APP_HOST="$APP_HOST" TARGET_USER="$USER_NAME" \
