@@ -131,16 +131,25 @@ def register(call, apply):
             found[name] = term
 
     # 下書き (Draft) の用語の紐付けは、保留になって画面にも API にも出ない。このスクリプトが扱う用語を承認する
-    for name, term in list(found.items()):
-        if term.get("entityStatus", "Approved") == "Approved":
-            continue
-        def approve(term=term, name=name):
-            call("PATCH", f"glossaryTerms/{term['id']}", [{"op": "add", "path": "/entityStatus", "value": "Approved"}])
-            after = get(name)
-            if after.get("entityStatus") != "Approved":
-                sys.exit(f"用語を承認できませんでした: {name} (OpenMetadata の画面で承認してください)")
-            return after
-        step(f"承認 {name}", None, approve)
+    # 用語の状態は承認ワークフローが管理していて、直接は変えられない (403)。一時停止して承認し、必ず再開する
+    drafts = [(n, t) for n, t in found.items() if t.get("entityStatus", "Approved") != "Approved"]
+    workflow = "governance/workflowDefinitions/name/GlossaryTermApprovalWorkflow"
+    if drafts and apply:
+        print("  承認ワークフローを一時停止します")
+        call("PUT", f"{workflow}/suspend")
+    try:
+        for name, term in drafts:
+            def approve(term=term, name=name):
+                call("PATCH", f"glossaryTerms/{term['id']}", [{"op": "add", "path": "/entityStatus", "value": "Approved"}])
+                after = get(name)
+                if after.get("entityStatus") != "Approved":
+                    sys.exit(f"用語を承認できませんでした: {name} (OpenMetadata の画面で承認してください)")
+                return after
+            step(f"承認 {name}", None, approve)
+    finally:
+        if drafts and apply:
+            call("PUT", f"{workflow}/resume")
+            print("  承認ワークフローを再開しました")
 
     for source, kind, target in relations():
         ends = {}

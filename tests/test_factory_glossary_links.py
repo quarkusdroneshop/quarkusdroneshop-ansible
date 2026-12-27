@@ -13,11 +13,20 @@ class Api:
     def __init__(self):
         self.tags = {}
         self.approved = set()
+        self.suspended = False
+        self.workflow = []
+        self.fail_approval = False
 
     def __call__(self, method, path, body=None, params=None, missing_ok=False):
         if path == "services/messagingServices":
             return {"data": [{"name": glossary.products.SITE_SERVICE}]}
+        if method == "PUT" and "workflowDefinitions" in path:
+            self.suspended = path.endswith("/suspend")
+            self.workflow.append(path.split("/")[-1])
+            return {}
         if method == "PATCH" and path.startswith("glossaryTerms/"):
+            if not self.suspended or self.fail_approval:
+                raise SystemExit("HTTP 403")
             self.approved.add(path.split("/", 1)[1])
             return {}
         if path.startswith("glossaryTerms/name/"):
@@ -61,6 +70,14 @@ class LinksTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             glossary.register(api, True)
         self.assertEqual(set(glossary.terms()), {a.split(".")[-1] for a in api.approved})
+
+    def test_workflow_is_resumed_even_when_approval_fails(self):
+        api = Api()
+        api.fail_approval = True
+        with self.assertRaises(SystemExit):
+            glossary.register(api, True)
+        self.assertEqual(["suspend", "resume"], api.workflow)
+        self.assertFalse(api.suspended)
 
 
 if __name__ == "__main__":
