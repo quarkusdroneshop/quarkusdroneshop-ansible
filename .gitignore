@@ -31,3 +31,5 @@ script/tmp-datamesh-ai-agent-platform/
 .m2/
 .redhat/
 fake.env
+__pycache__/
+*.pyc
