@@ -114,7 +114,8 @@ deploy() {
 
     # Dockerfile をルートに置いた一時コピーから流す
     tmp="$(mktemp -d)"
-    trap 'command rm -rf "$tmp"' EXIT
+    # tmp は local なので、終了時 (関数を抜けた後) には無い。いまのパスを埋め込む
+    trap "command rm -rf '$tmp'" EXIT
     cp -R "$SRC/pom.xml" "$SRC/src" "$tmp/"
     command cp -f "$SRC/deploy/Dockerfile" "$tmp/Dockerfile"
     echo -e "${BLUE}# 本体をビルドします${RESET}"
