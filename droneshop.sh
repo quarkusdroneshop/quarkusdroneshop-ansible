@@ -1011,6 +1011,14 @@ cmd_verify() {
                 esac
             done <<<"$out"
         done
+        # Argo CD: Git と合っていない (OutOfSync)・比較できない Application がないか
+        out="$(oc_site "$site" get applications.argoproj.io -n openshift-gitops -o json 2>/dev/null \
+            | python3 -I "$SCRIPTS/lib/argocd-state.py" 2>/dev/null)" || out=""
+        while read -r name state detail; do
+            [ -n "$name" ] || continue
+            if [ "$state" = ok ]; then n_ok=$((n_ok+1)); ok "  ✓ Argo CD $name: $detail"
+            else n_ng=$((n_ng+1)); err "  ✗ Argo CD $name: $detail"; vmark "$site argocd $name ng $name: $detail"; fi
+        done <<<"$out"
         # データプロダクト: 書き込み先のテーブルがあり、ジョブが RUNNING か
         [ "$site" = DH ] && continue
         out="$(KUBECONFIG="$(site_kc "$site")" "$SCRIPTS/dataproducts-seed.sh" check "$site" 2>/dev/null)" \
