@@ -5,7 +5,7 @@ ok=0; ng=0
 check() { if "${@:2}"; then ok=$((ok+1)); echo "  OK   $1"; else ng=$((ng+1)); echo "  NG   $1"; fi; }
 W="$(mktemp -d)"; trap 'command rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/tmp" "$W/src/deploy" "$W/src/src" "$W/src/recorder"
-echo '<p/>' > "$W/src/pom.xml"; echo 'FROM x' > "$W/src/deploy/Dockerfile"; echo '  KAIDAN_ALLOWED_HOSTS: ""' > "$W/src/deploy/openshift.yaml"
+echo '<p/>' > "$W/src/pom.xml"; echo 'FROM x' > "$W/src/deploy/Dockerfile"; echo '  GANGI_ALLOWED_HOSTS: ""' > "$W/src/deploy/openshift.yaml"
 printf '#!/bin/bash\necho secret\n' > "$W/bin/python3"
 cat > "$W/bin/oc" <<'OC'
 #!/bin/bash

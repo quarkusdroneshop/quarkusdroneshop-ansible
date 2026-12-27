@@ -3,7 +3,7 @@
 # Script Name: gangi.sh
 # Description: Gangi Performance Suite (負荷テストツール。datamesh-gangiperformancesuite/) を
 #   OpenShift にデプロイする。本体と記録用ブラウザをバイナリビルドし、deploy/openshift.yaml を適用する。
-#   リソース名と namespace は kaidan-load (アプリの内部名)。
+#   リソース名と namespace は gangi。
 #
 # Usage:
 #   ./script/gangi.sh deploy    - ビルドして (再) デプロイ
@@ -23,8 +23,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SRC="${GANGI_DIR:-$REPO_ROOT/../datamesh-gangiperformancesuite}"
-NS="kaidan-load"
-APP="kaidan-load"
+NS="gangi"
+APP="gangi"
 KC_NS="${KEYCLOAK_NAMESPACE:-keycloak}"
 REALM="${GANGI_REALM:-rhdh}"
 
@@ -41,11 +41,11 @@ allowed_hosts() {
     if [ -z "$h" ] && [ -n "${SITE_KUBECONFIG_A:-}" ] && [ -f "${SITE_KUBECONFIG_A}" ]; then
         h="$(KUBECONFIG="$SITE_KUBECONFIG_A" oc get route web -n "${DEMO_NS:-quarkusdroneshop-demo}" -o jsonpath='{.spec.host}' 2>/dev/null || true)"
     fi
-    [ -n "$h" ] || h="$(oc get configmap "$APP" -n "$NS" -o jsonpath='{.data.KAIDAN_ALLOWED_HOSTS}' 2>/dev/null || true)"
+    [ -n "$h" ] || h="$(oc get configmap "$APP" -n "$NS" -o jsonpath='{.data.GANGI_ALLOWED_HOSTS}' 2>/dev/null || true)"
     echo "${h:--}"
 }
 
-# Keycloak にクライアントを作り、接続情報を Secret kaidan-load-oidc に入れる。秘密の値は画面やログに出さない
+# Keycloak にクライアントを作り、接続情報を Secret gangi-oidc に入れる。秘密の値は画面やログに出さない
 ensure_oidc() {
     local host kc_host admin_user admin_pass client_secret
     host="$(oc get route "$APP" -n "$NS" -o jsonpath='{.spec.host}')"
@@ -91,9 +91,9 @@ print(call("GET", f"{base}/clients/{cid}/client-secret", token)[1]["value"])
 PY
 )"
     # 値はプロセスの引数に出さないよう、標準入力で渡す
-    { printf 'KAIDAN_OIDC_ISSUER=https://%s/realms/%s\nKAIDAN_OIDC_CLIENT_ID=gangi\nKAIDAN_OIDC_CLIENT_SECRET=%s\n' "$kc_host" "$REALM" "$client_secret"
-      [ -z "${GANGI_ROLE:-}" ] || printf 'KAIDAN_OIDC_ROLE=%s\n' "$GANGI_ROLE"; } \
-        | oc create secret generic kaidan-load-oidc -n "$NS" --from-env-file=/dev/stdin --dry-run=client -o yaml \
+    { printf 'GANGI_OIDC_ISSUER=https://%s/realms/%s\nGANGI_OIDC_CLIENT_ID=gangi\nGANGI_OIDC_CLIENT_SECRET=%s\n' "$kc_host" "$REALM" "$client_secret"
+      [ -z "${GANGI_ROLE:-}" ] || printf 'GANGI_OIDC_ROLE=%s\n' "$GANGI_ROLE"; } \
+        | oc create secret generic gangi-oidc -n "$NS" --from-env-file=/dev/stdin --dry-run=client -o yaml \
         | oc apply -f - >/dev/null
 }
 
@@ -109,7 +109,7 @@ deploy() {
     oc get project "$NS" &>/dev/null || oc new-project "$NS" >/dev/null
     hosts="$(allowed_hosts)"
     echo -e "${BLUE}# 負荷をかけてよいホスト: ${hosts}${RESET}"
-    sed "s|^\( *KAIDAN_ALLOWED_HOSTS:\).*|\1 \"${hosts}\"|" "$SRC/deploy/openshift.yaml" | oc apply -n "$NS" -f - >/dev/null
+    sed "s|^\( *GANGI_ALLOWED_HOSTS:\).*|\1 \"${hosts}\"|" "$SRC/deploy/openshift.yaml" | oc apply -n "$NS" -f - >/dev/null
     ensure_oidc
 
     # Dockerfile をルートに置いた一時コピーから流す
@@ -121,7 +121,7 @@ deploy() {
     echo -e "${BLUE}# 本体をビルドします${RESET}"
     oc start-build "$APP" -n "$NS" --from-dir="$tmp" --follow --wait
     echo -e "${BLUE}# 記録用ブラウザをビルドします (イメージが約 3GB あり、時間がかかります)${RESET}"
-    oc start-build kaidan-recorder -n "$NS" --from-dir="$SRC/recorder" --follow --wait
+    oc start-build gangi-recorder -n "$NS" --from-dir="$SRC/recorder" --follow --wait
 
     # ConfigMap だけが変わった場合も反映する
     oc rollout restart "deploy/$APP" -n "$NS" >/dev/null
@@ -133,7 +133,7 @@ cleanup() {
     oc get project "$NS" &>/dev/null || { echo "${NS} はありません"; return 0; }
     if [ "${GANGI_PURGE:-0}" = 1 ]; then oc delete project "$NS"; return 0; fi
     oc delete -n "$NS" --ignore-not-found route/"$APP" service/"$APP" deployment/"$APP" \
-        buildconfig/"$APP" buildconfig/kaidan-recorder imagestream/"$APP" imagestream/kaidan-recorder
+        buildconfig/"$APP" buildconfig/gangi-recorder imagestream/"$APP" imagestream/gangi-recorder
     echo -e "${YELLOW}レポートの PVC と Secret は残しています (GANGI_PURGE=1 で削除)${RESET}"
 }
 
