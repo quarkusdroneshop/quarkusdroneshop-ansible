@@ -408,7 +408,7 @@ deploy() {
     echo -e "${BLUE}Deploymentのロールアウトを待機中...${RESET}"
     oc rollout status deployment/backstage-developer-hub \
         -n "$RHDH_NAMESPACE" \
-        --timeout=300s
+        --timeout=900s
 
     # デプロイ後にルートを取得して表示
     ROUTE_HOST=$(oc get route backstage-developer-hub \
@@ -483,7 +483,7 @@ restore_data() {
     rm -f "$filtered"
 
     oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=1
-    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=300s
+    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=900s
     oc annotate pvc data-backstage-psql-developer-hub-0 -n "$RHDH_NAMESPACE" --overwrite \
         "rhdh-data-restored=$(basename "$dump")" >/dev/null || true
     echo -e "${GREEN}Developer Hub データ復元が完了しました ($(basename "$dump"))${RESET}"
@@ -1350,7 +1350,7 @@ _set_github_token() {
 
         oc rollout status deployment/backstage-developer-hub \
             -n "$RHDH_NAMESPACE" \
-            --timeout=300s
+            --timeout=900s
     fi
 
     echo -e "${GREEN}GitHub Token の更新完了${RESET}"
