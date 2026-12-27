@@ -124,19 +124,31 @@ deploy() {
     apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
     sed "s|{{ ocp_apps_domain }}|${apps_domain}|g" "$REPO_ROOT/openshift/om-proxy.yaml" | oc apply -f -
 
-    _restore_hint
+    _auto_restore
 
     echo -e "${GREEN}OpenMetadata のデプロイが完了しました。${RESET}"
     echo -e "${YELLOW}Pod の起動には数分かかります: oc get pod -n ${OPENMETADATASPACE} -w${RESET}"
 }
 
-# データは自動では復元しない。暗号鍵 (fernet) の Secret を先に戻さないと、DB の接続情報を復号できないため、
-# restore-from-backup.sh の om-secrets,om を使う
-_restore_hint() {
-    local f="${BACKUP_DIR:-$REPO_ROOT/../backup-dh-export}/openmetadata/mysql-all.sql.gz"
-    [ -f "$f" ] || return 0
-    echo -e "${YELLOW}OpenMetadata のデータは、まだ復元していません。バックアップから戻すには (今のデータは置き換わります):${RESET}"
-    echo "  ./script/restore-from-backup.sh --only om-secrets,om --apply"
+# deploy は namespace ごと作り直すので、DB は毎回空になる。バックアップがあれば、そのまま戻す (RESTORE_DATA=n で省略)。
+# 暗号鍵 (fernet) の Secret を先に戻さないと、DB の接続情報を復号できないため、om-secrets,om を使う。失敗しても deploy は成功のまま
+_auto_restore() {
+    local dir="${BACKUP_DIR:-$REPO_ROOT/../backup-dh-export}" script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore-from-backup.sh}"
+    local retry="  ./script/restore-from-backup.sh --only om-secrets,om --apply"
+    [ -f "$dir/openmetadata/mysql-all.sql.gz" ] || { echo "OpenMetadata のバックアップがないため、空のまま使います"; return 0; }
+    if [ "${RESTORE_DATA:-y}" = n ]; then
+        echo "RESTORE_DATA=n のため、OpenMetadata のデータは戻しません。戻すには:"; echo "$retry"
+        return 0
+    fi
+    echo "OpenMetadata のデータをバックアップから戻します (起動を待ちます)"
+    # 初回の起動 (DB の移行) が終わる前に戻すと、移行と流し込みがぶつかる
+    if oc rollout status deployment/openmetadata -n "$OPENMETADATASPACE" --timeout="${OM_ROLLOUT_TIMEOUT:-900s}" \
+            && KUBECONFIG_DH="${KUBECONFIG:-$HOME/.kube/config}" \
+                "$script" --apply --yes --only om-secrets,om --sites "" --backup "$dir" </dev/null; then
+        return 0
+    fi
+    echo -e "${YELLOW}警告: OpenMetadata のデータを戻せませんでした。配備は完了しています。次で、やり直せます:${RESET}" >&2
+    echo "$retry" >&2
 }
 
 # -----------------------------------------------------------------------------
