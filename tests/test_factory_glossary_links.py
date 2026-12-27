@@ -1,0 +1,49 @@
+"""openmetadata-register-factory-glossary.py の紐付け。偽の API で確かめる"""
+import importlib.util
+import unittest
+from pathlib import Path
+
+PATH = Path(__file__).resolve().parents[1] / "script" / "openmetadata-register-factory-glossary.py"
+_spec = importlib.util.spec_from_file_location("glossary", PATH)
+glossary = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(glossary)
+
+
+class Api:
+    def __init__(self):
+        self.tags = {}
+
+    def __call__(self, method, path, body=None, params=None, missing_ok=False):
+        if path == "services/messagingServices":
+            return {"data": [{"name": glossary.products.SITE_SERVICE}]}
+        if method == "PATCH":
+            if path.startswith("topics/"):
+                raise SystemExit("HTTP 400")
+            value = body[0]["value"]
+            self.tags.setdefault(path, []).extend(value if isinstance(value, list) else [value])
+            return {}
+        if path.startswith(("topics/", "dataProducts/")):
+            key = path.replace("/name/", "/")
+            return {"id": key.split("/", 1)[1], "tags": list(self.tags.get(key, []))}
+        return {"id": path, "relatedTerms": []}
+
+
+class LinksTest(unittest.TestCase):
+    def test_every_product_gets_concept_and_field_terms(self):
+        links = glossary.links()
+        for _name, (_d, product, _t) in glossary.CONCEPTS.items():
+            self.assertGreater(sum(1 for _n, p, k in links if p == product and k == "dataProduct"), 1, product)
+        self.assertIn(("partId", "parts-stock", "dataProduct"), links)
+
+    def test_topic_failure_does_not_stop_data_products(self):
+        api = Api()
+        with self.assertRaises(SystemExit):
+            glossary.register(api, True)
+        expected = {(n, p) for n, p, k in glossary.links() if k == "dataProduct"}
+        got = {(t["tagFQN"].split(".")[-1], path.split("/")[-1])
+               for path, tags in api.tags.items() for t in tags}
+        self.assertEqual(expected, got)
+
+
+if __name__ == "__main__":
+    unittest.main()

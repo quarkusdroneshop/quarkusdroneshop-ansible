@@ -94,6 +94,14 @@ def relations():
     return [(f, "partOf", c) for f, (_d, _t, cs) in FIELDS.items() for c in cs] + RELATIONS
 
 
+def links():
+    """(用語名, データプロダクト, 資産の種類) の一覧。データプロダクトが先"""
+    by_concept = {n: p for n, (_d, p, _t) in CONCEPTS.items()}
+    out = [(n, p, "dataProduct") for n, p in by_concept.items()]
+    out += [(f, by_concept[c], "dataProduct") for f, (_d, _t, cs) in FIELDS.items() for c in cs if c in by_concept]
+    return out + [(n, p, "topic") for n, p in by_concept.items()]
+
+
 def register(call, apply):
     done = 0
 
@@ -137,29 +145,37 @@ def register(call, apply):
              lambda: call("POST", f"glossaryTerms/{a['id']}/relations",
                           {"term": {"id": b["id"], "type": "glossaryTerm"}, "relationType": kind}))
 
-    # 概念の用語を、データプロダクトとトピックに付ける
+    # 概念の用語は、データプロダクトとトピックに付ける。項目の用語は、データプロダクトに付ける。
+    # データプロダクトを先に付け、1 件の失敗では止めない
     services = [s["name"] for s in call("GET", "services/messagingServices", params={"limit": 100})["data"]]
     service = next(s for s in services if products.SITE_SERVICE in s)
-    for name, (_d, product, _t) in CONCEPTS.items():
-        for kind, path in (("dataProduct", f"dataProducts/name/{quote(product)}"),
-                           ("topic", f"topics/name/{quote(service + '.dataproduct-' + product)}")):
-            asset = call("GET", path, params={"fields": "tags"}, missing_ok=True)
-            if not asset:
-                print(f"  とばす    紐付け {name} → {kind} {product} (ありません)")
-                continue
-            tagged = any(t.get("tagFQN") == f"{GLOSSARY}.{name}" for t in asset.get("tags") or [])
-            def attach(asset=asset, kind=kind, name=name, product=product):
-                # 資産のタグを、直接書き換える (用語の assets/add は非同期で、データプロダクトに効かないことがあったため)
-                tag = {"tagFQN": f"{GLOSSARY}.{name}", "source": "Glossary", "labelType": "Manual", "state": "Confirmed"}
-                path = "dataProducts" if kind == "dataProduct" else "topics"
-                tags = asset.get("tags") or []
-                op = [{"op": "add", "path": "/tags/-", "value": tag}] if tags else [{"op": "add", "path": "/tags", "value": [tag]}]
-                call("PATCH", f"{path}/{asset['id']}", op)
-                after = call("GET", f"{path}/{asset['id']}", params={"fields": "tags"})
-                if not any(t.get("tagFQN") == tag["tagFQN"] for t in after.get("tags") or []):
-                    sys.exit(f"紐付けを書いたのに、タグに載っていません: {kind} {product} ← {name}")
-                return after
+    failed = []
+    for name, product, kind in links():
+        path = (f"dataProducts/name/{quote(product)}" if kind == "dataProduct"
+                else f"topics/name/{quote(service + '.dataproduct-' + product)}")
+        asset = call("GET", path, params={"fields": "tags"}, missing_ok=True)
+        if not asset:
+            print(f"  とばす    紐付け {name} → {kind} {product} (ありません)")
+            continue
+        tagged = any(t.get("tagFQN") == f"{GLOSSARY}.{name}" for t in asset.get("tags") or [])
+        def attach(asset=asset, kind=kind, name=name, product=product):
+            # 資産のタグを、直接書き換える (用語の assets/add は非同期で、データプロダクトに効かないことがあったため)
+            tag = {"tagFQN": f"{GLOSSARY}.{name}", "source": "Glossary", "labelType": "Manual", "state": "Confirmed"}
+            path = "dataProducts" if kind == "dataProduct" else "topics"
+            tags = asset.get("tags") or []
+            op = [{"op": "add", "path": "/tags/-", "value": tag}] if tags else [{"op": "add", "path": "/tags", "value": [tag]}]
+            call("PATCH", f"{path}/{asset['id']}", op)
+            after = call("GET", f"{path}/{asset['id']}", params={"fields": "tags"})
+            if not any(t.get("tagFQN") == tag["tagFQN"] for t in after.get("tags") or []):
+                sys.exit(f"紐付けを書いたのに、タグに載っていません: {kind} {product} ← {name}")
+            return after
+        try:
             step(f"紐付け {name} → {kind} {product}", tagged, attach)
+        except (Exception, SystemExit) as e:
+            failed.append(f"{name} → {kind} {product}")
+            print(f"  失敗      紐付け {name} → {kind} {product}: {e}")
+    if failed:
+        sys.exit(f"{len(failed)} 件の紐付けに失敗しました (上の「失敗」の行)。ほかは登録しました。作成した数: {done - len(failed)}")
     return done
 
 
