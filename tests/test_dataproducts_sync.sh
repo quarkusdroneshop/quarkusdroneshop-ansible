@@ -49,4 +49,8 @@ recheck; check "recheck: 記録が無ければ何もしない" test $? = 0
 fn="$(sed -n '/^automation_site() {/,/^}/p' "$ROOT/droneshop.sh")"
 calls="$( STATE_DIR="$W"; SCRIPTS=S; DRY_RUN=0; warn() { :; }; selected_sites() { echo "A B C DH"; }; in_site() { shift; echo "$*"; }; eval "$fn"; automation_site A; automation_site B; automation_site C )"
 check "確認は 1 回だけ、C の後" bash -c '[ "$(grep -c " recheck " <<<"$1")" = 1 ] && [[ "$(tail -1 <<<"$1")" == *" recheck "* ]]' _ "$calls"
+mkdir -p "$DP/sites/bsite/y" "$DP/dataproduct/dataproduct-y/flink"; echo "resources: []" > "$DP/sites/bsite/y/kustomization.yaml"
+echo "SET 'pipeline.name' = 'y/job';" > "$DP/dataproduct/dataproduct-y/flink/a.sql"
+AFTER="y/job" run; rc=$?
+check "1 つ失敗しても、次のプロダクトを Sync し、全体は失敗" bash -c "[ $rc != 0 ] && grep -q 'datamesh-y: 起動しました' '$W/out'"
 command rm -rf "$W"; echo "結果: $ok 件 OK / $ng 件 NG"; [ $ng = 0 ]

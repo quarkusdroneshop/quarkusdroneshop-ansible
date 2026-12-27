@@ -6,6 +6,7 @@
 #   (Git の URL は、クラスタを作り直すと古くなる)。
 # - Sync 済みで、ジョブがすべて RUNNING なら、何もしない。
 # - リポジトリに無い名前のジョブが動いていたら、二重に動く恐れがあるので、何もしない。
+# - 1 つのプロダクトが失敗しても、残りは Sync して、最後に失敗で終わる。
 # - 投入の Job は SQL が失敗しても成功になるので、Flink のジョブの状態で判定する。
 # =============================================================================
 set -uo pipefail
@@ -113,10 +114,10 @@ print(json.dumps({"spec":{"source":{"kustomize":{"patches":[{"target":{"kind":"C
         st="$(oc get application.argoproj.io "$app" -n "$ARGO" -o jsonpath='{.status.operationState.phase}')"
         case "$st" in Succeeded|Failed|Error) break ;; esac
     done
-    [ "$st" = Succeeded ] || { warn "$app: Sync が成功しません (${st:-応答なし})"; failed=1; break; }
+    [ "$st" = Succeeded ] || { warn "$app: Sync が成功しません (${st:-応答なし})"; failed=1; continue; }
     sleep "${SYNC_SETTLE:-60}"    # 起動直後は RUNNING でも、すぐ再起動することがある
     missing="$(missing_jobs "$p")"
-    [ -z "$missing" ] || { warn "$app: ジョブが動いていません: $(echo $missing)。投入の Job のログを確認してください"; failed=1; break; }
+    [ -z "$missing" ] || { warn "$app: ジョブが動いていません: $(echo $missing)。投入の Job のログを確認してください"; failed=1; continue; }
     done_products="$done_products $p"
     echo "  $app: 起動しました"
 done

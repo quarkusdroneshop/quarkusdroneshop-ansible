@@ -49,6 +49,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #result .bd{display:inline-block;font-size:11px;padding:2px 9px;border-radius:8px;margin-right:8px}.bd.ok{background:#e3f6ea;color:#1f7a45}.bd.ng{background:#fde8e6;color:#b3362d}
 #result .sc{overflow-x:auto}#result table{border-collapse:collapse;font-size:11px;white-space:nowrap}#result th{font-weight:400;color:var(--sub);padding:3px 8px;text-align:center}
 #result td{padding:3px 8px;text-align:center;border-top:1px solid var(--line)}#result td:first-child,#result th:first-child{text-align:left;position:sticky;left:0;background:var(--card);color:var(--sub)}
+#result table.vf{white-space:normal;width:100%}#result table.vf td{text-align:left;vertical-align:top}#result table.vf td:first-child{width:3em}#result table.vf td:nth-child(3){white-space:nowrap}
 #result .o{color:#2e9e5b}#result .x{color:#d9443a;font-weight:600}#result .n{color:#aaa}
 #result .lk a{display:inline-block;margin:0 12px 3px 0;font-size:12px;color:#3b6fd4}#result .lk span{font-size:11px;color:var(--sub);margin-right:4px}
 #result pre{background:#f3f3f6;color:#1f2328;border-radius:8px;padding:8px 10px;font-size:12px;height:auto;max-height:40vh;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
@@ -163,12 +164,14 @@ function renderResult(j){const box=$("result");box.replaceChildren();box.hidden=
   for(const s of j.sites){const tr=el("tr");tr.append(el("td","",s));for(const c of j.columns){const st=j.stages.find(x=>x.stage===c&&x.site===s);
     tr.append(st?el("td",st.state==="ok"?"o":st.state==="start"?"n":"x",(st.state==="ok"?"✓ ":st.state==="start"?"… ":"✗ ")+fm(st.seconds)):el("td","n","—"));}t.append(tr);}
   sc.append(t);p2.append(sc);box.append(p2);
-  if(Object.keys(v).length){const p=el("div","rp");p.append(el("h4","","起動確認 (verify)"));const t2=el("table");
+  if(Object.keys(v).length){const p=el("div","rp");p.append(el("h4","","起動確認 (verify)"));const t2=el("table","vf");
+    // 同じ項目は「名前 ×件数」にまとめる
+    const sum=a=>{const m=new Map();for(const x of a)m.set(x,(m.get(x)||0)+1);return [...m].map(([k,n])=>n>1?`${k} ×${n}`:k).join(", ");};
     for(const [s,d] of Object.entries(v)){const tr=el("tr");tr.append(el("td","",s));
       const ng=d.ng.length||d.routes.some(x=>x.state!=="ok");
-      tr.append(el("td",d.ng.length?"x":"o",`${d.ng.length?"✗":"✓"} ${d.deploy_ok} / ${d.deploy_total}`+(d.ng.length?`  (${d.ng.join(", ")})`:"")+(d.stopped.length?`  停止中 ${d.stopped.length}`:"")));
+      tr.append(el("td",d.ng.length?"x":"o",`${d.ng.length?"✗":"✓"} ${d.deploy_ok} / ${d.deploy_total}`+(d.ng.length?`  (${sum(d.ng)})`:"")+(d.stopped.length?`  停止中 ${d.stopped.length}`:"")));
       const bad=d.routes.filter(x=>x.state!=="ok");tr.append(el("td",bad.length?"x":"o",bad.length?"✗ "+bad.map(x=>x.name.split("/").pop()+" "+x.code).join(", "):`✓ Route ${d.routes.length} 件`));
-      const dn=d.data_ng||[];tr.append(el("td",dn.length?"x":d.data_total?"o":"n",d.data_total?`${dn.length?"✗":"✓"} データ ${d.data_ok} / ${d.data_total}`+(dn.length?`  (${dn.join(", ")})`:""):"—"));t2.append(tr);}
+      const dn=d.data_ng||[];tr.append(el("td",dn.length?"x":d.data_total?"o":"n",d.data_total?`${dn.length?"✗":"✓"} データ ${d.data_ok} / ${d.data_total}`+(dn.length?`  (${sum(dn)})`:""):"—"));t2.append(tr);}
     p.append(t2);box.append(p);}
   if(j.links.length){const p=el("div","rp lk");p.append(el("h4","","アクセス先"));let cur="",row=null;
     for(const l of j.links){if(l.site!==cur){cur=l.site;row=el("div");row.append(el("span","",l.site));p.append(row);}
