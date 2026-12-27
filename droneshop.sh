@@ -397,6 +397,18 @@ heal_homeoffice_env() {
 # ----------------------------------------------------------------------------
 # ステージ実装: do_stage <stage> <site>
 # ----------------------------------------------------------------------------
+# 仮名化の秘密の値は全サイトで同じ。B・C は A の値を使う (無いと、投入ジョブが起動できず Sync が待ち続ける)。
+# 値は画面・ログ・コマンドの引数に出さず、環境変数で渡す
+load_pseudonym_secret() { # site
+    case "$1" in B|C) ;; *) return 0 ;; esac
+    [ "$DRY_RUN" = 1 ] && return 0
+    [ -z "${PSEUDONYM_SECRET:-}" ] || return 0
+    local v
+    v="$(oc_site A get secret dataproducts-pseudonym -n "$DEMO_NS" -o 'jsonpath={.data.secret}' 2>/dev/null | base64 -d)" || v=""
+    if [ -z "$v" ]; then warn "  $1: A の Secret dataproducts-pseudonym を読めません (A の platform が済んでいて、ログインしているか確認してください)"; return 0; fi
+    export PSEUDONYM_SECRET="$v"
+}
+
 ensure_source_env() {
     [ -f "$ROOT_DIR/source.env" ] && return 0
     [ "$DRY_RUN" = 1 ] && return 0
@@ -477,7 +489,7 @@ do_stage() {
             in_site "$site" "$SCRIPTS/developer-hub.sh" keycloak ;;
         platform)
             ensure_source_env
-            in_site "$site" "$SCRIPTS/ocpdeploy.sh" setup ;;
+            ( load_pseudonym_secret "$site"; in_site "$site" "$SCRIPTS/ocpdeploy.sh" setup ) ;;
         # Operator の導入は、すべて Ansible (playbooks/operators.yml。一覧は vars/operators.yml)。シェルの各ステージは、入っているかを確かめるだけ
         operators)
             command -v ansible-playbook >/dev/null 2>&1 || die "ansible-playbook がありません。Ansible を入れてください (operators ステージは Ansible で Operator を入れます)"
@@ -515,7 +527,7 @@ do_stage() {
             return 0 ;;
         dataproducts)
             export_cross_site_env
-            in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts deploy --site "$lower" ;;
+            ( load_pseudonym_secret "$site"; in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts deploy --site "$lower" ) ;;
         rhdh-deploy)
             CLUSTER_DOMAIN_A="$(site_apps_domain A)"; CLUSTER_DOMAIN_B="$(site_apps_domain B)"; CLUSTER_DOMAIN_C="$(site_apps_domain C)"
             export CLUSTER_DOMAIN_A CLUSTER_DOMAIN_B CLUSTER_DOMAIN_C
