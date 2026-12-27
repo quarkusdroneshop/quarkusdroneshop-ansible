@@ -777,9 +777,10 @@ _skupper_enable_link_access() { # namespace
 
 # トークンを発行する。前の発行のファイル (前のクラスターのもの) を使わないよう、先に消し、作れなければ止める。
 # -r / -e は、Skupper CLI 2.3 に無いので、長い名前で指定する。
+# 期限は、トークンを引き換えられる期間 (引き換え済みの接続は切れない)。SKUPPER_TOKEN_EXPIRY で変える。
 _skupper_issue() { # file namespace
     rm -f "$1"
-    if ! skupper token issue "$1" --redemptions-allowed 3 --expiration-window 1h -n "$2" || [ ! -s "$1" ]; then
+    if ! skupper token issue "$1" --redemptions-allowed 3 --expiration-window "${SKUPPER_TOKEN_EXPIRY:-4h}" -n "$2" || [ ! -s "$1" ]; then
         echo "エラー: skupper のトークンを発行できません ($(basename "$1"), namespace $2)" >&2
         exit 1
     fi
