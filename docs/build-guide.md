@@ -155,9 +155,9 @@ Skupper のトークンは **1時間** で切れるので、`skupper-` の3ス�
 | 13 | `config` | A B C | `droneshop-config` に他サイトの URL を設定 |
 | 14 | `factory-link` | F B A | 工場デモのサイト間の接続 |
 | 15 | `gitops-setup` | A B C F | GitOps の Operator、ラベル、権限 |
-| 16 | `cicd` | A B C F | Argo CD の Application と Pipeline を作り、実行を始める |
+| 16 | `cicd` | A B C F | Argo CD の Application と Pipeline を作り、実行を始める (B は、先に生産管理の DB を用意) |
 | 17 | `dataproducts` | A B C | データプロダクトの基盤とジョブ |
-| 18 | `factory-prepare` | B A F | 工場デモのトピック、スキーマ、Secret、DB |
+| 18 | `factory-prepare` | B A F C | 工場デモのトピック、スキーマ、Secret、DB (C はトピックだけ) |
 | 19 | `rhdh-deploy` | DH | Developer Hub |
 | 20 | `openmetadata` | DH | OpenMetadata |
 | 21 | `console` | DH | Datamesh Console |

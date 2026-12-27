@@ -4,7 +4,8 @@
 #
 #   ./script/factory-demo.sh platform --site F            工場クラスタの Kafka とスキーマレジストリ
 #   ./script/factory-demo.sh link     --site F|B|A        サイト間の接続と、他サイトのレジストリの URL (F → B → A の順)
-#   ./script/factory-demo.sh prepare  --site A|B|F        トピック、そのクラスタで発行するスキーマ、Secret、DB
+#   ./script/factory-demo.sh prepare  --site A|B|F|C      トピック、そのクラスタで発行するスキーマ、Secret、DB (C はトピックだけ)
+#   ./script/factory-demo.sh db       --site B            production-control の DB と Secret だけ (cicd の前に使う)
 #   ./script/factory-demo.sh enable   --site B|A          qdca10 と qdca10pro をファサードにする (B)、工場連携を有効にする (A)。B → A の順
 #
 # F クラスタがない間は、factory (模擬工場) を B に置き、そのデータを工場のデータとする (FACTORY_SITE=B が既定)。
@@ -150,6 +151,12 @@ link() {
 
 prepare() {
     confirm
+    # C (バックオフィス) は、書き込む依頼トピックだけ。スキーマは B のレジストリを使う
+    if [ "$SITE" = C ]; then
+        run oc apply -f "$ROOT/openshift/factory-demo/kafka-topics-hq.yaml"
+        run oc wait --for=condition=Ready -f "$ROOT/openshift/factory-demo/kafka-topics-hq.yaml" --timeout=180s
+        return 0
+    fi
     run oc apply -f "$ROOT/openshift/factory-demo/kafka-topics.yaml"
     run oc wait --for=condition=Ready -f "$ROOT/openshift/factory-demo/kafka-topics.yaml" --timeout=180s
     schemas
@@ -185,11 +192,17 @@ enable() {
 }
 
 FACTORY_SITE="${FACTORY_SITE:-B}"
-case "$SITE" in A|B|F) ;; *) [ -z "$CMD" ] || { echo "--site A|B|F を指定します" >&2; exit 1; } ;; esac
+case "$SITE" in
+    A|B|F) ;;
+    C) [ "$CMD" = prepare ] || { echo "--site C は prepare だけです" >&2; exit 1; } ;;
+    *) [ -z "$CMD" ] || { echo "--site A|B|F (prepare は C も) を指定します" >&2; exit 1; } ;;
+esac
 case "$CMD" in
     platform) platform ;;
     link)     link ;;
     prepare)  prepare ;;
+    db)       [ "$SITE" = B ] || { echo "db は --site B だけです" >&2; exit 1; }
+              confirm; production_db ;;
     enable)   enable ;;
-    *) sed -n '2,13p' "$0"; exit 1 ;;
+    *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

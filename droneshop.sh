@@ -502,6 +502,10 @@ do_stage() {
             apps="$(site_apps "$site")"
             if [ -z "$apps" ]; then warn "  $site: 対象アプリなし。スキップ"; return 0; fi
             in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline config || return 1
+            # production-control は Secret production-db が無いと起動できないので、配備の前に DB を用意する
+            if [ "$FACTORY_DEMO" = 1 ] && [ "$site" = B ] && in_list production-control "$apps"; then
+                in_site "$site" env ASSUME_YES=1 "$SCRIPTS/factory-demo.sh" db --site B --apply || return 1
+            fi
             in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1
             # pipeline deploy は droneshop-config をテンプレートで適用し直し、config ステージが
             # 書いたキーを消す。push-oc-apps が ConfigMap を読むのはテスト完了後なので、
@@ -711,7 +715,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH console:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
