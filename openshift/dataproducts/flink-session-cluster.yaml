@@ -63,6 +63,8 @@ spec:
       memory: "2048m"
       cpu: 1
   taskManager:
+    # B は 7 プロダクトで 17 ジョブになり、1 台 (16 スロット) では 1 つ投入できなかった
+    replicas: 2
     resource:
       # 1 台に 13 本前後のジョブ (Iceberg 書き込み含む) を載せると 1GB では
       # OOMKilled を繰り返し、全ジョブが FAILED になる (B サイトで発生)。
