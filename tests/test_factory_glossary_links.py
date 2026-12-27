@@ -12,11 +12,23 @@ _spec.loader.exec_module(glossary)
 class Api:
     def __init__(self):
         self.tags = {}
+        self.approved = set()
 
     def __call__(self, method, path, body=None, params=None, missing_ok=False):
         if path == "services/messagingServices":
             return {"data": [{"name": glossary.products.SITE_SERVICE}]}
+        if method == "PATCH" and path.startswith("glossaryTerms/"):
+            self.approved.add(path.split("/", 1)[1])
+            return {}
+        if path.startswith("glossaryTerms/name/"):
+            key = "glossaryTerms/" + path.split("/name/")[1]
+            return {"id": key.split("/", 1)[1], "relatedTerms": [],
+                    "entityStatus": "Approved" if key.split("/", 1)[1] in self.approved else "Draft"}
         if method == "PATCH":
+            name = body[0]["value"]
+            for tag in name if isinstance(name, list) else [name]:
+                short = tag["tagFQN"].split(".")[-1]
+                assert any(a.endswith(short) for a in self.approved), f"承認の前に紐付けている: {short}"
             if path.startswith("topics/"):
                 raise SystemExit("HTTP 400")
             value = body[0]["value"]
@@ -43,6 +55,12 @@ class LinksTest(unittest.TestCase):
         got = {(t["tagFQN"].split(".")[-1], path.split("/")[-1])
                for path, tags in api.tags.items() for t in tags}
         self.assertEqual(expected, got)
+
+    def test_draft_terms_are_approved(self):
+        api = Api()
+        with self.assertRaises(SystemExit):
+            glossary.register(api, True)
+        self.assertEqual(set(glossary.terms()), {a.split(".")[-1] for a in api.approved})
 
 
 if __name__ == "__main__":
