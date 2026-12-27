@@ -763,6 +763,18 @@ _patch_skupper_router_access_type() {
     oc patch routeraccess.skupper.io skupper-router -n "$ns" --type merge -p '{"spec":{"accessType":"route"}}'
 }
 
+# link access を有効にする。site create の直後は、Skupper 側の更新とぶつかって
+# "the object has been modified" で失敗することがある。そのまま進むとトークンを発行できないので、再試行する
+_skupper_enable_link_access() { # namespace
+    local i
+    for i in $(seq 1 10); do
+        skupper site update --enable-link-access --link-access-type route -n "$1" && return 0
+        sleep "${SKUPPER_RETRY_WAIT:-5}"
+    done
+    echo "エラー: skupper の link access を有効にできません (namespace $1)" >&2
+    exit 1
+}
+
 # トークンを発行する。前の発行のファイル (前のクラスターのもの) を使わないよう、先に消し、作れなければ止める。
 # -r / -e は、Skupper CLI 2.3 に無いので、長い名前で指定する。
 _skupper_issue() { # file namespace
@@ -783,7 +795,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-asite -n "$NAMESPACE"
-        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
+        _skupper_enable_link_access "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
@@ -818,7 +830,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-bsite -n "$NAMESPACE"
-        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
+        _skupper_enable_link_access "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
@@ -852,7 +864,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-csite -n "$NAMESPACE"
-        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
+        _skupper_enable_link_access "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         skupper site status
@@ -892,7 +904,7 @@ skupper_deploy() {
         # リスナー・コネクター・MM2 を構築 / 未指定(all): 従来どおり一括 (droneshop.sh が使用)
         if [ "${SKUPPER_PHASE:-all}" != "link" ]; then
         skupper site create skupper-rhdh -n "$RHDH_NAMESPACE"
-        skupper site update --enable-link-access --link-access-type route -n "$RHDH_NAMESPACE"
+        _skupper_enable_link_access "$RHDH_NAMESPACE"
         _patch_skupper_router_access_type "$RHDH_NAMESPACE"
         _wait_skupper_site_ready "$RHDH_NAMESPACE"
         skupper site status -n "$RHDH_NAMESPACE"
@@ -919,7 +931,7 @@ skupper_deploy() {
     elif [ "$SITE_CONFREM" = "F" ]; then
         # 工場クラスタ。F がトークンを発行し、B が受け取る (script/factory-demo.sh link --site B)
         skupper site create skupper-fsite -n "$NAMESPACE"
-        skupper site update --enable-link-access --link-access-type route -n "$NAMESPACE"
+        _skupper_enable_link_access "$NAMESPACE"
         _patch_skupper_router_access_type "$NAMESPACE"
         _wait_skupper_site_ready "$NAMESPACE"
         _skupper_issue "$REPO_ROOT/skupper-token-f.yaml" "$NAMESPACE"
