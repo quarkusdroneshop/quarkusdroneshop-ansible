@@ -165,7 +165,8 @@ Skupper のトークンは **1時間** で切れるので、`skupper-` の3ス�
 | 23 | `aiagent` | DH | AI Agent |
 | 24 | `secrets` | DH | 足りない Secret を作る |
 | 25 | `automation` | A B C DH | テーブルの用意、リリース用の Pipeline と Application、検査 |
-| 26 | `gitops` | DH | DH の Application |
+| 26 | `factory-enable` | B A | 工場連携を有効にする (有効化済みなら何もしない) |
+| 27 | `gitops` | DH | DH の Application |
 
 ### 3.4 `up` のあとに手で行うこと
 
@@ -173,15 +174,7 @@ Skupper のトークンは **1時間** で切れるので、`skupper-` の3ス�
 
 1. **Pipeline の完了を待つ。** `cicd` は実行を始めるだけです。
 2. **Argo CD で Sync する。** 品質ゲートを通らなかったアプリと、データプロダクト (`datamesh-*`) は、人が Sync します。
-3. **工場連携を有効にする。** アプリの Sync のあと、B、A の順に実行します (`--apply` が無ければ試行)。
-
-```bash
-KUBECONFIG=.droneshop/kubeconfig-B ./script/factory-demo.sh enable --site B --apply
-```
-
-```bash
-KUBECONFIG=.droneshop/kubeconfig-A ./script/factory-demo.sh enable --site A --apply
-```
+3. **工場連携** は、`factory-enable` ステージが B、A の順に有効にする。前提がそろわず飛ばされたときは、アプリを Sync してから、このステージを実行し直す。`cicd` だけをやり直したときも、続けて実行する。
 
 4. **生産管理の担当者ログイン** (B) は、`cicd` ステージが作る (担当者は `admin`)。失敗したときや、担当者を変えるときは、手で実行する。
 

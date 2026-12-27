@@ -425,6 +425,32 @@ automation_site() { # A|B|C
     return "$rc"
 }
 
+# 工場連携の有効化 (B はファサード、A は見積もりと工場への依頼)。有効化済みなら何もしない (再起動を避ける)。
+# 前提がそろわなければ、警告して飛ばす (up は止めない)
+factory_enable() { # B|A
+    local site="$1" key d kc data
+    case "$site" in
+        B) key=DRONESHOP_FACADE_ENABLED;       set -- qdca10 qdca10pro production-control ;;
+        A) key=DRONESHOP_CONFIGURATOR_ENABLED; set -- counter web ;;
+        *) return 0 ;;
+    esac
+    if [ "$DRY_RUN" != 1 ]; then
+        kc="$(site_kc "$site")"
+        data="$(KUBECONFIG="$kc" oc get configmap droneshop-config -n "$DEMO_NS" -o "jsonpath={.data.$key}" 2>/dev/null)"
+        [ "$data" != true ] || { echo "  $site: 工場連携は有効です。変更しません"; return 0; }
+        for d in "$@"; do
+            KUBECONFIG="$kc" oc get deployment "$d" -n "$DEMO_NS" >/dev/null 2>&1 \
+                || { warn "  $site: $d が未配備のため、工場連携を有効にしません。配備の後に factory-enable を実行してください"; return 0; }
+        done
+        if [ "$site" = A ]; then
+            data="$(KUBECONFIG="$(site_kc B)" oc get configmap droneshop-config -n "$DEMO_NS" -o 'jsonpath={.data.DRONESHOP_FACADE_ENABLED}' 2>/dev/null)"
+            [ "$data" = true ] || { warn "  A: B の工場連携が有効でないため、飛ばします"; return 0; }
+        fi
+    fi
+    in_site "$site" "$SCRIPTS/factory-demo.sh" enable --site "$site" --apply \
+        || warn "  $site: 工場連携を有効にできませんでした。factory-demo.sh enable --site $site --apply を手で実行してください"
+}
+
 ensure_source_env() {
     [ -f "$ROOT_DIR/source.env" ] && return 0
     [ "$DRY_RUN" = 1 ] && return 0
@@ -516,6 +542,9 @@ do_stage() {
         factory-link|factory-prepare)
             if [ "$FACTORY_DEMO" != 1 ]; then warn "  $site: FACTORY_DEMO=0 のため、飛ばします"; return 0; fi
             factory_stage "${stage#factory-}" "$site" ;;
+        factory-enable)
+            if [ "$FACTORY_DEMO" != 1 ]; then warn "  $site: FACTORY_DEMO=0 のため、飛ばします"; return 0; fi
+            factory_enable "$site" ;;
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
@@ -756,7 +785,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH gangi-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
