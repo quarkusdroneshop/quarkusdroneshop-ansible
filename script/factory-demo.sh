@@ -77,7 +77,7 @@ subjects() {
         A) echo "request-production-order dataproduct-order-tracking" ;;
         B) echo "response-production-order request-work-order response-work-order request-factory-job" \
                 "request-parts-consume dataproduct-parts-stock dataproduct-production-plan" \
-                "request-parts-restock request-inventory-restock" \
+                "request-parts-restock request-inventory-restock request-restock-order response-restock-order" \
                 "dataproduct-production-result dataproduct-delivery-estimate dataproduct-parts-catalog"
            if [ "$FACTORY_SITE" = B ]; then echo "$factory"; fi ;;
         F) echo "$factory" ;;

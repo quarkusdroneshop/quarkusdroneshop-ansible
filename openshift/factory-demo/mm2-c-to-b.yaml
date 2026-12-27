@@ -23,7 +23,7 @@ spec:
     - source:
         alias: "shop-csite"
         bootstrapServers: "external-shop-cluster-kafka-csite:9094"
-      topicsPattern: "^(request-parts-restock|request-inventory-restock)$"
+      topicsPattern: "^(request-parts-restock|request-inventory-restock|request-restock-order)$"
       sourceConnector:
         tasksMax: 3
         config:

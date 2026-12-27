@@ -89,7 +89,7 @@ spec:
     - source:
         alias: "shop-bsite"
         bootstrapServers: "external-shop-cluster-kafka-bsite:9094"
-      topicsPattern: "^(dataproduct.*|qdca10-in|qdca10pro-in|orders.*|web.*|inventory.*|eighty-six.*|loyalty-updates.*)$"
+      topicsPattern: "^(dataproduct.*|qdca10-in|qdca10pro-in|orders.*|web.*|inventory.*|eighty-six.*|loyalty-updates.*|response-restock-order)$"
       groupsPattern: ".*"
       sourceConnector:
         enabled: true
