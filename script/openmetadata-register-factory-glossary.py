@@ -94,6 +94,9 @@ def relations():
     return [(f, "partOf", c) for f, (_d, _t, cs) in FIELDS.items() for c in cs] + RELATIONS
 
 
+SERVICE_OF = {}  # データプロダクトごとに、トピックのあるサービスが違うときに指定する
+
+
 def links():
     """(用語名, データプロダクト, 資産の種類) の一覧。データプロダクトが先"""
     by_concept = {n: p for n, (_d, p, _t) in CONCEPTS.items()}
@@ -169,11 +172,10 @@ def register(call, apply):
     # 概念の用語は、データプロダクトとトピックに付ける。項目の用語は、データプロダクトに付ける。
     # データプロダクトを先に付け、1 件の失敗では止めない
     services = [s["name"] for s in call("GET", "services/messagingServices", params={"limit": 100})["data"]]
-    service = next(s for s in services if products.SITE_SERVICE in s)
     failed = []
     for name, product, kind in links():
         path = (f"dataProducts/name/{quote(product)}" if kind == "dataProduct"
-                else f"topics/name/{quote(service + '.dataproduct-' + product)}")
+                else f"topics/name/{quote(next(s for s in services if SERVICE_OF.get(product, products.SITE_SERVICE) in s) + '.dataproduct-' + product)}")
         asset = call("GET", path, params={"fields": "tags"}, missing_ok=True)
         if not asset:
             print(f"  とばす    紐付け {name} → {kind} {product} (ありません)")
