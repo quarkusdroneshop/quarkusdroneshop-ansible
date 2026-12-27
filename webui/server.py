@@ -107,6 +107,58 @@ def save_github(req):
     return {"saved": True}
 
 
+KC_FIELDS = {"initial": "KEYCLOAK_INITIAL_USER_PASSWORD", "users": "KEYCLOAK_USER_PASSWORD"}  # nmushino (管理者) / user1〜user3 (利用者)
+KC_PASS = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{8,128}")  # 印字できる ASCII。空白・引用符 (") ・バックスラッシュは、aiagent.sh が JSON に埋めるため除く
+
+
+def secrets_env_path():
+    return STATE.parent / "secrets.env"
+
+
+def keycloak_state():
+    """Keycloak のパスワードが、secrets.env に保存済みか。値は、読み返さない・返さない"""
+    keys = set()
+    try:
+        for ln in secrets_env_path().read_text(encoding="utf-8").splitlines():
+            k, _, v = ln.partition("=")
+            if v:
+                keys.add(k)
+    except OSError:
+        pass
+    return {n: (k in keys) for n, k in KC_FIELDS.items()}
+
+
+def save_keycloak(req):
+    """nmushino (初期ユーザー=管理者) と user1〜user3 のパスワードを、.droneshop/secrets.env (0600) に保存する。
+    droneshop.sh init と同じ場所で、up の aiagent ステージが provision_keycloak に渡す。値は、応答にも、ログにも、出さない"""
+    new = {}
+    for n, key in KC_FIELDS.items():
+        v = req.get(n)
+        if v in (None, ""):
+            continue
+        if not isinstance(v, str) or not KC_PASS.fullmatch(v):
+            raise ValueError("パスワードの形式が合いません (8〜128 文字。空白、\" 、\\ は使えません)")
+        new[key] = v
+    if not new:
+        raise ValueError("パスワードを入力してください")
+    path = secrets_env_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.partition("=")[0] not in new]
+    except OSError:
+        lines = []
+    lines += [f"{k}={v}" for k, v in new.items()]
+    old = os.umask(0o077)
+    try:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    finally:
+        os.umask(old)
+    return {"saved": sorted(n for n, k in KC_FIELDS.items() if k in new)}
+
+
 def creds_path():
     return Path(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or Path.home() / ".aws" / "credentials")
 
@@ -939,7 +991,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, analysis_view())
             if path == "/api/config":
                 return self.send(200, {"values": read_config(), "vars": {k: v[0] for k, v in CONFIG_VARS.items()}, "hints": CONFIG_HINTS, "source": {"values": read_config(SOURCE_ENV, SOURCE_VARS), "vars": {k: v[0] for k, v in SOURCE_VARS.items()},
-                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "github": github_state(), "sites": list(SITES), "loginForm": True, "browserLogin": not in_container(),
+                                                                      "hints": SOURCE_HINTS, "exists": SOURCE_ENV.exists()}, "aws": aws_state(), "github": github_state(), "keycloak": keycloak_state(), "sites": list(SITES), "loginForm": True, "browserLogin": not in_container(),
                                        "exists": CONFIG.exists()})
             m = re.fullmatch(r"/api/runs/([0-9-]+)/result", path)
             if m:
@@ -975,6 +1027,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, login(req))
             if self.path == "/api/github":  # 応答に、トークンは含めない
                 return self.send(200, save_github(req))
+            if self.path == "/api/keycloak":  # 応答に、パスワードは含めない
+                return self.send(200, save_keycloak(req))
             if self.path == "/api/config":
                 return self.send(200, {"changed": write_config(req.get("set"))})
             if self.path == "/api/analysis/upload":

@@ -419,5 +419,28 @@ class GithubTokenTest(unittest.TestCase):
             self.assertEqual((Path(d) / "clusters.env").stat().st_mode & 0o777, 0o600)
 
 
+class KeycloakPasswordTest(unittest.TestCase):
+    def test_saved_but_never_returned(self):
+        import tempfile
+        from unittest import mock
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "STATE", Path(d) / "webui"):
+            self.assertEqual(server.keycloak_state(), {"initial": False, "users": False})
+            for bad in ({}, {"initial": "short"}, {"initial": "abcdefgh\nX=1"}, {"users": 'abcdefg"h'}, {"users": "abc defgh"}, {"initial": 5}):
+                with self.assertRaises(ValueError):
+                    server.save_keycloak(bad)
+            self.assertEqual(server.save_keycloak({"initial": "Aaaa-1111-xx"}), {"saved": ["initial"]})
+            self.assertEqual(server.save_keycloak({"users": "Bbbb-2222-yy"}), {"saved": ["users"]})
+            self.assertEqual(server.keycloak_state(), {"initial": True, "users": True})
+            f = Path(d) / "secrets.env"
+            self.assertEqual(f.stat().st_mode & 0o777, 0o600)
+            self.assertIn("KEYCLOAK_INITIAL_USER_PASSWORD=Aaaa-1111-xx", f.read_text())
+            server.save_keycloak({"initial": "Cccc-3333-zz"})  # 置き換え。もう一方は残る
+            txt = f.read_text()
+            self.assertEqual(txt.count("KEYCLOAK_INITIAL_USER_PASSWORD="), 1)
+            self.assertIn("KEYCLOAK_USER_PASSWORD=Bbbb-2222-yy", txt)
+            self.assertNotIn("Aaaa", json.dumps(server.keycloak_state()))
+
+
 if __name__ == "__main__":
     unittest.main()
