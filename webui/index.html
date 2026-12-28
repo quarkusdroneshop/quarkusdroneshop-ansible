@@ -85,7 +85,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 </form></dialog>
 <dialog id="cfg"><form method="dialog" id="cfgForm">
   <h3>接続先と設定 (clusters.env)</h3>
-  <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。OpenShift のトークン・パスワードは、「接続先」の各サイトの「ログイン情報」に入力します (値は保存せず、ログインの結果だけを残します)。LLM の API キーは、ここでは扱いません。AWS のキーは、「AWS」タブで入力します。</p>
+  <p class="note">変えた項目だけを保存します。保存の前の内容は <code>clusters.env.bak</code> に残ります。OpenShift のトークン・パスワードは、「接続先」の「ログイン情報」に入力します (値は保存せず、ログインの結果だけを残します)。LLM の API キーは、ここでは扱いません。AWS のキーは、「AWS」タブで入力します。</p>
   <div id="cfgBody"></div>
   <p><button value="save" id="cfgSave">保存</button> <button value="cancel" formnovalidate>閉じる</button> <span id="cfgMsg" class="note"></span></p>
 </form></dialog>
@@ -323,18 +323,14 @@ async function showLogin(site){setLogin(site,"","状態を確認しています�
     else if(j.ok)setLogin(site,"ok",`✓ ログイン済み: ${j.user}`);
     else setLogin(site,"ng",`✗ ${j.error}`);}catch(e){setLogin(site,"ng","✗ "+e.message);}}
 // ログインは保存済みの API URL に接続するので、変えた URL は、ここで保存する (ほかの項目は保存しない)
-const sharedSites=site=>TOPO.name==="single"&&SHARED.includes(site)?SHARED:[site];
-// 接続先タブ (single): A の欄を 4 サイト共通にして、B・C・DH は同じ値を表示するだけにする
-function shareApiRows(){if(TOPO.name!=="single")return;const q=s=>$("cfgBody").querySelector(`[data-k=SITE_${s}_API]`),a=q("A");if(!a)return;
-  const mirror=()=>{for(const s of SHARED.slice(1)){const i=q(s);if(i){i.value=a.value;i.classList.toggle("ch",i.value!==i.dataset.orig);}}};
-  for(const s of SHARED.slice(1)){const i=q(s);if(i){i.readOnly=true;i.title="1 クラスタ構成では A の欄と同じ値です";}}
-  const l=a.closest(".row").querySelector("label");l.firstChild.textContent="共通の OpenShift API URL (A・B・C・DH)";a.addEventListener("input",mirror);mirror();}
+// single は、クラスタが 1 つ。接続先と AWS は A の欄だけを出し、サイト名を付けない (B・C・DH は droneshop.sh が A の値を使う)
+const cfgSites=list=>TOPO.name==="single"?["A"]:list;
+const siteName=site=>TOPO.name==="single"?"":`${site} サイトの`;
 async function saveApiUrl(site,input){
   if(!input.classList.contains("ch"))return;
-  const v=input.value.trim(),set={};
-  for(const s of sharedSites(site))set[`SITE_${s}_API`]=v;
-  await api("/api/config",{set});
-  for(const [k,x] of Object.entries(set)){const i=$("cfgBody").querySelector(`[data-k=${k}]`);if(i){i.value=i.dataset.orig=x;i.classList.remove("ch");}CFG.values[k]=x;}
+  const k=`SITE_${site}_API`,v=input.value.trim();
+  await api("/api/config",{set:{[k]:v}});
+  input.value=input.dataset.orig=CFG.values[k]=v;input.classList.remove("ch");
 }
 async function doLogin(site,btn){
   const url=$("cfgBody").querySelector(`[data-k=SITE_${site}_API]`);
@@ -349,17 +345,17 @@ async function doLogin(site,btn){
       setLogin(site,"ng","✗ ログインに失敗しました"+(tail?": "+tail:" (履歴のログを確認してください)"));}
   }catch(e){setLogin(site,"ng","✗ "+e.message);}finally{btn.disabled=false;refresh();}}
 async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.replaceChildren();$("cfgMsg").textContent=CFG.exists?"":"clusters.env がまだありません。保存すると、作られます。";
-  const row=(k,site,src)=>{const S=src||CFG,r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=S.vars[k];l.title=k;
+  const row=(k,site,src)=>{const S=src||CFG,r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=site&&TOPO.name==="single"?"OpenShift API URL":S.vars[k];l.title=k;
     const i=document.createElement(k==="TOPOLOGY"?"select":"input"),hn=(S.hints||{})[k];
     if(k==="TOPOLOGY")i.append(new Option("multi: サイトごとに別のクラスタ","multi"),new Option("single: 1 つのクラスタに集約","single"));i.dataset.k=k;if(src)i.dataset.f="source";i.value=S.values[k]||(k==="TOPOLOGY"?"multi":"");i.dataset.orig=i.value;
-    if(hn){if(k!=="TOPOLOGY")i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);if(k==="TOPOLOGY")i.onchange=i.oninput;r.append(l,i);
+    if(hn){if(k!=="TOPOLOGY")i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=site&&TOPO.name==="single"?"A・B・C・DH をまとめるクラスタの API URL (api.…:6443) を入力します。Web コンソールの URL ではありません。":hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);if(k==="TOPOLOGY")i.onchange=i.oninput;r.append(l,i);
     if(site&&CFG.browserLogin!==false){const lg=document.createElement("button");lg.type="button";lg.textContent="ブラウザでログイン";lg.title="ブラウザでログインします (変えた URL は、保存してからログインします)";
       const res=document.createElement("div");res.className="loginres";res.id="lg-"+site;
       lg.onclick=()=>doLogin(site,lg);r.append(lg);i.addEventListener("change",()=>{res.className="loginres";res.textContent="URL を変えました。ログインすると、この URL が保存されます";});l.append(res);}
     if(site){const res=$("lg-"+site)||l.querySelector(".loginres")||(()=>{const d=el("div","loginres");d.id="lg-"+site;l.append(d);i.addEventListener("change",()=>{d.className="loginres";d.textContent="URL を変えました。ログインすると、この URL が保存されます";});return d;})();
       r.dataset.site=site;setTimeout(()=>showLogin(site),0);if(CFG.loginForm){const w=document.createDocumentFragment();w.append(r,credBox(site,i));return w;}}return r;};
   // ログイン情報の入力。値は保存せず、ログインに使ったら欄を消す
-  const credBox=(site,apiInput)=>{const d=el("details","cred"),sm=el("summary","",`${site} サイトのログイン情報 (トークン / ユーザー名とパスワード)`);
+  const credBox=(site,apiInput)=>{const d=el("details","cred"),sm=el("summary","",`${siteName(site)}ログイン情報 (トークン / ユーザー名とパスワード)`);
     const sel=document.createElement("select");sel.append(new Option("トークン","token"),new Option("ユーザー名とパスワード","password"));
     const mk=(type,ph,label)=>{const x=document.createElement("input");x.type=type;x.placeholder=ph;x.autocomplete=type==="password"?"new-password":"off";x.spellcheck=false;x.setAttribute("aria-label",`${site} ${label}`);return x;};
     const tok=mk("password","sha256~… (Web コンソール右上の「ログインコマンドのコピー」で表示)","トークン"),usr=mk("text","ユーザー名 (例: admin)","ユーザー名"),pw=mk("password","パスワード","パスワード");
@@ -385,7 +381,7 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     d.append(sm,line("方法",sel),rt,ru,rp,b);return d;};
   // 6 つのタブ: 接続先 / 構成 / GitHub / AWS / プラットフォーム (source.env) / LLM
   const awsBlock=s=>{const st=CFG.aws[s]||{},d=document.createElement("div");d.className="aws";
-    const t=document.createElement("b");t.textContent=`${s} サイト`;const sub=document.createElement("span");sub.className="note";
+    const t=document.createElement("b");t.textContent=TOPO.name==="single"?"クラスタの AWS アカウント":`${s} サイト`;const sub=document.createElement("span");sub.className="note";
     sub.textContent=`  プロファイル: ${st.profile}`+(st.keyId?`   登録済み: ${st.keyId}${st.hasSecret?" (Secret あり)":" (Secret なし)"}`:"   (未登録)");
     const mk=(ph,type,k)=>{const i=document.createElement("input");i.type=type;i.placeholder=ph;i.autocomplete="off";i.dataset.aws=k;return i;};
     const id=mk("例: AKIAIOSFODNN7EXAMPLE","text","id"),sec=mk("Secret Access Key (入力は表示されません。保存したあと、画面には残りません)","password","sec");
@@ -418,19 +414,18 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
       try{const j=await api("/api/keycloak",body);Object.values(inp).forEach(i=>i.value="");j.saved.forEach(k=>CFG.keycloak[k]=true);sync();res.className="awsres ok";res.textContent="✓ 保存しました (次の up の aiagent ステージで使います)";}
       catch(e){res.className="awsres ng";res.textContent=e.message;}finally{b.disabled=false;}};
     d.append(st,...rows,bt,res);return d;};
-  const TABS=[["接続先",()=>[...CFG.sites.map(s=>row(`SITE_${s}_API`,s))],"使うサイトだけ入力します (どれか 1 つでも構いません。空のサイトは対象外になります)。クラスターを作り直したら、API URL を直して「ログイン情報」でログインします (URL は自動で保存されます)。結果は、各行の下に出ます。"],
+  const TABS=[["接続先",()=>[...cfgSites(CFG.sites).map(s=>row(`SITE_${s}_API`,s))],"使うサイトだけ入力します (どれか 1 つでも構いません。空のサイトは対象外になります)。クラスターを作り直したら、API URL を直して「ログイン情報」でログインします (URL は自動で保存されます)。結果は、各行の下に出ます。"],
     ["構成",()=>Object.keys(CFG.vars).filter(k=>!/^SITE_|^LLM_/.test(k)).map(k=>row(k)),"使うサイト・アプリ・GPU・ビルドなどの設定です。"],
     ["GitHub",()=>[ghBlock()],"rhdh-deploy (Developer Hub の GitHub 連携) が使うトークンです。リポジトリを作れる権限が要ります。clusters.env (権限 600) に保存し、DH クラスターの Secret にも入ります。Secret に登録済みの場合、ここで変えても置き換わりません。"],
     ["Keycloak",()=>[kcBlock()],"AI Agent / Datamesh Console のログイン (Keycloak のレルム ai-agent) のパスワードです。どちらも、初回ログインで変更が必要な一時パスワードになります。.droneshop/secrets.env (権限 600) に保存し、up の aiagent ステージが使います。すでにあるユーザーのパスワードは、変わりません (Keycloak の管理画面で変えてください)。Runner は、認証がありません。公開しないでください。"],
-    ["AWS",()=>CFG.sites.map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
+    ["AWS",()=>cfgSites(CFG.sites).map(awsBlock),"disk ステージ・GPU 用の AWS の認証情報です。キーは ~/.aws/credentials (権限 600) のプロファイルに保存し、clusters.env には、プロファイル名だけを書きます。Secret は、保存のあと、画面にも応答にも出ません。"],
     ["プラットフォーム",()=>Object.keys(CFG.source.vars).map(k=>row(k,null,CFG.source)),"source.env: platform ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。接続情報 (CLUSTER_DOMAIN_NAME・TOKEN) は、script/ocpdeploy.sh setup が自動で書くので、ここには出しません。"+(CFG.source.exists?"":" source.env はまだありません。保存すると、作られます。")],
     ["LLM",()=>Object.keys(CFG.vars).filter(k=>/^LLM_/.test(k)).map(k=>row(k)),"外部 LLM の接続先です。API キー (LLM_API_KEY) は、ここでは扱いません。"]];
   const bar=document.createElement("div");bar.className="tabs";const panes=TABS.map(([name,mk,note],n)=>{
-    const p=document.createElement("div");p.className="pane";p.hidden=n>0;const nt=document.createElement("p");nt.className="note";nt.textContent=note;p.append(nt,...mk());
+    const p=document.createElement("div");p.className="pane";p.hidden=n>0;const nt=document.createElement("p");nt.className="note";nt.textContent=TOPO.name==="single"&&name==="接続先"?"1 クラスタ構成では、接続先は 1 つです。API URL を入力して、ログインします。":note;p.append(nt,...mk());
     const t=document.createElement("button");t.type="button";t.textContent=name;t.className=n?"":"on";
     t.onclick=()=>{bar.querySelectorAll("button").forEach((x,i)=>{x.classList.toggle("on",i===n);panes[i].hidden=i!==n;});};bar.append(t);return p;});
   b.append(bar,...panes);
-  shareApiRows();
   if(!$("cfg").open)$("cfg").showModal();}
 $("cfgBtn").onclick=()=>openCfg().catch(e=>{const t=/not found/.test(e.message)?"サーバーが古いままです。python3 webui/server.py を止めて、起動し直してください":e.message;$("msg").textContent=t;alert(t);});
 $("cfgSave").onclick=async ev=>{ev.preventDefault();const set={},src={};document.querySelectorAll("#cfgBody [data-k]").forEach(i=>{if(i.value!==i.dataset.orig)(i.dataset.f==="source"?src:set)[i.dataset.k]=i.value.trim();});

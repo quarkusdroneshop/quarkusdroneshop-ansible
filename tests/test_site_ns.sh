@@ -41,12 +41,30 @@ check "AI Agent と Console 向けの Secret は作らない" grep -q 'secrets �
 check "アプリの配備は飛ばす" grep -q 'cicd は飛ばします' <<<"$o"
 o="$(run down -n --site A --yes)"
 check "撤去で CI の Namespace は消さない" bash -c '! grep -q "pipeline cleanup" <<<"$1"' _ "$o"
-printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.one:6443\nSITE_C_API=https://api.one:6443\nSITE_DH_API=https://api.dh:6443\n' > "$W/clusters.env"
+printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.old:6443\nSITE_DH_API=https://api.olddh:6443\nSITE_DH_KUBECONFIG=/nonexistent/config\n' > "$W/clusters.env"
+o="$(run up -n --only login)"; rc=$?
+check "A の設定だけで dry-run できる" test "$rc" = 0
+check "B・DH の前の接続先は使わない" bash -c '! grep -q "api.old" <<<"$1"' _ "$o"
+check "ログインは A の接続情報を使う" grep -q '(DH) A の接続情報を使う' <<<"$o"
+check "clusters.env は変えない" grep -qx 'SITE_B_API=https://api.old:6443' "$W/clusters.env"
+printf 'TOPOLOGY=single\nSITE_B_API=https://api.one:6443\n' > "$W/clusters.env"
 o="$(run up -n --site A)"; rc=$?
-check "DH の API が違えば止める" test "$rc" != 0
-printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.two:6443\nSITE_C_API=https://api.one:6443\n' > "$W/clusters.env"
-o="$(run up -n --site A)"; rc=$?
-check "API が違えば止める" test "$rc" != 0
+check "SITE_A_API が無ければ止める" test "$rc" != 0
+
+# A の接続情報を B・C・DH に写す (偽の oc)
+mkdir -p "$W/bin" "$W/state"
+cat > "$W/bin/oc" <<'OC'
+#!/bin/sh
+case "$*" in *--show-server*) cat "$KUBECONFIG" ;; *whoami*) echo admin ;; esac
+OC
+chmod +x "$W/bin/oc"
+echo 'https://api.one:6443' > "$W/state/kubeconfig-A"; echo 'https://api.old:6443' > "$W/state/kubeconfig-DH"
+printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\n' > "$W/clusters.env"
+PATH="$W/bin:$PATH" run stages >/dev/null
+for s in B C DH; do check "$s に A の接続情報を写す" cmp -s "$W/state/kubeconfig-A" "$W/state/kubeconfig-$s"; done
+echo 'https://api.other:6443' > "$W/state/kubeconfig-A"
+PATH="$W/bin:$PATH" run stages >/dev/null
+check "A が違う接続先なら写さない" grep -qx 'https://api.one:6443' "$W/state/kubeconfig-B"
 echo 'TOPOLOGY=bogus' > "$W/clusters.env"
 o="$(run stages)"; rc=$?
 check "不明な TOPOLOGY は止める" test "$rc" != 0

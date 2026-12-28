@@ -132,7 +132,16 @@ fi
 : "${TOPOLOGY:=multi}"
 case "$TOPOLOGY" in multi|single) ;; *) die "TOPOLOGY は multi か single です: $TOPOLOGY" ;; esac
 # single では、ansible と子のスクリプトに、構成を渡す。AMQ Streams と Crunchy の Operator は、クラスタ全体に 1 組だけ入れる
-if [ "$TOPOLOGY" = single ]; then export TOPOLOGY CLUSTER_WIDE_OPERATORS=true; fi
+if [ "$TOPOLOGY" = single ]; then
+    export TOPOLOGY CLUSTER_WIDE_OPERATORS=true
+    # 1 つのクラスタなので、B・C・DH は、A の接続先と AWS プロファイルを使う (clusters.env の値は変えない。multi に戻せば、元の値が使われる)
+    for _s in B C DH; do
+        _v="SITE_A_API"; [ -z "${!_v:-}" ] || printf -v "SITE_${_s}_API" '%s' "${!_v}"
+        _v="SITE_A_AWS_PROFILE"; printf -v "SITE_${_s}_AWS_PROFILE" '%s' "${!_v:-}"
+        unset "SITE_${_s}_KUBECONFIG"
+    done
+    unset _s _v
+fi
 # PARALLEL=1 で、PARALLEL_STAGES のステージは、サイトを並行して実行する (既定は、順番)。サイトどうしが独立したステージだけを入れる
 : "${PARALLEL:=0}"
 : "${PARALLEL_STAGES:=monitoring operators disk platform skupper-issue cicd factory-prepare}"
@@ -174,16 +183,23 @@ site_ns() { demo_ns_of "$1"; }   # サイトのアプリの Namespace (script/li
 SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down gitops-setup cicd dataproducts automation gitops gitops-setup-down cicd-down openmetadata-register console gangi aiagent gateway secrets"
 # single の構築と撤去の前提: A・B・C が同じクラスタを指し、工場クラスタ F を使わない
 check_single_config() {
-    local s api first=""
-    for s in A B C; do
-        api="$(site_cfg "$s" API)"; api="${api%/}"
-        [ -n "$api" ] || die "TOPOLOGY=single では SITE_${s}_API が必要です (A・B・C は同じ値)"
-        [ -z "$first" ] && first="$api"
-        [ "$api" = "$first" ] || die "TOPOLOGY=single では SITE_A_API・SITE_B_API・SITE_C_API を同じ値にしてください"
-    done
-    api="$(site_cfg DH API)"; api="${api%/}"
-    [ -z "$api" ] || [ "$api" = "$first" ] || die "TOPOLOGY=single では SITE_DH_API も同じ値にしてください (別のクラスタの DH に変更が入るのを防ぎます)"
+    [ -n "$(site_cfg A API)" ] || die "TOPOLOGY=single では SITE_A_API が必要です (B・C・DH も、この接続先を使います)"
     [ -z "${SITE_F_API:-}" ] || die "TOPOLOGY=single は工場クラスタ F に対応していません (SITE_F_API を空にしてください)"
+}
+# single: A の接続情報を、B・C・DH の kubeconfig に写す。A が、いまの SITE_A_API にログインしているときだけ。
+# 前のクラスタの接続情報が残っていると、そちらに命令を送るため、毎回、上書きする
+share_single_login() {
+    local src server api s dst
+    [ "$TOPOLOGY" = single ] && [ "$DRY_RUN" != 1 ] || return 0
+    src="$(site_kc A)"; [ -s "$src" ] || return 0
+    api="$(site_cfg A API)"
+    server="$(KUBECONFIG="$src" oc whoami --show-server 2>/dev/null)" || return 0
+    [ -n "$api" ] && [ "${server%/}" = "${api%/}" ] || return 0
+    for s in B C DH; do
+        dst="$(site_kc "$s")"
+        ( umask 077; mkdir -p "$(dirname "$dst")" && command cp -f "$src" "$dst" ) || return 1
+        chmod 600 "$dst"; cluster_guard_set "$dst" "$server"
+    done
 }
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; F) echo fsite ;; esac; }
 site_apps()  {
@@ -263,7 +279,19 @@ login_web() { # api kubeconfig
     KUBECONFIG="$2" oc login "$1" --web --insecure-skip-tls-verify=true ${port[@]+"${port[@]}"}
 }
 
+# single は、ログインするのは A だけ。B・C・DH は、A の接続情報を使う
 site_login() {
+    if [ "$TOPOLOGY" = single ]; then
+        case "$1" in
+            A) site_login_one A && share_single_login ;;
+            B|C|DH)
+                if [ "$DRY_RUN" = 1 ]; then cmd "  [dry-run] ($1) A の接続情報を使う"; return 0; fi
+                site_login_one A && share_single_login ;;
+            *) site_login_one "$1" ;;
+        esac
+    else site_login_one "$1"; fi
+}
+site_login_one() {
     local site="$1" api kc token user pass
     api="$(site_cfg "$site" API)"
     [ -n "$api" ] || { echo "SITE_${site}_API が未設定です (${CONFIG_FILE})" >&2; return 1; }
@@ -1570,9 +1598,12 @@ ensure_logins() {
     local site
     [ "$DRY_RUN" = 1 ] && return 0
     for site in $(selected_sites); do
-        oc_site "$site" whoami &>/dev/null || site_login "$site" || die "$site にログインできません"
+        # single は、接続先の一致まで site_login が確かめる (B・C・DH に、前のクラスタの接続情報が残っていることがある)
+        if [ "$TOPOLOGY" = single ] || ! oc_site "$site" whoami &>/dev/null; then site_login "$site" || die "$site にログインできません"; fi
     done
 }
+
+case "$CMD" in help|-h|--help|""|keychain|init|history) ;; *) share_single_login || die "A の接続情報を B・C・DH に写せません" ;; esac
 
 case "$CMD" in
     up)

@@ -39,6 +39,8 @@ def plan(script, config, sites=(), stages=(), from_here=False):
     m = re.search(r'^PLAN_UP="([^"]*)"', body, re.M)
     entries = [e.split(":", 1) for e in m.group(1).split()] if m else []
     apis = {s for s in ALL_SITES if _setting(conf, f"SITE_{s}_API")}
+    if "A" in apis and _setting(conf, "TOPOLOGY") == "single":
+        apis |= {"B", "C", "DH"}  # single は、B・C・DH も A の接続先を使う
     selected = [s for s in ALL_SITES if (s in sites if sites else not apis or s in apis)]
     keycloak = _setting(conf, "KEYCLOAK_SITES") or "A B C DH"  # droneshop.sh の既定と同じ
     names = [name for name, _ in entries]

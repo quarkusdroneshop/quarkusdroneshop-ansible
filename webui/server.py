@@ -67,7 +67,7 @@ CONFIG_VARS = {
 }
 # 入力のヒント: 名前 → (例, 未設定のときの既定, 説明)。画面に、例と説明を出す
 CONFIG_HINTS = {
-    "TOPOLOGY": ("multi", "multi", "multi: サイトごとに別のクラスタ。single: A・B・C を 1 つのクラスタに集約します (実機で未検証。基盤と接続まで。A・B・C・DH の API は同じ値)。"),
+    "TOPOLOGY": ("multi", "multi", "multi: サイトごとに別のクラスタ。single: A・B・C を 1 つのクラスタに集約します (実機で未検証。基盤と接続まで)。接続先と AWS は 1 つだけ入力します。"),
     "PARALLEL": ("1", "順番に実行", "1 にすると、monitoring、operators、disk、platform (A のあと B と C)、skupper-issue、cicd、factory-prepare を、サイトを並行して実行します。"),
     "SITES": ("A B C DH", "A B C DH", "構築・確認の対象にするサイト。DH を外すなら「A B C」。"),
     "DISK_SIZE_GB": ("250", "広げない", "up の disk ステージが、各ノードのルートディスク (EBS) をこの GiB まで広げます。足りていれば何もしません。"),
