@@ -601,7 +601,12 @@ do_stage() {
             fi
             in_site "$site" "$SCRIPTS/developer-hub.sh" deploy || return 1
             rhdh_system_token "$site" ;;
-        openmetadata)  in_site "$site" "$SCRIPTS/openmetadata.sh" deploy ;;
+        openmetadata)
+            in_site "$site" "$SCRIPTS/openmetadata.sh" deploy ;;
+        openmetadata-register)
+            # DB を復元した後に、git のデータプロダクト、用語、契約を登録する (すでにあるものは上書きしない)。失敗しても構築は続ける
+            in_site "$site" "$SCRIPTS/openmetadata-register-all.sh" --apply \
+                || warn "  OpenMetadata の登録が一部できませんでした。./droneshop.sh の openmetadata-register で、やり直せます" ;;
         console)
             # A/B/C の Flink / Apicurio の Route から接続先を自動設定するため、各サイトの kubeconfig を渡す
             local _x="" _s
@@ -797,7 +802,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH openmetadata-register:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH gangi-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
