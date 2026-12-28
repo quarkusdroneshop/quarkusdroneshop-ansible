@@ -19,7 +19,8 @@ W = Path(tempfile.mkdtemp())
 (W / "bin" / "oc").chmod(0o755)
 (W / "source.env").write_text("# source.env\nAMQ_STREAMS=y\nDEBUG=-vCLUSTER_DOMAIN_NAME=ocp.x.example.com\nTOKEN=sha256~tok-secret\n")
 os.environ.update(DRONESHOP_SOURCE_ENV=str(W / "source.env"), PATH=f"{W / 'bin'}:{os.environ['PATH']}", AWS_SHARED_CREDENTIALS_FILE=str(W / "aws-credentials"), DRONESHOP_CONFIG=str(W / "clusters.env"), DRONESHOP_SCRIPT=str(W / "fake.sh"), DRONESHOP_STATE_DIR=str(W / "state"))
-import server  # noqa: E402
+import server
+import estimate  # noqa: E402
 
 
 class ServerTest(unittest.TestCase):
@@ -143,6 +144,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.call("/api/templates/from-stage/delete", {})[0], 400)  # 付属のものは消せない
         self.assertEqual(self.call(f"/api/templates/{t['id']}/delete", {})[0], 200)
         self.assertFalse(any(x["id"] == t["id"] for x in self.call("/api/meta")[1]["templates"]))
+
+    def test_single_topology(self):
+        script = Path(__file__).resolve().parent.parent / "droneshop.sh"
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d) / "clusters.env"
+            conf.write_text("PARALLEL=1\n", encoding="utf-8")
+            server.write_config({"TOPOLOGY": "single"}, path=conf)
+            self.assertIn("TOPOLOGY=single", conf.read_text(encoding="utf-8"))
+            steps = {name for name, _ in estimate.plan(script, conf)}
+            self.assertIn("skupper-link", steps)
+            self.assertNotIn("cicd", steps)
+            self.assertEqual(estimate.parallel_stages(conf), set())
+            with self.assertRaises(ValueError):
+                server.write_config({"TOPOLOGY": "bogus"}, path=conf)
 
     def test_config_edit(self):
         body = self.call("/api/config")[1]

@@ -37,9 +37,13 @@ o="$(run up -n --site A,B,C)"; rc=$?
 check "single の up の dry-run" test "$rc" = 0
 check "Skupper は使わない" bash -c '! grep -q "skupper deploy" <<<"$1"' _ "$o"
 check "MirrorMaker2 は site-link" grep -q '(B) env SKUPPER_SITE=B .*ocpdeploy.sh site-link' <<<"$o"
+check "AI Agent と Console 向けの Secret は作らない" grep -q 'secrets は飛ばします' <<<"$(run up -n --site DH)"
 check "アプリの配備は飛ばす" grep -q 'cicd は飛ばします' <<<"$o"
 o="$(run down -n --site A --yes)"
 check "撤去で CI の Namespace は消さない" bash -c '! grep -q "pipeline cleanup" <<<"$1"' _ "$o"
+printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.one:6443\nSITE_C_API=https://api.one:6443\nSITE_DH_API=https://api.dh:6443\n' > "$W/clusters.env"
+o="$(run up -n --site A)"; rc=$?
+check "DH の API が違えば止める" test "$rc" != 0
 printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.two:6443\nSITE_C_API=https://api.one:6443\n' > "$W/clusters.env"
 o="$(run up -n --site A)"; rc=$?
 check "API が違えば止める" test "$rc" != 0

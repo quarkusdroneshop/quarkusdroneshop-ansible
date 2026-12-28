@@ -42,6 +42,8 @@ def plan(script, config, sites=(), stages=(), from_here=False):
     selected = [s for s in ALL_SITES if (s in sites if sites else not apis or s in apis)]
     keycloak = _setting(conf, "KEYCLOAK_SITES") or "A B C DH"  # droneshop.sh の既定と同じ
     names = [name for name, _ in entries]
+    skip = re.search(r'^SINGLE_SKIP_STAGES="([^"]*)"', body, re.M)
+    skipped = set(skip.group(1).split()) if skip and _setting(conf, "TOPOLOGY") == "single" else set()
     if from_here and stages:
         first = min((names.index(s) for s in stages if s in names), default=0)
         entries = entries[first:]
@@ -54,7 +56,8 @@ def plan(script, config, sites=(), stages=(), from_here=False):
         else:
             wanted = re.split(r"[ ,]+", keycloak) if spec == "KC" else spec.split(",")
             targets = [s for s in wanted if s in selected]
-        steps.extend((name, s) for s in targets)
+        if name not in skipped:
+            steps.extend((name, s) for s in targets)
     return steps
 
 
@@ -64,7 +67,7 @@ def parallel_stages(config):
         conf = Path(config).read_text(encoding="utf-8")
     except OSError:
         return set()
-    if _setting(conf, "PARALLEL") != "1":
+    if _setting(conf, "PARALLEL") != "1" or _setting(conf, "TOPOLOGY") == "single":  # single は並行しない
         return set()
     # 最初のサイトを先に済ませるステージ (platform) は、順番として数える (目安は、長めに出る)
     stages = set((_setting(conf, "PARALLEL_STAGES") or "monitoring operators disk platform skupper-issue cicd factory-prepare").split())

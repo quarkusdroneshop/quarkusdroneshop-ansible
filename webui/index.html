@@ -55,13 +55,17 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 #result pre{background:#f3f3f6;color:#1f2328;border-radius:8px;padding:8px 10px;font-size:12px;height:auto;max-height:40vh;white-space:pre-wrap;margin:0 0 8px}#result details summary{cursor:pointer;font-size:12px;color:var(--sub)}
 #result .fl{border-color:#e9a39d}#result button{font-size:12px;padding:5px 10px;margin-right:6px}
 .antab{width:100%;border-collapse:collapse;font-size:13px}.antab td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}.antab input[type=text]{width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px}.rk{font-size:10px;padding:1px 7px;border-radius:7px;font-weight:400}.rk.safe{background:#e3f6ea;color:#1f7a45}.rk.change{background:#fff1d6;color:#8a5a00}.rk.danger{background:#fde8e6;color:#b3362d}.anBox h4{margin:12px 0 4px;font-size:12px;color:var(--sub)}.drop{border:2px dashed var(--line);border-radius:10px;padding:10px 12px;margin:6px 0 8px;font-size:13px}.drop.over{border-color:#6e56cf;background:#f3f0ff}.drop button{margin-left:8px;font-size:12px;padding:4px 10px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;font-size:13px}.chip i{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:#eceaf8;text-align:center;font-style:normal;font-size:11px;margin-right:6px}.antab th{font-weight:600;font-size:11px;color:var(--sub);text-align:left;padding:4px 8px}.pane2{min-height:120px}header.top button{display:inline-flex;align-items:center;gap:7px;font-size:15px;padding:8px 14px}header.top button .ic{width:22px;height:22px;flex:none}
+.topo{font-size:12px;font-weight:600;padding:3px 10px;border-radius:12px;background:#fff1d6;color:#8a5a00}
+#topoNote{border:1px solid #e0b35c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:12px}
+#stages label.skip span{text-decoration:line-through;color:var(--sub)}#stages label.skip::after{content:"↓"}#stages label.skip em{font-style:normal;font-size:10px;border:1px solid var(--line);border-radius:7px;padding:0 6px;color:var(--sub)}
 </style></head><body>
-<header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><button id="anBtn" class="setbtn" title="droneshop.sh を読み込んで、コマンド・ステージ・設定変数を解析します"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg><span>解析</span></button><button id="cfgBtn" class="setbtn2" title="OpenShift の接続先と、clusters.env の設定を変えます"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>設定</span></button></header>
+<header class="top"><div class="logo"><svg class="lg" viewBox="6 5.5 28 31" role="img" aria-label="droneshop"><g transform="translate(5 5) scale(.75)"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6 7 14v14l13 8 13-8V14z"/><path d="M20 6v30M7 14l26 14M33 14 7 28"/></g><g fill="#ee0000"><circle cx="20" cy="6" r="3.2"/><circle cx="7" cy="14" r="3.2"/><circle cx="33" cy="14" r="3.2"/><circle cx="7" cy="28" r="3.2"/><circle cx="33" cy="28" r="3.2"/><circle cx="20" cy="36" r="3.2"/></g></g></svg><span class="lt"><small>Data Integration Modernize</small><b>Droneshop Runner</b></span></div><span id="topo" class="topo" hidden>1 クラスタ構成 (single)</span><button id="anBtn" class="setbtn" title="droneshop.sh を読み込んで、コマンド・ステージ・設定変数を解析します"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg><span>解析</span></button><button id="cfgBtn" class="setbtn2" title="OpenShift の接続先と、clusters.env の設定を変えます"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>設定</span></button></header>
 <main>
 <section>
   <h2>テンプレート</h2><select id="tpl"><option value="">(使わない)</option></select><div id="tvars"></div>
   <p><button id="tsave" title="いまの操作・サイト・ステージ・入力項目を、テンプレートとして保存します">現在の条件を保存</button> <button id="tdel" hidden>このテンプレートを削除</button></p>
   <h2>操作</h2><select id="command"></select>
+  <div id="topoNote" hidden></div>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
   <div id="upOnly"><div id="stagePart"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details></div>
     <h2>実行方法</h2><label title="チェックしたステージから、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
@@ -96,7 +100,14 @@ async function api(path,body){
   const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Droneshop-UI":"1"},body:JSON.stringify(body)});
   const j=await r.json(); if(!r.ok) throw new Error(j.error); return j;
 }
-function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input");i.type="checkbox";i.value=v;l.dataset.v=v;l.append(i,v);$(box).append(l);}}
+function checks(box,values){for(const v of values){const l=document.createElement("label"),i=document.createElement("input"),s=document.createElement("span");i.type="checkbox";i.value=v;l.dataset.v=v;s.textContent=v;l.append(i,s);$(box).append(l);}}
+// クラスタ構成 (TOPOLOGY) に、画面を合わせる: 見出しの札、注意書き、飛ばすステージ
+let TOPO={name:"multi",skip:[]};
+const SHARED=["A","B","C","DH"];// single で同じ API URL にするサイト
+function applyTopology(t){TOPO=t||TOPO;const single=TOPO.name==="single";$("topo").hidden=!single;const n=$("topoNote");n.hidden=!single;
+  n.textContent=single?"A・B・C を 1 つのクラスタに作ります (実機で未検証)。作るのは基盤とサイト間の接続までで、アプリとデータプロダクトは配備しません。取り消し線のステージは飛ばします。":"";
+  document.querySelectorAll("#stages label").forEach(l=>{const skip=single&&TOPO.skip.includes(l.dataset.v);l.classList.toggle("skip",skip);l.querySelector("input").disabled=skip;if(skip)l.querySelector("input").checked=false;
+    const mark=l.querySelector("em");if(skip&&!mark){const e=document.createElement("em");e.textContent="飛ばす";l.append(e);}else if(!skip&&mark)mark.remove();});}
 const picked=box=>[...$(box).querySelectorAll("input:checked")].map(i=>i.value);
 let color="";
 let prog=null;
@@ -232,7 +243,7 @@ $("command").onchange=()=>{const c=$("command").value;$("upOnly").hidden=!(c==="
 $("run").onclick=async()=>{
   const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked,template:$("tpl").value||undefined,vars:tplVars()};
   if(RISK[req.command]&&!req.dryRun){if(!confirm(`実際に実行します: ${NAMES[req.command]||req.command}\nサイト: ${req.sites.join(",")||"全部"}\n${RISK[req.command]==="danger"?"破壊的になりうる操作です。元に戻せないことがあります。\n":""}よろしいですか？`))return;if(RISK[req.command]==="danger")req.confirmDanger=true;}
-  if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
+  if(req.command==="up"&&!req.dryRun&&!confirm(`実際に構築します。${TOPO.name==="single"?"\n1 クラスタ構成 (single) は実機で未検証です。":""}\nサイト: ${req.sites.join(",")||"全部"}\nステージ: ${req.stages.length?(req.fromHere?req.stages[0]+" から最後まで":req.stages.join(",")):"全部"}\nよろしいですか？`))return;
   try{$("msg").textContent="";const m=await api("/api/runs",req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}
 };
 
@@ -312,11 +323,18 @@ async function showLogin(site){setLogin(site,"","状態を確認しています�
     else if(j.ok)setLogin(site,"ok",`✓ ログイン済み: ${j.user}`);
     else setLogin(site,"ng",`✗ ${j.error}`);}catch(e){setLogin(site,"ng","✗ "+e.message);}}
 // ログインは保存済みの API URL に接続するので、変えた URL は、ここで保存する (ほかの項目は保存しない)
+const sharedSites=site=>TOPO.name==="single"&&SHARED.includes(site)?SHARED:[site];
+// 接続先タブ (single): A の欄を 4 サイト共通にして、B・C・DH は同じ値を表示するだけにする
+function shareApiRows(){if(TOPO.name!=="single")return;const q=s=>$("cfgBody").querySelector(`[data-k=SITE_${s}_API]`),a=q("A");if(!a)return;
+  const mirror=()=>{for(const s of SHARED.slice(1)){const i=q(s);if(i){i.value=a.value;i.classList.toggle("ch",i.value!==i.dataset.orig);}}};
+  for(const s of SHARED.slice(1)){const i=q(s);if(i){i.readOnly=true;i.title="1 クラスタ構成では A の欄と同じ値です";}}
+  const l=a.closest(".row").querySelector("label");l.firstChild.textContent="共通の OpenShift API URL (A・B・C・DH)";a.addEventListener("input",mirror);mirror();}
 async function saveApiUrl(site,input){
   if(!input.classList.contains("ch"))return;
-  const k=`SITE_${site}_API`,v=input.value.trim();
-  await api("/api/config",{set:{[k]:v}});
-  input.value=input.dataset.orig=CFG.values[k]=v;input.classList.remove("ch");
+  const v=input.value.trim(),set={};
+  for(const s of sharedSites(site))set[`SITE_${s}_API`]=v;
+  await api("/api/config",{set});
+  for(const [k,x] of Object.entries(set)){const i=$("cfgBody").querySelector(`[data-k=${k}]`);if(i){i.value=i.dataset.orig=x;i.classList.remove("ch");}CFG.values[k]=x;}
 }
 async function doLogin(site,btn){
   const url=$("cfgBody").querySelector(`[data-k=SITE_${site}_API]`);
@@ -332,8 +350,9 @@ async function doLogin(site,btn){
   }catch(e){setLogin(site,"ng","✗ "+e.message);}finally{btn.disabled=false;refresh();}}
 async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.replaceChildren();$("cfgMsg").textContent=CFG.exists?"":"clusters.env がまだありません。保存すると、作られます。";
   const row=(k,site,src)=>{const S=src||CFG,r=document.createElement("div");r.className="row";const l=document.createElement("label");l.textContent=S.vars[k];l.title=k;
-    const i=document.createElement("input"),hn=(S.hints||{})[k];i.dataset.k=k;if(src)i.dataset.f="source";i.value=S.values[k]||"";i.dataset.orig=i.value;
-    if(hn){i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);r.append(l,i);
+    const i=document.createElement(k==="TOPOLOGY"?"select":"input"),hn=(S.hints||{})[k];
+    if(k==="TOPOLOGY")i.append(new Option("multi: サイトごとに別のクラスタ","multi"),new Option("single: 1 つのクラスタに集約","single"));i.dataset.k=k;if(src)i.dataset.f="source";i.value=S.values[k]||(k==="TOPOLOGY"?"multi":"");i.dataset.orig=i.value;
+    if(hn){if(k!=="TOPOLOGY")i.placeholder="例: "+hn[0];const d=document.createElement("div");d.className="hint";d.textContent=hn[2]+" 未設定のときは: "+hn[1];l.append(d);}i.oninput=()=>i.classList.toggle("ch",i.value!==i.dataset.orig);if(k==="TOPOLOGY")i.onchange=i.oninput;r.append(l,i);
     if(site&&CFG.browserLogin!==false){const lg=document.createElement("button");lg.type="button";lg.textContent="ブラウザでログイン";lg.title="ブラウザでログインします (変えた URL は、保存してからログインします)";
       const res=document.createElement("div");res.className="loginres";res.id="lg-"+site;
       lg.onclick=()=>doLogin(site,lg);r.append(lg);i.addEventListener("change",()=>{res.className="loginres";res.textContent="URL を変えました。ログインすると、この URL が保存されます";});l.append(res);}
@@ -411,12 +430,13 @@ async function openCfg(){CFG=await api("/api/config");const b=$("cfgBody");b.rep
     const t=document.createElement("button");t.type="button";t.textContent=name;t.className=n?"":"on";
     t.onclick=()=>{bar.querySelectorAll("button").forEach((x,i)=>{x.classList.toggle("on",i===n);panes[i].hidden=i!==n;});};bar.append(t);return p;});
   b.append(bar,...panes);
+  shareApiRows();
   if(!$("cfg").open)$("cfg").showModal();}
 $("cfgBtn").onclick=()=>openCfg().catch(e=>{const t=/not found/.test(e.message)?"サーバーが古いままです。python3 webui/server.py を止めて、起動し直してください":e.message;$("msg").textContent=t;alert(t);});
-$("cfgSave").onclick=async ev=>{ev.preventDefault();const set={},src={};document.querySelectorAll("#cfgBody input[data-k]").forEach(i=>{if(i.value!==i.dataset.orig)(i.dataset.f==="source"?src:set)[i.dataset.k]=i.value.trim();});
+$("cfgSave").onclick=async ev=>{ev.preventDefault();const set={},src={};document.querySelectorAll("#cfgBody [data-k]").forEach(i=>{if(i.value!==i.dataset.orig)(i.dataset.f==="source"?src:set)[i.dataset.k]=i.value.trim();});
   if(!Object.keys(set).length&&!Object.keys(src).length){$("cfgMsg").textContent="変更がありません";return;}
   try{const ch=[];if(Object.keys(set).length)ch.push(...(await api("/api/config",{set})).changed);if(Object.keys(src).length)ch.push(...(await api("/api/source-env",{set:src})).changed);
-    const msg="保存しました: "+ch.join(", ")+(ch.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");const on=[...document.querySelectorAll(".tabs button")].findIndex(x=>x.classList.contains("on"));await openCfg();document.querySelectorAll(".tabs button")[on].click();$("cfgMsg").textContent=msg;}catch(e){$("cfgMsg").textContent=e.message;}};
+    const msg="保存しました: "+ch.join(", ")+(ch.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");const on=[...document.querySelectorAll(".tabs button")].findIndex(x=>x.classList.contains("on"));applyTopology((await api("/api/meta")).topology);drawEstimate();await openCfg();document.querySelectorAll(".tabs button")[on].click();$("cfgMsg").textContent=msg;}catch(e){$("cfgMsg").textContent=e.message;}};
 $("again").onclick=async()=>{const r=runs.find(x=>x.id===selected);if(!r||!r.req)return;
   if(r.req.command==="up"&&r.req.dryRun===false&&!confirm("選んだ履歴と同じ条件で、実際に構築します。よろしいですか？"))return;
   try{$("msg").textContent="";const m=await api("/api/runs",r.req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
@@ -426,7 +446,7 @@ $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。�
 (async()=>{const m=await api("/api/meta");
   RISK=m.risk||{};TPLS=m.templates||[];for(const t of TPLS){const o=document.createElement("option");o.value=t.id;o.textContent=(t.problems&&t.problems.length?"⚠ ":"")+(t.user?"★ ":"")+t.name;$("tpl").append(o);}
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}
-  checks("sites",m.sites);checks("stages",m.stages);
+  checks("sites",m.sites);checks("stages",m.stages);applyTopology(m.topology);
   const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};// ステージは 1 つだけ選べる。別のものにチェックすると、前のチェックは外れる
     $("stages").onchange=e=>{if(e&&e.target.checked)document.querySelectorAll("#stages input").forEach(i=>{if(i!==e.target)i.checked=false;});sum();drawEstimate();};$("fromHere").onchange=()=>{sum();drawEstimate();};$("sites").onchange=drawEstimate;$("dry").onchange=drawEstimate;$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>

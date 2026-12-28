@@ -171,7 +171,7 @@ site_kc()    {
 }
 site_ns() { demo_ns_of "$1"; }   # サイトのアプリの Namespace (script/lib/demo-ns.sh)
 # single でまだ対応していないステージ。アプリとデータプロダクトのリポジトリが Namespace を固定しているもの、DH の機能でサイトに接続するもの
-SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down gitops-setup cicd dataproducts automation gitops gitops-setup-down cicd-down openmetadata-register console gangi aiagent gateway"
+SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down gitops-setup cicd dataproducts automation gitops gitops-setup-down cicd-down openmetadata-register console gangi aiagent gateway secrets"
 # single の構築と撤去の前提: A・B・C が同じクラスタを指し、工場クラスタ F を使わない
 check_single_config() {
     local s api first=""
@@ -181,6 +181,8 @@ check_single_config() {
         [ -z "$first" ] && first="$api"
         [ "$api" = "$first" ] || die "TOPOLOGY=single では SITE_A_API・SITE_B_API・SITE_C_API を同じ値にしてください"
     done
+    api="$(site_cfg DH API)"; api="${api%/}"
+    [ -z "$api" ] || [ "$api" = "$first" ] || die "TOPOLOGY=single では SITE_DH_API も同じ値にしてください (別のクラスタの DH に変更が入るのを防ぎます)"
     [ -z "${SITE_F_API:-}" ] || die "TOPOLOGY=single は工場クラスタ F に対応していません (SITE_F_API を空にしてください)"
 }
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; F) echo fsite ;; esac; }

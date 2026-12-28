@@ -46,6 +46,7 @@ CONFIG = Path(os.environ.get("DRONESHOP_CONFIG", ROOT / "clusters.env"))
 # 画面から変えられる設定 (clusters.env の、秘密でないもの)。名前 → (説明, 値の形式)。サイトごとの API URL と AWS プロファイルは、別に扱う
 URL = r"https://[A-Za-z0-9.-]+(:[0-9]{2,5})?/?"
 CONFIG_VARS = {
+    "TOPOLOGY": ("クラスタ構成", r"multi|single|"),
     "PARALLEL": ("サイトの並行実行 (1 で有効)", r"0|1|"),
     "SITES": ("使うサイト (空白区切り)", r"(A|B|C|DH|F)( (A|B|C|DH|F)){0,4}"),
     "DISK_SIZE_GB": ("ノードのディスク (GiB)。空なら広げない", r"[0-9]{2,4}|"),
@@ -66,6 +67,7 @@ CONFIG_VARS = {
 }
 # 入力のヒント: 名前 → (例, 未設定のときの既定, 説明)。画面に、例と説明を出す
 CONFIG_HINTS = {
+    "TOPOLOGY": ("multi", "multi", "multi: サイトごとに別のクラスタ。single: A・B・C を 1 つのクラスタに集約します (実機で未検証。基盤と接続まで。A・B・C・DH の API は同じ値)。"),
     "PARALLEL": ("1", "順番に実行", "1 にすると、monitoring、operators、disk、platform (A のあと B と C)、skupper-issue、cicd、factory-prepare を、サイトを並行して実行します。"),
     "SITES": ("A B C DH", "A B C DH", "構築・確認の対象にするサイト。DH を外すなら「A B C」。"),
     "DISK_SIZE_GB": ("250", "広げない", "up の disk ステージが、各ノードのルートディスク (EBS) をこの GiB まで広げます。足りていれば何もしません。"),
@@ -599,6 +601,12 @@ def mask(line):
     return masked if masked != plain else NOT_COLOR.sub("", line)
 
 
+def topology():
+    """画面の表示を合わせるための、構成と、single で飛ばすステージ (droneshop.sh の SINGLE_SKIP_STAGES)"""
+    m = re.search(r'^SINGLE_SKIP_STAGES="([^"]*)"', SCRIPT.read_text(encoding="utf-8"), re.M)
+    return {"name": "single" if read_config().get("TOPOLOGY") == "single" else "multi", "skip": m.group(1).split() if m else []}
+
+
 def stages():
     """droneshop.sh の PLAN_UP を読む (画面と本体がずれないように)"""
     m = re.search(r'^PLAN_UP="([^"]*)"', SCRIPT.read_text(encoding="utf-8"), re.M)
@@ -1027,7 +1035,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if path == "/api/meta":
-                return self.send(200, {"container": bool(os.environ.get("RUNNER_IN_CONTAINER")), "sites": SITES, "stages": stages(), "commands": list(commands()), "risk": {c: analyze.risk_of(c) for c in commands() if c not in COMMANDS}, "templates": templates()})
+                return self.send(200, {"container": bool(os.environ.get("RUNNER_IN_CONTAINER")), "sites": SITES, "stages": stages(), "topology": topology(), "commands": list(commands()), "risk": {c: analyze.risk_of(c) for c in commands() if c not in COMMANDS}, "templates": templates()})
             if path == "/api/runs":
                 runs = RUNS.list()
                 current = RUNS.current
