@@ -660,6 +660,21 @@ _wait_keycloak() { # host
     done
 }
 
+# ノードの再起動の直後は、controller-manager が動き出すまで builder と pull 用の Secret ができない。
+# その前に Pod を作ると pull に失敗し、ビルドは "serviceaccounts builder not found" で止まる。
+_wait_builder_sa() {
+    local i=0
+    until [ -n "$(oc get sa builder -n "${AI_AGENT_NAMESPACE}" -o jsonpath='{.imagePullSecrets[*].name}' 2>/dev/null)" ]; do
+        i=$((i+1))
+        if [ "$i" -gt "${BUILDER_WAIT_TRIES:-60}" ]; then
+            echo -e "${RED}builder サービスアカウントが準備できません。'oc get pods -n openshift-controller-manager' を確認してください${RESET}" >&2
+            return 1
+        fi
+        [ "$i" = 1 ] && echo "  builder サービスアカウントの準備を待っています…"
+        sleep "${BUILDER_WAIT_INTERVAL:-10}"
+    done
+}
+
 # ─── setup: 前提 Operator のインストール ───────────────────────────────────────
 setup() {
     # Streams for Apache Kafka (旧 AMQ Streams) は quarkusdroneshop 側 (ocpdeploy.sh) の
@@ -950,6 +965,7 @@ _bin_build() {
     fi
     oc patch bc "${name}" -n "${AI_AGENT_NAMESPACE}" --type merge \
         -p "{\"spec\":{\"strategy\":{\"dockerStrategy\":{\"dockerfilePath\":\"${dockerfile}\"}}}}" >/dev/null
+    _wait_builder_sa || return 1
     echo -e "${BLUE}--- ${name} をビルド ---${RESET}"
     oc start-build "${name}" --from-dir="${ctx}" --follow -n "${AI_AGENT_NAMESPACE}"
 }
@@ -1133,6 +1149,8 @@ deploy() {
         echo -e "${YELLOW}    Skupper リンクが未確立の可能性があります。デプロイは続行しますが、${RESET}"
         echo -e "${YELLOW}    Kafka 接続が必要な機能は Skupper 接続後に動作します。${RESET}"
     fi
+
+    _wait_builder_sa || return 1
 
     # ── Kustomize overlay 適用 ──
     echo -e "${BLUE}[4/7] Kustomize overlay (${OVERLAY}) を適用中...${RESET}"
