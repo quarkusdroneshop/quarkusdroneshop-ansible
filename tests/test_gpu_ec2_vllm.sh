@@ -13,7 +13,10 @@ case "$*" in
  *describe-instance-type-offerings*) r=""; a=""; while [ $# -gt 0 ]; do [ "$1" = --region ] && r="$2"; shift; done
      case "$r" in ap-northeast-1|ap-northeast-3) ;; *) echo "${r}a ${r}c" ;; esac ;;   # 東京と大阪は、提供なし
  *service-quotas*) echo 192.0 ;;
- *describe-vpcs*) echo vpc-1 ;;
+ *describe-vpcs*) case "$*" in
+     *ap-east-1*) [ -n "${FAKE_NOVPC:-}" ] && exit 254; echo vpc-1 ;;
+     *) if [ -n "${FAKE_NOVPC:-}" ]; then echo None; else echo vpc-1; fi ;; esac ;;
+ *create-default-vpc*) echo vpc-new ;;
  *ssm*) echo ami-1 ;;
  *describe-subnets*) echo subnet-1 ;;
  *create-security-group*) echo sg-1 ;;
@@ -65,4 +68,12 @@ check "down: APPLY=1 で、インスタンスを消し、記録も消す" bash -
 
 command rm -f "$W/state/n"; o="$(run env APPLY=1 FAKE_FAIL=99 bash "$S" up)"; rc=$?
 check "どこでも取れなければ、失敗で終わり、記録を残さない" bash -c "grep -q 'どのリージョン' <<<'$o' && [ ! -f '$W/state/gpu-llm.env' ]"
+# prepare
+: > "$W/log"; o="$(run env FAKE_NOVPC=1 bash "$S" prepare)"
+check "prepare: APPLY が無ければ、作らない" bash -c "! grep -q create-default-vpc '$W/log' && grep -q 'APPLY=1 で作ります' <<<'$o'"
+: > "$W/log"; o="$(run env APPLY=1 FAKE_NOVPC=1 GPU_REGIONS='ap-northeast-1 ap-northeast-2 ap-east-1' bash "$S" prepare)"; rc=$?
+check "prepare: GPU の提供があり VPC が無いリージョンにだけ作る" bash -c "[ \"\$(grep -c create-default-vpc '$W/log')\" = 1 ] && grep -q 'create-default-vpc --region ap-northeast-2' '$W/log'"
+check "prepare: 使えないリージョンは飛ばして、成功で終わる" test "$rc" = 0
+: > "$W/log"; o="$(run env APPLY=1 bash "$S" prepare)"
+check "prepare: VPC があれば、何も作らない" bash -c "! grep -q create-default-vpc '$W/log'"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

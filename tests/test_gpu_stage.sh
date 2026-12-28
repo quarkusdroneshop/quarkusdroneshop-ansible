@@ -27,11 +27,12 @@ printf '%s' "${FAKE_CURL_CODE:-200}"
 S
 cat > "$W/setup" <<'S'
 #!/bin/bash
-echo "setup $* types=$GPU_INSTANCE_TYPES" >> "$FAKE_LOG"; exit "${FAKE_US_RC:-0}"
+echo "setup $* types=${GPU_INSTANCE_TYPES:-}" >> "$FAKE_LOG"; [ "$1" = operators ] && exit 0; exit "${FAKE_US_RC:-0}"
 S
 cat > "$W/ec2" <<'S'
 #!/bin/bash
 echo "ec2 $* APPLY=${APPLY:-} AWS_PROFILE=${AWS_PROFILE:-}" >> "$FAKE_LOG"
+[ "$1" = prepare ] && exit 0
 [ "$FAKE_APAC_RC" = 0 ] && printf 'GPU_LLM_REGION=ap-south-1\nGPU_LLM_INSTANCE_ID=i-0abc\nGPU_LLM_SG=sg-1\nLLM_MODEL=qwen4-35b-a3b\nLLM_API_KEY=SECRET-KEY-12345\n' > "$DRONESHOP_STATE_DIR/gpu-llm.env"
 exit "${FAKE_APAC_RC:-1}"
 S
@@ -53,7 +54,8 @@ check "LLM_API_BASE_URL があれば、確保しない" grep -q "LLM_API_BASE_UR
 
 # 米国で取れた
 o="$(run env ENABLE_GPU=1 FAKE_US_RC=0 "$D" up --only gpu --config "$W/c.env")"
-check "米国で取れたら、APAC は試さず、案内を出す" bash -c "grep -q '^setup node' '$W/log' && ! grep -q '^ec2' '$W/log' && grep -q 'モデル (vllm-qwen4-35b-a3b) の起動' <<<'$o'"
+check "確保の前に、CR の作成と、VPC の準備をする" bash -c "[ \"\$(grep -E '^(setup|ec2)' '$W/log' | awk '{print \$1\" \"\$2}' | tr '\n' ,)\" = 'setup operators,ec2 prepare,setup node,' ]"
+check "米国で取れたら、APAC は試さず、案内を出す" bash -c "grep -q '^setup node' '$W/log' && ! grep -q '^ec2 up' '$W/log' && grep -q 'モデル (vllm-qwen4-35b-a3b) の起動' <<<'$o'"
 # 米国がだめ → APAC で取れた
 command rm -f "$W/state/gpu-llm.env"
 run env ENABLE_GPU=1 FAKE_US_RC=1 FAKE_APAC_RC=0 "$D" up --only gpu --config "$W/c.env" > "$W/out"

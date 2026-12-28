@@ -4,6 +4,7 @@ set -uo pipefail
 # Script Name: gpu-ec2-vllm.sh
 # Description: OpenShift の外 (単体の EC2 GPU インスタンス) で、Qwen4 を vLLM で動かす。
 #              米国のリージョンで GPU が取れないときに、APAC のリージョンを順に見て、空いているところで起動する。
+#                0. prepare 既定の VPC が無いリージョンに作る (APPLY=1 で作成。新しい AWS アカウントでは、up の前に要る)
 #                1. scan   各リージョン・インスタンスタイプで、提供される AZ と、vCPU の上限を表示する (読み取りだけ)
 #                2. up     リージョン → インスタンスタイプ → AZ の順に、実際に起動を試す。容量不足なら、次へ進む
 #                          起動できたら、vLLM (Qwen4) と、TLS つきのプロキシ (Caddy) を、起動時の初期化で立てる
@@ -18,6 +19,7 @@ set -uo pipefail
 #
 # Usage:
 #   export AWS_PROFILE=droneshop-dhsite
+#   APPLY=1 ./script/gpu-ec2-vllm.sh prepare
 #   ./script/gpu-ec2-vllm.sh scan
 #   APPLY=1 ./script/gpu-ec2-vllm.sh up
 #   ./script/gpu-ec2-vllm.sh status
@@ -33,7 +35,7 @@ set -uo pipefail
 # =============================================================================
 
 CMD="${1:-}"
-case "$CMD" in scan|up|status|url|down) ;; *) echo "使用方法: $0 {scan|up|status|url|down}   (up / down は APPLY=1 で実行。url は、接続先の URL だけを出す)"; exit 1 ;; esac
+case "$CMD" in prepare|scan|up|status|url|down) ;; *) echo "使用方法: $0 {prepare|scan|up|status|url|down}   (prepare / up / down は APPLY=1 で実行。url は、接続先の URL だけを出す)"; exit 1 ;; esac
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -84,6 +86,27 @@ scan() {
     done
 }
 
+# 既定の VPC が無いと、up はそのリージョンを飛ばす。対象の GPU を提供するリージョンにだけ作る (何度実行してもよい)
+prepare() {
+    local r t vpc offered failed=0
+    for r in $GPU_REGIONS; do
+        if ! vpc="$(aws ec2 describe-vpcs --region "$r" --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text 2>/dev/null)"; then
+            echo "  $r: 使えないため、飛ばします (アカウントで有効化していないか、権限がありません)"; continue
+        fi
+        case "$vpc" in vpc-*) echo "  $r: 既定の VPC があります"; continue ;; esac
+        offered=""
+        for t in $GPU_TYPES; do [ -z "$(azs_for "$r" "$t")" ] || { offered=1; break; }; done
+        [ -n "$offered" ] || { echo "  $r: 対象の GPU の提供が無いため、作りません"; continue; }
+        if [ "$APPLY" != 1 ]; then echo "  $r: 既定の VPC がありません (APPLY=1 で作ります)"; continue; fi
+        if vpc="$(aws ec2 create-default-vpc --region "$r" --query 'Vpc.VpcId' --output text 2>&1)"; then
+            echo -e "${GREEN}  $r: 既定の VPC を作りました (${vpc})${RESET}"
+        else
+            echo -e "${RED}  $r: 既定の VPC を作れませんでした: ${vpc}${RESET}" >&2; failed=1
+        fi
+    done
+    return "$failed"
+}
+
 user_data() { # tp api_key
 cat <<EOF
 #!/bin/bash
@@ -121,7 +144,7 @@ up() {
     key="$(openssl rand -hex 24)"
     for r in $GPU_REGIONS; do
         vpc="$(aws ec2 describe-vpcs --region "$r" --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text 2>/dev/null)"
-        case "$vpc" in vpc-*) ;; *) echo -e "${YELLOW}  $r: 既定の VPC が無いため、飛ばします${RESET}"; continue ;; esac
+        case "$vpc" in vpc-*) ;; *) echo -e "${YELLOW}  $r: 既定の VPC が無いため、飛ばします (作るには: APPLY=1 $0 prepare)${RESET}"; continue ;; esac
         ami="${AMI_ID:-$(aws ssm get-parameter --region "$r" --name /aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-22.04/latest/ami-id --query 'Parameter.Value' --output text 2>/dev/null)}"
         case "$ami" in ami-*) ;; *) echo -e "${YELLOW}  $r: AMI を取得できないため、飛ばします (AMI_ID= で指定できます)${RESET}"; continue ;; esac
         sg=""

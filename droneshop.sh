@@ -631,6 +631,16 @@ do_stage() {
             if [ "$ENABLE_GPU" != 1 ]; then say "  ENABLE_GPU!=1 のため、GPU の確保は飛ばします"; return 0; fi
             if [ -n "${LLM_API_BASE_URL:-}" ]; then say "  LLM_API_BASE_URL があるため、GPU の確保は飛ばします"; return 0; fi
             say "  Qwen4 の GPU を確保します (米国のクラスター → APAC の EC2。課金が始まります。自動終了: ${ENSURE_HOURS:-4} 時間)"
+            # 新しい環境で要る準備。米国側は GPU を認識させる CR、APAC 側は既定の VPC。
+            # VPC は、米国で取れる場合も作る (後で AI Agent が APAC に切り替えるとき、AI Agent の IAM では作れない)
+            in_site "$site" "${GPU_SETUP_CMD:-$SCRIPTS/gpu-setup.sh}" operators || return 1
+            local gpu_prof; gpu_prof="$(gpu_aws_profile)"
+            if [ -n "$gpu_prof" ] || [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+                in_site "$site" env APPLY=1 ${gpu_prof:+AWS_PROFILE="$gpu_prof"} ${GPU_TYPES:+GPU_TYPES="$GPU_TYPES"} "${GPU_EC2_CMD:-$SCRIPTS/gpu-ec2-vllm.sh}" prepare \
+                    || warn "  APAC の既定の VPC を作れないリージョンがあります (そのリージョンは、確保で飛ばします)"
+            else
+                warn "  AWS の認証情報が無いため、APAC の既定の VPC は確認しません"
+            fi
             in_site "$site" env APPLY=1 STATE_DIR="$STATE_DIR" ${ENSURE_HOURS:+ENSURE_HOURS="$ENSURE_HOURS"} ${GPU_TYPES:+GPU_TYPES="$GPU_TYPES"} \
                 $( p="$(gpu_aws_profile)"; [ -n "$p" ] && echo "AWS_PROFILE=$p" ) "$SCRIPTS/gpu-acquire.sh" || return 1
             [ "$DRY_RUN" = 1 ] && return 0
