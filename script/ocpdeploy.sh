@@ -78,7 +78,7 @@ usage() {
 # =============================================================================
 
 case "$1" in
-    setup|cleanup) ;;
+    setup|cleanup|site-link) ;;
     pipeline)
         case "$2" in
             setup|deploy|config|cleanup) ;;
@@ -493,7 +493,7 @@ pipeline_deploy() {
         done
     fi
 
-    if ! oc get project "$DEMO_NAMESPACE" > /dev/null 2>&1; then
+    if ! oc get project "$NAMESPACE" > /dev/null 2>&1; then
         oc new-project "$NAMESPACE"
     fi
     oc policy add-role-to-user admin system:serviceaccount:$CICD_NAMESPACE:pipeline -n $NAMESPACE
@@ -795,6 +795,22 @@ _skupper_issue() { # file namespace
         echo "エラー: skupper のトークンを発行できません ($(basename "$1"), namespace $2)" >&2
         exit 1
     fi
+}
+
+# 1 クラスタ構成 (TOPOLOGY=single) のサイト間の接続: MirrorMaker2 を適用するだけ (接続先は ns_file がクラスタ内の Service に置き換える)。
+# ファイル名はミラーの向き (A には b → a の kafka-mm2-b-site.yaml を適用する)
+site_link() {
+    local f files
+    case "${SKUPPER_SITE:-}" in
+        A) files="kafka-mm2-b-site" ;;
+        B) files="kafka-mm2-a-site" ;;
+        C) files="kafka-mm2-c-site kafka-mm2-c-site-order-events" ;;
+        *) echo "site-link は SKUPPER_SITE=A|B|C を指定してください" >&2; return 1 ;;
+    esac
+    [ "$NAMESPACE" != quarkusdroneshop-demo ] || { echo "site-link は 1 クラスタ構成 (TOPOLOGY=single) 用です" >&2; return 1; }
+    for f in $files; do
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/$f.yaml")" -n "$NAMESPACE" || return 1
+    done
 }
 
 skupper_deploy() {
@@ -2103,6 +2119,7 @@ dataproducts_cleanup() {
 case "$1" in
     setup)   ocp_setup    ;;
     cleanup) ocp_cleanup  ;;
+    site-link) site_link ;;
     skupper)
         case "$2" in
             deploy)  skupper_deploy  ;;

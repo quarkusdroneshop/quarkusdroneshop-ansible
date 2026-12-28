@@ -35,8 +35,8 @@ set -uo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 SECRETS_ENV="${SECRETS_ENV:-$STATE_DIR/secrets.env}"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/demo-ns.sh"   # demo_ns_of (A・B・C の Namespace。サービスアカウントを作る場所)
 
-SITE_NS="${DEMO_NS:-quarkusdroneshop-demo}"        # A/B/C のアプリの namespace (サービスアカウントを作る場所)
 AGENT_NS="ai-agent-platform"           # DH の AI Agent Platform
 CONSOLE_NS="datamesh-console"
 CICD_NS="quarkusdroneshop-cicd"
@@ -106,6 +106,7 @@ sa_name() { case "$1" in mm2) echo ai-agent-mm2-operator ;; view) echo ai-agent-
 
 ensure_site_sa() { # <site> <type> : サービスアカウントと、namespace 内だけの権限を作る
     local site="$1" type="$2" sa; sa="$(sa_name "$type")"
+    local SITE_NS; SITE_NS="$(demo_ns_of "$site")"
     if [ "$DRY_RUN" = 1 ]; then printf '    [dry-run] (%s) ServiceAccount/%s と、権限 (%s) を作成\n' "$site" "$sa" "$type"; return 0; fi
     O "$site" create serviceaccount "$sa" -n "$SITE_NS" --dry-run=client -o yaml | O "$site" apply -f - >/dev/null
     case "$type" in
@@ -148,6 +149,7 @@ EOF
 
 site_token_to_file() { # <site> <type> <file> : 長期トークンを作り (あれば再利用)、ファイルに書く。値は出さない
     local site="$1" type="$2" file="$3" sa tn i t cur; sa="$(sa_name "$type")"; tn="${sa}-longlived-token"
+    local SITE_NS; SITE_NS="$(demo_ns_of "$site")"
     # 既にこのサービスアカウント用のトークン Secret があれば、名前が違っても、それを使う (増やさない)
     cur="$(O "$site" get secret -n "$SITE_NS" -o json 2>/dev/null | python3 -c '
 import sys, json

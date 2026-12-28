@@ -66,12 +66,14 @@ operators:
     subscription: amq-streams
     crds: [kafkas.kafka.strimzi.io, kafkanodepools.kafka.strimzi.io, kafkatopics.kafka.strimzi.io]
     sites: [DH, F]
+    single_sites: [A, B, C]
 
   - name: Streams for Apache Kafka Console
     manifest: openshift/amq-streams-console-operator.yaml
     csv_namespace: openshift-operators
     subscription: amq-streams-console
     sites: [DH]
+    single_sites: [A, B, C]
 
   - name: Crunchy Postgres Operator
     manifest: openshift/crunchy-postgres-operator.yaml
@@ -79,6 +81,7 @@ operators:
     subscription: crunchy-postgres-operator
     crds: [postgresclusters.postgres-operator.crunchydata.com]
     sites: [DH]
+    single_sites: [A, B, C]
 
   # ---- DH (段階 2b: 認証・開発者ポータル・MCP ゲートウェイ) ----
   - name: Red Hat build of Keycloak (RHBK)

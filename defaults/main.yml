@@ -1,5 +1,7 @@
 ---
 # defaults file for quarkusdroneshop-demo-role
+# true (1 クラスタ構成) では、AMQ Streams・Console・Crunchy の Operator はクラスタ全体のものを使い、Namespace ごとの Subscription を作らない
+cluster_wide_operators: "{{ lookup('env', 'CLUSTER_WIDE_OPERATORS') | default('false', true) | bool }}"
 default_owner: root
 default_group: root
 insecure_skip_tls_verify: true

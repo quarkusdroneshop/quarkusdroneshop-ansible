@@ -39,7 +39,7 @@
     state: present
     namespace: "{{ project_namespace }}"
     definition: "{{ lookup('template', 'crunchy-postgres-sub.yaml.j2') }}"
-  when: not delete_deployment|bool
+  when: not delete_deployment|bool and not (cluster_wide_operators | default(false) | bool)
   tags:
     - postgres
 

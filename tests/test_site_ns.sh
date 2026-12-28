@@ -18,20 +18,31 @@ check "元のファイルは変えない" grep -qx 'namespace: quarkusdroneshop-
 
 # droneshop.sh の site_ns
 : > "$W/clusters.env"
-fn="$(sed -n '/^site_ns() {/,/^}/p' "$ROOT/droneshop.sh")"
-ns() { bash -c "TOPOLOGY=$1; DEMO_NS_DEFAULT=quarkusdroneshop-demo; $fn; site_ns $2"; }
+ns() { TOPOLOGY="$1" bash -c '. "$1/script/lib/demo-ns.sh"; demo_ns_of "$2"' _ "$ROOT" "$2"; }
 check "multi の A は既定" test "$(ns multi A)" = quarkusdroneshop-demo
 check "single の A は -a" test "$(ns single A)" = quarkusdroneshop-demo-a
 check "single の C は -c" test "$(ns single C)" = quarkusdroneshop-demo-c
 check "single の DH は既定" test "$(ns single DH)" = quarkusdroneshop-demo
 
 run() { DRONESHOP_STATE_DIR="$W/state" CLUSTER_GUARD_DIR="$W/guard" "$ROOT/droneshop.sh" "$@" --config "$W/clusters.env" 2>&1; }
-echo 'TOPOLOGY=single' > "$W/clusters.env"
-o="$(run up --site A)"; rc=$?
-check "single の up は止める" test "$rc" != 0
-check "理由を表示する" grep -q 'まだ実行できません' <<<"$o"
-o="$(run down --site A --yes)"; rc=$?
-check "single の down は止める" test "$rc" != 0
+# 接続先の置き換え
+printf 'b: external-shop-cluster-kafka-bsite:9094\np: external-shop-cluster-postgres-asite\n' > "$W/b.yaml"
+out="$(DEMO_NS=quarkusdroneshop-demo-a TMPDIR="$W" bash -c '. "$1/script/lib/demo-ns.sh"; ns_file "$2"' _ "$ROOT" "$W/b.yaml")"
+check "Kafka はクラスタ内の Service" grep -qx 'b: shop-cluster-kafka-bootstrap.quarkusdroneshop-demo-b.svc:9092' "$out"
+check "PostgreSQL はクラスタ内の Service" grep -qx 'p: droneshopdb-ha.quarkusdroneshop-demo-a.svc' "$out"
+
+# 実行計画 (dry-run)
+printf 'TOPOLOGY=single\nPARALLEL=1\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.one:6443\nSITE_C_API=https://api.one:6443\n' > "$W/clusters.env"
+o="$(run up -n --site A,B,C)"; rc=$?
+check "single の up の dry-run" test "$rc" = 0
+check "Skupper は使わない" bash -c '! grep -q "skupper deploy" <<<"$1"' _ "$o"
+check "MirrorMaker2 は site-link" grep -q '(B) env SKUPPER_SITE=B .*ocpdeploy.sh site-link' <<<"$o"
+check "アプリの配備は飛ばす" grep -q 'cicd は飛ばします' <<<"$o"
+o="$(run down -n --site A --yes)"
+check "撤去で CI の Namespace は消さない" bash -c '! grep -q "pipeline cleanup" <<<"$1"' _ "$o"
+printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.two:6443\nSITE_C_API=https://api.one:6443\n' > "$W/clusters.env"
+o="$(run up -n --site A)"; rc=$?
+check "API が違えば止める" test "$rc" != 0
 echo 'TOPOLOGY=bogus' > "$W/clusters.env"
 o="$(run stages)"; rc=$?
 check "不明な TOPOLOGY は止める" test "$rc" != 0

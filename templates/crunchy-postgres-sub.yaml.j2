@@ -31,4 +31,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: pgo
-    namespace: {{ project_namespace | default('quarkusdroneshop-demo') }}
+    namespace: {{ 'openshift-operators' if (cluster_wide_operators | default(false) | bool) else (project_namespace | default('quarkusdroneshop-demo')) }}

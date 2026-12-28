@@ -131,15 +131,15 @@ fi
 # TOPOLOGY=single は、A・B・C を 1 つのクラスタに集約する構成 (準備中)。指定なし (multi) は、サイトごとに別のクラスタ
 : "${TOPOLOGY:=multi}"
 case "$TOPOLOGY" in multi|single) ;; *) die "TOPOLOGY は multi か single です: $TOPOLOGY" ;; esac
-# 実行計画と接続先の置き換えができるまで、single は確認 (--dry-run) と読み取りだけにする
-if [ "$TOPOLOGY" = single ] && [ "$DRY_RUN" != 1 ]; then
-    case "$CMD" in up|down|redeploy|stop|start|secrets) die "TOPOLOGY=single は、まだ実行できません (--dry-run で確認だけできます)" ;; esac
-fi
+# single では、ansible と子のスクリプトに、構成を渡す。AMQ Streams と Crunchy の Operator は、クラスタ全体に 1 組だけ入れる
+if [ "$TOPOLOGY" = single ]; then export TOPOLOGY CLUSTER_WIDE_OPERATORS=true; fi
 # PARALLEL=1 で、PARALLEL_STAGES のステージは、サイトを並行して実行する (既定は、順番)。サイトどうしが独立したステージだけを入れる
 : "${PARALLEL:=0}"
 : "${PARALLEL_STAGES:=monitoring operators disk platform skupper-issue cicd factory-prepare}"
 # 並行するステージのうち、最初のサイトを先に済ませるもの (platform は、B と C が、A の作る仮名化の鍵を読む)
 : "${PARALLEL_FIRST_STAGES:=platform}"
+# single は、サイトが同じクラスタを使うので、並行実行しない
+[ "${TOPOLOGY:-multi}" != single ] || PARALLEL=0
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
 : "${ENABLE_GPU:=0}"     # 1 で、up の gpu ステージが、Qwen4 の GPU を確保する (米国 → APAC。課金が始まる)
@@ -169,12 +169,19 @@ site_kc()    {
     if [ ! -e "$p" ] && [ "${p##*/}" = "kubeconfig-$1" ] && [ -f "$STATE_DIR/kubeconfig-$1" ]; then p="$STATE_DIR/kubeconfig-$1"; fi
     echo "$p"
 }
-# サイトのアプリの Namespace。single では、サイトごとに分ける
-site_ns() {
-    if [ "$TOPOLOGY" = single ]; then
-        case "$1" in A|B|C) echo "$DEMO_NS_DEFAULT-$(echo "$1" | tr '[:upper:]' '[:lower:]')"; return 0 ;; esac
-    fi
-    echo "$DEMO_NS_DEFAULT"
+site_ns() { demo_ns_of "$1"; }   # サイトのアプリの Namespace (script/lib/demo-ns.sh)
+# single でまだ対応していないステージ。アプリとデータプロダクトのリポジトリが Namespace を固定しているもの、DH の機能でサイトに接続するもの
+SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down gitops-setup cicd dataproducts automation gitops gitops-setup-down cicd-down openmetadata-register console gangi aiagent gateway"
+# single の構築と撤去の前提: A・B・C が同じクラスタを指し、工場クラスタ F を使わない
+check_single_config() {
+    local s api first=""
+    for s in A B C; do
+        api="$(site_cfg "$s" API)"; api="${api%/}"
+        [ -n "$api" ] || die "TOPOLOGY=single では SITE_${s}_API が必要です (A・B・C は同じ値)"
+        [ -z "$first" ] && first="$api"
+        [ "$api" = "$first" ] || die "TOPOLOGY=single では SITE_A_API・SITE_B_API・SITE_C_API を同じ値にしてください"
+    done
+    [ -z "${SITE_F_API:-}" ] || die "TOPOLOGY=single は工場クラスタ F に対応していません (SITE_F_API を空にしてください)"
 }
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; F) echo fsite ;; esac; }
 site_apps()  {
@@ -304,6 +311,7 @@ apicurio_url_of() {
     [ -n "$host" ] && echo "http://$host"
 }
 kafka_external_of() {
+    if [ "$TOPOLOGY" = single ]; then echo "shop-cluster-kafka-bootstrap.$(site_ns "$1").svc:9092"; return 0; fi
     oc_site "$1" get kafka shop-cluster -n "$(site_ns "$1")" -o json 2>/dev/null \
         | jq -r '[.status.listeners[]? | select(.name=="external") | .bootstrapServers] | first // empty' 2>/dev/null
 }
@@ -522,6 +530,9 @@ gpu_wait_ready() {
 do_stage() {
     local stage="$1" site="$2" apps lower
     lower="$(site_lower "$site")"
+    if [ "$TOPOLOGY" = single ] && in_list "$stage" "$SINGLE_SKIP_STAGES"; then
+        say "  TOPOLOGY=single のため、$stage は飛ばします"; return 0
+    fi
     case "$stage" in
         # ---------------- テスト用 (DRONESHOP_TEST_PLAN で計画を差し替えたときだけ使う) ----------------
         test-ok)       echo "test-ok $site"; sleep "${TEST_SLEEP:-0}" ;;
@@ -572,9 +583,12 @@ do_stage() {
             if [ "$FACTORY_DEMO" != 1 ]; then warn "  $site: FACTORY_DEMO=0 のため、飛ばします"; return 0; fi
             factory_enable "$site" ;;
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
-        skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
+        skupper-link)
+            # single は Skupper を使わない。MirrorMaker2 を、クラスタ内の Service につなぐだけ
+            if [ "$TOPOLOGY" = single ]; then in_site "$site" env SKUPPER_SITE="$site" "$SCRIPTS/ocpdeploy.sh" site-link
+            else in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy; fi ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
-        config) sync_site_config "$site" && { [ "$site" = C ] && { heal_homeoffice_env "$site"; setup_pod_monitor; }; true; } ;;
+        config) sync_site_config "$site" && { [ "$site" = C ] && { heal_homeoffice_env "$site"; [ "$TOPOLOGY" = single ] || setup_pod_monitor; }; true; } ;;
         gitops-setup)
             # A・B・C で、アプリを Argo CD で配備できる状態にする (Operator・ラベル・品質ゲートの RBAC)。
             # アプリの Application は、cicd ステージ (pipeline deploy) が、Pipeline の適用の前に作る。
@@ -975,6 +989,10 @@ run_parallel() { # stage ts idx total sites...
 stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 
 run_plan() {
+    if [ "$TOPOLOGY" = single ]; then
+        case "$CMD" in up|down|redeploy) check_single_config ;; esac
+        [ "$CMD" != up ] || warn "TOPOLOGY=single は実機で未検証です。基盤と接続まで作り、アプリとデータプロダクトは配備しません"
+    fi
     local plan="$1" entry stage spec sites site rc log started=0 ts n_run=0 n_skip=0 done_list=""
     local total=0 idx=0 t0 t1 run_t0 dur limit lock_list="" timings=""
     ts="$(date +%Y%m%d-%H%M%S)"

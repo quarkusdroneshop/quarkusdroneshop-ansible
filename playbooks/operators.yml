@@ -33,7 +33,12 @@
 
     - name: このサイトに入れる Operator
       ansible.builtin.set_fact:
-        wanted: "{{ operators | selectattr('sites', 'contains', site) | selectattr('name', 'search', operator_only) | list }}"
+        # CLUSTER_WIDE_OPERATORS=true (1 クラスタ構成) の A・B・C は、single_sites の Operator も、クラスタ全体に入れる
+        wanted: >-
+          {{ ((operators | selectattr('sites', 'contains', site) | list)
+              + ((operators | selectattr('single_sites', 'defined') | selectattr('single_sites', 'contains', site) | list)
+                 if (lookup('env', 'CLUSTER_WIDE_OPERATORS') | default('false', true) | bool) else []))
+             | selectattr('name', 'search', operator_only) | list }}
 
     - name: Operator を入れる
       ansible.builtin.include_tasks: operator-install.yml

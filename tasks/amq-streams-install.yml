@@ -45,7 +45,7 @@
     state: present
     definition: "{{ lookup('template', 'amq-sub.yaml.j2') }}"
   register: rbac_result
-  when: not delete_deployment|bool
+  when: not delete_deployment|bool and not (cluster_wide_operators | default(false) | bool)
   tags:
     - amq
 
@@ -146,7 +146,7 @@
     state: present
     definition: "{{ lookup('template', 'amq-console-sub.yaml.j2') }}"
   register: rbac_result
-  when: not delete_deployment|bool
+  when: not delete_deployment|bool and not (cluster_wide_operators | default(false) | bool)
   tags:
     - amq
 
