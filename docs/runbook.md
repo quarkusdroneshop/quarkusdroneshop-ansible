@@ -344,7 +344,7 @@ APPLY=1 ./script/gpu-ec2-vllm.sh up          # 起動 (GPU の課金が始まり
 APPLY=1 ./script/gpu-ec2-vllm.sh down        # インスタンスとセキュリティグループを消す (課金を止める)
 ```
 
-- **探す順番**: リージョン (既定: 東京 → 大阪 → ソウル → シンガポール → シドニー → ムンバイ) → タイプ (既定: `g6e.12xlarge` → `g6e.24xlarge` → `p4d.24xlarge`。米国の `GPU_TARGETS` と同じ順) → AZ。容量不足 (`InsufficientInstanceCapacity` など) なら、次へ進みます。取れたら、止まります。`GPU_REGIONS` / `GPU_TYPES` で変えられます。
+- **探す順番**: リージョン (既定: 東京 → 大阪 → ソウル → ムンバイ → シドニー → シンガポール → その他の APAC (ハイデラバード・香港・台北・ジャカルタ・メルボルン・マレーシア・ニュージーランド・タイ。アカウントで有効化していないリージョンは飛ばす)) → タイプ (既定: `g6e.12xlarge` → `g6e.24xlarge` → `p4d.24xlarge`。米国の `GPU_TARGETS` と同じ順) → AZ。容量不足 (`InsufficientInstanceCapacity` など) なら、次へ進みます。取れたら、止まります。`GPU_REGIONS` / `GPU_TYPES` で変えられます。
 - **実際の空きは、`up` で起動するまで、分かりません。** `scan` が示すのは、そのタイプを提供する AZ と、vCPU の上限だけです。上限が足りないと (`g6e.12xlarge` は 48、`p5.48xlarge` は 192)、`VcpuLimitExceeded` になります。Service Quotas で、引き上げを申請してください。
 - **モデル**: `g6e.12xlarge` は L40S 48GB × 4 で、`openshift/vllm-qwen4-35b-a3b.yaml` と同じ設定です (KV キャッシュの余裕は、H100 より少ない)。H100 が要るときは、`p5.48xlarge` です。
 - **公開**: Caddy が、`https://<公開 IP>.sslip.io/v1` で、TLS を終端します。vLLM は、API キー (`--api-key`) で守ります。キーは、スクリプトが作り、`.droneshop/gpu-llm.env` (0600) にだけ書きます (画面には出しません)。`ALLOW_CIDR` で、443/80 の接続元を絞れます。

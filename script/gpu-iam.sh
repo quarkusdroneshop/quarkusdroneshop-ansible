@@ -23,7 +23,7 @@ IAM_USER="${GPU_IAM_USER:-droneshop-gpu-agent}"
 POLICY_NAME="droneshop-gpu-llm"
 SECRET_NS="${AI_AGENT_NAMESPACE:-ai-agent-platform}"
 SECRET_NAME="${GPU_AWS_SECRET:-aws-gpu-agent}"
-GPU_REGIONS="${GPU_REGIONS:-ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-southeast-1 ap-southeast-2 ap-south-1}"
+GPU_REGIONS="${GPU_REGIONS:-ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-south-1 ap-southeast-2 ap-southeast-1 ap-south-2 ap-east-1 ap-east-2 ap-southeast-3 ap-southeast-4 ap-southeast-5 ap-southeast-6 ap-southeast-7}"
 TAG="droneshop-gpu-llm"
 
 policy_json() {

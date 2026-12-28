@@ -23,7 +23,7 @@ set -uo pipefail
 #   ./script/gpu-ec2-vllm.sh status
 #   APPLY=1 ./script/gpu-ec2-vllm.sh down
 #
-#   GPU_REGIONS   見るリージョンの順番 (既定: ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-southeast-1 ap-southeast-2 ap-south-1)
+#   GPU_REGIONS   見るリージョンの順番 (既定: ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-south-1 ap-southeast-2 ap-southeast-1 ap-south-2 ap-east-1 ap-east-2 ap-southeast-3 ap-southeast-4 ap-southeast-5 ap-southeast-6 ap-southeast-7)
 #   GPU_TYPES     インスタンスタイプの順番 (既定: g6e.12xlarge g6e.24xlarge p4d.24xlarge。米国のクラスターの GPU_TARGETS と同じ順)
 #   ENSURE_HOURS  この時間で、インスタンスが自動的に終了する (既定 4。米国側の ENSURE_HOURS と同じ考え方)
 #   VLLM_TP       tensor-parallel-size (既定: タイプ別。g6e.12xlarge=4, p5.48xlarge=8)
@@ -41,7 +41,7 @@ STATE_DIR="${STATE_DIR:-$ROOT_DIR/.droneshop}"
 OUT_ENV="$STATE_DIR/gpu-llm.env"
 TAG="droneshop-gpu-llm"
 APPLY="${APPLY:-0}"
-GPU_REGIONS="${GPU_REGIONS:-ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-southeast-1 ap-southeast-2 ap-south-1}"
+GPU_REGIONS="${GPU_REGIONS:-ap-northeast-1 ap-northeast-3 ap-northeast-2 ap-south-1 ap-southeast-2 ap-southeast-1 ap-south-2 ap-east-1 ap-east-2 ap-southeast-3 ap-southeast-4 ap-southeast-5 ap-southeast-6 ap-southeast-7}"
 GPU_TYPES="${GPU_TYPES:-g6e.12xlarge g6e.24xlarge p4d.24xlarge}"   # 米国の GPU_TARGETS (MachineSet) と同じ順
 ENSURE_HOURS="${ENSURE_HOURS:-4}"                                      # この時間で、インスタンスが自分で終了する (課金を残さない)
 ALLOW_CIDR="${ALLOW_CIDR:-0.0.0.0/0}"
