@@ -3,6 +3,7 @@
 # droneshop.sh — quarkusdroneshop 4 クラスタ (A / B / C / DH) + 工場 (F) 一括運用ラッパー
 #
 #   ./droneshop.sh init                   対話で4クラスタを登録し clusters.env を作成 (パスワードは保存しない)
+#   ./droneshop.sh repos      [-y] [-n]  デプロイで使う別リポジトリを隣に clone (無いものだけ。init の最後にも実行)
 #   ./droneshop.sh up         [opts]      構築 (ミドルウェア → Skupper → CI/CD → データプロダクト → RHDH …)
 #   ./droneshop.sh down       [opts]      撤去 (up の逆順。破壊的: --yes か確認入力が必要)
 #   ./droneshop.sh redeploy   [target]    再デプロイ (apps | dataproducts | skupper | rhdh | all)
@@ -44,6 +45,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$ROOT_DIR/script"
 # shellcheck source=script/lib/cluster-guard.sh
 source "$SCRIPTS/lib/cluster-guard.sh"   # 関数の定義だけ (init が、接続先の記録を読み書きする)
+source "$SCRIPTS/lib/repos.sh"           # デプロイで使う別リポジトリの clone (init / repos)
 source "$SCRIPTS/lib/keychain.sh"        # 認証情報の分離 (キーチェーン)・ログの伏せ字
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 LOG_DIR="$STATE_DIR/logs"
@@ -1233,7 +1235,7 @@ cmd_doctor() {
     done
     echo; say "リポジトリ構成 (相対パス依存)"
     for t in ../tekton-pipelines ../datamesh-dataproducts ../developerhub-skeleton ../datamesh-ai-agent-platform; do
-        [ -d "$ROOT_DIR/$t" ] && echo "  ✓ $t" || { echo "  ✗ $t (clone が必要)"; miss=1; }
+        [ -d "$ROOT_DIR/$t" ] && echo "  ✓ $t" || { echo "  ✗ $t (clone が必要: ./droneshop.sh repos)"; miss=1; }
     done
     return $miss
 }
@@ -1495,6 +1497,8 @@ SITE_${site}_KUBECONFIG=${kc}
     ( umask 077; cat "$tmp" > "$CONFIG_FILE" ); rm -f "$tmp"
     chmod 600 "$CONFIG_FILE"
     echo; ok "$CONFIG_FILE を作成しました (サイト:${cfg_sites})"
+    echo
+    repo_clone_missing || warn "リポジトリの準備に失敗がありました。クラスタの登録は完了しています"
     echo "次: ./droneshop.sh doctor  →  ./droneshop.sh up --dry-run"
 }
 
@@ -1580,6 +1584,7 @@ case "$CMD" in
     login)
         for s in $(selected_sites); do site_login "$s" || exit 1; done ;;
     init)    cmd_init ;;
+    repos)   repo_clone_missing ;;
     secrets) case "${POSITIONAL:-check}" in check|apply) run_secrets "${POSITIONAL:-check}" ;; *) die "secrets の対象は check|apply です" ;; esac ;;
     doctor)  cmd_doctor ;;
     stages)  cmd_stages ;;

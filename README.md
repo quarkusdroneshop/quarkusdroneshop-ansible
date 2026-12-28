@@ -32,12 +32,24 @@ Ansible (Operator の導入とミドルウェア) と複数のシェルスクリ
 
 4 クラスター (A / B / C / DH) の構築は、`droneshop.sh` で行います。詳しくは [運用手順書](docs/runbook.md) を参照してください。
 
+はじめに、作業用のフォルダを作り、このリポジトリを clone します。ほかのリポジトリは、`init` がこの隣に clone します。
+
+```bash
+mkdir -p quarkusdroneshop && cd quarkusdroneshop
+git clone https://github.com/quarkusdroneshop/quarkusdroneshop-ansible.git
+cd quarkusdroneshop-ansible
+```
+
+続けて、登録と構築を行います。
+
 ```bash
 ./droneshop.sh init            # クラスターの API と認証を登録。ディスク拡張の AWS キー (~/.aws/credentials に保存)、GitHub 認証も確認 (どちらも任意)
 ./droneshop.sh doctor          # 前提ツール・設定・ログイン状態の点検
 ./droneshop.sh up --dry-run    # 何をどのクラスターで実行するかだけ表示
 ./droneshop.sh up              # 構築
 ```
+
+`init` の最後に、デプロイで使う別リポジトリ (`tekton-pipelines`、`datamesh-dataproducts`、`developerhub-skeleton`、`datamesh-ai-agent-platform`、`datamesh-console`、`datamesh-gangiperformancesuite`) のうち、隣に無いものを確認してから clone します。すでにあるフォルダは変えません。あとから実行するときは `./droneshop.sh repos`、確認を省くときは `./droneshop.sh repos --yes` です。
 
 `up` のステージ順: `login` → `disk` → `monitoring` → `operators` → `rhdh-setup` → `keycloak` → `platform` → … (一覧は `./droneshop.sh stages`)。
 

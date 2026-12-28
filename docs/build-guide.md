@@ -48,13 +48,27 @@ podman machine start
 
 コンテナで Runner を使う場合、ホストに必要なのは `podman` と、ログインに使う `oc` です。
 
-### 2.2 リポジトリの配置
+### 2.2 このリポジトリを clone する
 
-このリポジトリと同じ親ディレクトリに clone します。
+構築は、`quarkusdroneshop-ansible` の clone から始めます。作業用のフォルダを作り、その中に clone してください。以降のコマンドは、`quarkusdroneshop-ansible` の中で実行します。
+
+```bash
+mkdir -p quarkusdroneshop && cd quarkusdroneshop
+git clone https://github.com/quarkusdroneshop/quarkusdroneshop-ansible.git
+cd quarkusdroneshop-ansible
+```
+
+ほかのリポジトリは、このリポジトリと同じ親フォルダに置きます。次の `init` の最後に、無いものを clone します。
 
 ```
-tekton-pipelines/  datamesh-dataproducts/  datamesh-console/  developerhub-skeleton/
-datamesh-ai-agent-platform/  quarkusdroneshop-counter/ など各アプリ
+quarkusdroneshop/
+├── quarkusdroneshop-ansible/        ← いま clone したもの
+├── tekton-pipelines/                ← 以下は init (または ./droneshop.sh repos) が clone
+├── datamesh-dataproducts/
+├── developerhub-skeleton/
+├── datamesh-ai-agent-platform/
+├── datamesh-console/
+└── datamesh-gangiperformancesuite/
 ```
 
 ### 2.3 接続先と認証
@@ -62,6 +76,8 @@ datamesh-ai-agent-platform/  quarkusdroneshop-counter/ など各アプリ
 ```bash
 ./droneshop.sh init
 ```
+
+`init` の最後に、デプロイで使う別リポジトリ (`tekton-pipelines`、`datamesh-dataproducts`、`developerhub-skeleton`、`datamesh-ai-agent-platform`、`datamesh-console`、`datamesh-gangiperformancesuite`) のうち、隣に無いものを確認してから clone します。すでにあるフォルダは変えません。あとから実行するときは `./droneshop.sh repos`、確認を省くときは `./droneshop.sh repos --yes` です。
 
 各サイトの API URL を入れて、ログインします。`clusters.env` に残るのは、API URL と kubeconfig のパスです。パスワードは保存しません。
 
