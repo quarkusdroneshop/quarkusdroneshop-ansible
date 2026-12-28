@@ -337,6 +337,39 @@ curl --request POST http://${ENDPOINT}/order \
 
 ---
 
+## バックアップと復元
+
+```bash
+./script/backup-for-rebuild.sh
+```
+
+- DH の OpenMetadata・Developer Hub・Console と、A・B・C の DB・MinIO・YAML を保存します。クラスタは読み取るだけです。
+- 保存先は `../backup-dh-export/<日時>/` です。前の分は消しません (1 回で約 1GB)。**Secret を含むので、Git に入れたり外へ出したりしないでください。**
+- 全部の段階と A・B・C のすべてを取れた回だけ、`.complete` を置きます。
+- 構築と復元は、`.complete` のある最新のフォルダを使います。`BACKUP_DIR` や `--backup` を指定すると、そちらが優先です。
+
+## デモのデータの初期化と、システム画面の権限
+
+| スクリプト | 内容 |
+|---|---|
+| `script/pod-monitor-setup.sh --apply` | 本社のシステム画面が A・B・C の Pod の状態を読む権限と Secret を作る (`up` の `config` 段階で実行) |
+| `script/data-reset-setup.sh --apply` | 画面からの初期化に使う権限、CronJob、合言葉の Secret を作る。合言葉 (12 文字以上) を入力するので、**構築のあとに手動で 1 回**実行する |
+
+- 初期化の本体は `openshift/data-reset/data-reset.sh` です。Kafka のレコード、DB のデータ、Iceberg の内容を消し、表は残します。**元に戻せません。**
+- 直接実行するときは、既定が試行 (`DRY_RUN=true`) です。画面のボタンは実際に消します。
+- `data-reset.sh` を変えたら、`data-reset-setup.sh --apply` をもう一度実行してください。
+- 2026-12-28 の時点で、実環境では試していません。
+
+## OpenMetadata の登録
+
+`up` の `openmetadata` の段階 (DB の復元を含む) の後の `openmetadata-register` で、git にあるデータプロダクト、用語、契約の説明を登録します。すでにあるものは上書きしません。失敗しても構築は続きます。
+
+```bash
+KUBECONFIG=.droneshop/kubeconfig-DH ./script/openmetadata-register-all.sh
+```
+
+引数なしは計画の表示だけで、`--apply` で登録します。
+
 ## GitHub トークンの設定 (`regithubtoken`)
 
 RHDH の GitHub Integration (カタログの GitHub Org Provider / Scaffolder の GitHub Publish) が使う `GITHUB_TOKEN` は、
