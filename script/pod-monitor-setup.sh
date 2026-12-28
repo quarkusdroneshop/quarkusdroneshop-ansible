@@ -73,10 +73,10 @@ YAML
     unset token
     oc_site "$site" whoami --show-server | tr -d '\n' > "$work/K8S_API_URL_$site"
     args+=("--from-file=K8S_API_URL_$site=$work/K8S_API_URL_$site" "--from-file=K8S_TOKEN_$site=$work/K8S_TOKEN_$site")
-    # API の証明書が独自の CA のときだけ、CA も渡す
-    oc --kubeconfig "$(kc "$site")" config view --minify --raw \
-        -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "$work/K8S_CA_$site"
-    [ -s "$work/K8S_CA_$site" ] && args+=("--from-file=K8S_CA_$site=$work/K8S_CA_$site")
+    # API の証明書は独自の CA のことがある。kubeconfig に無くても取れるように、トークンの Secret の CA を渡す
+    oc_site "$site" get secret "$SA-token" -o jsonpath='{.data.ca\.crt}' | base64 -d > "$work/K8S_CA_$site"
+    [ -s "$work/K8S_CA_$site" ] || { echo "$site: CA がありません" >&2; exit 1; }
+    args+=("--from-file=K8S_CA_$site=$work/K8S_CA_$site")
 done
 
 echo "== C: Secret $SECRET"
