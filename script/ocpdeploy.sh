@@ -412,7 +412,7 @@ pipeline_deploy() {
         if oc get application.argoproj.io "$name" -n openshift-gitops >/dev/null 2>&1; then
             echo "  $app: Application $name は既にあります (変更しません)"
         else
-            oc apply -f "$f" >/dev/null && echo "  $app: Application $name を作りました"
+            render_app_ns < "$f" | oc apply -f - >/dev/null && echo "  $app: Application $name を作りました"
         fi
     }
 
@@ -426,14 +426,14 @@ pipeline_deploy() {
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
         oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
         oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
-        _pipeline_manifest "$app" | _drop_droneshop_config | oc apply -f -
+        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | oc apply -f -
         # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
         # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
         sleep 8
         if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
             echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
             oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
-            _pipeline_manifest "$app" | _drop_droneshop_config | oc apply -f -
+            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | oc apply -f -
         fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン

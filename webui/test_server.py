@@ -154,7 +154,8 @@ class ServerTest(unittest.TestCase):
             self.assertIn("TOPOLOGY=single", conf.read_text(encoding="utf-8"))
             steps = {name for name, _ in estimate.plan(script, conf)}
             self.assertIn("skupper-link", steps)
-            self.assertNotIn("cicd", steps)
+            self.assertIn("cicd", steps)
+            self.assertNotIn("console", steps)
             self.assertEqual(estimate.parallel_stages(conf), set())
             with self.assertRaises(ValueError):
                 server.write_config({"TOPOLOGY": "bogus"}, path=conf)

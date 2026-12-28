@@ -38,7 +38,31 @@ check "single の up の dry-run" test "$rc" = 0
 check "Skupper は使わない" bash -c '! grep -q "skupper deploy" <<<"$1"' _ "$o"
 check "MirrorMaker2 は site-link" grep -q '(B) env SKUPPER_SITE=B .*ocpdeploy.sh site-link' <<<"$o"
 check "AI Agent と Console 向けの Secret は作らない" grep -q 'secrets は飛ばします' <<<"$(run up -n --site DH)"
-check "アプリの配備は飛ばす" grep -q 'cicd は飛ばします' <<<"$o"
+check "データプロダクトは飛ばす" grep -q 'dataproducts は飛ばします' <<<"$o"
+check "CI/CD は実行する" bash -c '! grep -q "cicd は飛ばします" <<<"$1"' _ "$o"
+
+# アプリの Pipeline と Application の書き換え
+render() { python3 "$ROOT/script/lib/render-app-ns.py" "$1"; }
+P='REPO=image-registry.openshift-image-registry.svc:5000/$NS/counter
+NS=quarkusdroneshop-demo
+  - name: $REPO
+    newName: $REPO
+ns: quarkusdroneshop-demo-edge'
+r="$(render quarkusdroneshop-demo-a <<<"$P")"
+check "Pipeline の Namespace を置き換える" grep -qx 'NS=quarkusdroneshop-demo-a' <<<"$r"
+check "images の元の名前は残す" grep -qx '  - name: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-demo/counter' <<<"$r"
+check "別の名前は置き換えない" grep -qx 'ns: quarkusdroneshop-demo-edge' <<<"$r"
+A='kind: Application
+metadata:
+  name: quarkusdroneshop-counter
+spec:
+  source:
+    path: deploy/base
+  destination:
+    namespace: quarkusdroneshop-demo'
+r="$(render quarkusdroneshop-demo-a <<<"$A")"
+check "Application のイメージをサイトの Namespace にする" grep -qF -- '/quarkusdroneshop-demo/counter=image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-demo-a/counter:latest' <<<"$r"
+check "既定の Namespace なら変えない" test "$(render quarkusdroneshop-demo <<<"$A")" = "$A"
 o="$(run down -n --site A --yes)"
 check "撤去で CI の Namespace は消さない" bash -c '! grep -q "pipeline cleanup" <<<"$1"' _ "$o"
 printf 'TOPOLOGY=single\nSITE_A_API=https://api.one:6443\nSITE_B_API=https://api.old:6443\nSITE_DH_API=https://api.olddh:6443\nSITE_DH_KUBECONFIG=/nonexistent/config\n' > "$W/clusters.env"

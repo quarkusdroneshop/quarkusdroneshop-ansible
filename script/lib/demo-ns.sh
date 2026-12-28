@@ -28,3 +28,9 @@ ns_file() {
     sed -E "${expr[@]}" "$1" > "$out" || return 1
     printf '%s\n' "$out"
 }
+
+# render_app_ns: アプリの Pipeline・Application (stdin) を、DEMO_NS 向けに書き換える (stdout)。既定の Namespace なら、そのまま
+render_app_ns() {
+    if [ "$DEMO_NS" = "$DEMO_NS_DEFAULT" ]; then cat; return; fi
+    python3 "$(dirname "${BASH_SOURCE[0]}")/render-app-ns.py" "$DEMO_NS"
+}

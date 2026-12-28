@@ -16,9 +16,12 @@ STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 NS="${DEMO_NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 SA=pod-monitor
 SECRET=homeoffice-pod-monitor
+# 1 クラスタ構成は、サイトごとに Namespace が違う (homeoffice には K8S_NAMESPACE_<サイト> で渡す)
+source "$ROOT_DIR/script/lib/demo-ns.sh"
+site_ns_of() { if [ "${TOPOLOGY:-multi}" = single ]; then demo_ns_of "$1"; else echo "$NS"; fi; }
 
 kc() { local v="SITE_KUBECONFIG_$1"; echo "${!v:-$STATE_DIR/kubeconfig-$1}"; }
-oc_site() { local site="$1"; shift; oc --kubeconfig "$(kc "$site")" -n "$NS" "$@"; }
+oc_site() { local site="$1"; shift; oc --kubeconfig "$(kc "$site")" -n "$(site_ns_of "$site")" "$@"; }
 
 case "${1:-}" in
     --apply) ;;
@@ -53,7 +56,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: { name: $SA }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: $SA }
-subjects: [ { kind: ServiceAccount, name: $SA, namespace: $NS } ]
+subjects: [ { kind: ServiceAccount, name: $SA, namespace: $(site_ns_of "$site") } ]
 ---
 apiVersion: v1
 kind: Secret
@@ -77,6 +80,7 @@ YAML
     oc_site "$site" get secret "$SA-token" -o jsonpath='{.data.ca\.crt}' | base64 -d > "$work/K8S_CA_$site"
     [ -s "$work/K8S_CA_$site" ] || { echo "$site: CA がありません" >&2; exit 1; }
     args+=("--from-file=K8S_CA_$site=$work/K8S_CA_$site")
+    args+=("--from-literal=K8S_NAMESPACE_$site=$(site_ns_of "$site")")
 done
 
 echo "== C: Secret $SECRET"

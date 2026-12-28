@@ -180,7 +180,7 @@ site_kc()    {
 }
 site_ns() { demo_ns_of "$1"; }   # サイトのアプリの Namespace (script/lib/demo-ns.sh)
 # single でまだ対応していないステージ。アプリとデータプロダクトのリポジトリが Namespace を固定しているもの、DH の機能でサイトに接続するもの
-SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down gitops-setup cicd dataproducts automation gitops gitops-setup-down cicd-down openmetadata-register console gangi aiagent gateway secrets"
+SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down dataproducts automation gitops openmetadata-register console gangi aiagent gateway secrets"
 # single の構築と撤去の前提: A・B・C が同じクラスタを指し、工場クラスタ F を使わない
 check_single_config() {
     [ -n "$(site_cfg A API)" ] || die "TOPOLOGY=single では SITE_A_API が必要です (B・C・DH も、この接続先を使います)"
@@ -618,7 +618,7 @@ do_stage() {
             if [ "$TOPOLOGY" = single ]; then in_site "$site" env SKUPPER_SITE="$site" "$SCRIPTS/ocpdeploy.sh" site-link
             else in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy; fi ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
-        config) sync_site_config "$site" && { [ "$site" = C ] && { heal_homeoffice_env "$site"; [ "$TOPOLOGY" = single ] || setup_pod_monitor; }; true; } ;;
+        config) sync_site_config "$site" && { [ "$site" = C ] && { heal_homeoffice_env "$site"; setup_pod_monitor; }; true; } ;;
         gitops-setup)
             # A・B・C で、アプリを Argo CD で配備できる状態にする (Operator・ラベル・品質ゲートの RBAC)。
             # アプリの Application は、cicd ステージ (pipeline deploy) が、Pipeline の適用の前に作る。
@@ -784,7 +784,12 @@ do_stage() {
         rhdh-down)          in_site "$site" "$SCRIPTS/developer-hub.sh" cleanup ;;
         dataproducts-down)  in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts cleanup ;;
         gitops-setup-down)  apps="$(site_apps "$site")"; in_site "$site" env GITOPS_APPS="$apps" "$SCRIPTS/gitops.sh" setup-down ;;
-        cicd-down)          in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline cleanup ;;
+        cicd-down)
+            # single は CI の Namespace が 1 つ。A・B・C をすべて消すときに、最後 (C) で 1 回だけ消す
+            if [ "$TOPOLOGY" = single ] && { [ "$site" != C ] || ! { in_list A "$(selected_sites)" && in_list B "$(selected_sites)"; }; }; then
+                say "  $site: CI の Namespace は 3 サイトで共有するため、残します"; return 0
+            fi
+            in_site "$site" "$SCRIPTS/ocpdeploy.sh" pipeline cleanup ;;
         skupper-down)
             if [ "$site" = DH ]; then
                 in_site "$site" oc project "$RHDH_NS" || true
@@ -1021,7 +1026,7 @@ stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 run_plan() {
     if [ "$TOPOLOGY" = single ]; then
         case "$CMD" in up|down|redeploy) check_single_config ;; esac
-        [ "$CMD" != up ] || warn "TOPOLOGY=single は実機で未検証です。基盤と接続まで作り、アプリとデータプロダクトは配備しません"
+        [ "$CMD" != up ] || warn "TOPOLOGY=single は実機で未検証です。アプリまで配備します。データプロダクトと Console は、まだ作りません"
     fi
     local plan="$1" entry stage spec sites site rc log started=0 ts n_run=0 n_skip=0 done_list=""
     local total=0 idx=0 t0 t1 run_t0 dur limit lock_list="" timings=""
