@@ -46,6 +46,7 @@ CONFIG = Path(os.environ.get("DRONESHOP_CONFIG", ROOT / "clusters.env"))
 # 画面から変えられる設定 (clusters.env の、秘密でないもの)。名前 → (説明, 値の形式)。サイトごとの API URL と AWS プロファイルは、別に扱う
 URL = r"https://[A-Za-z0-9.-]+(:[0-9]{2,5})?/?"
 CONFIG_VARS = {
+    "PARALLEL": ("サイトの並行実行 (1 で有効)", r"0|1|"),
     "SITES": ("使うサイト (空白区切り)", r"(A|B|C|DH|F)( (A|B|C|DH|F)){0,4}"),
     "DISK_SIZE_GB": ("ノードのディスク (GiB)。空なら広げない", r"[0-9]{2,4}|"),
     "ENABLE_AIAGENT": ("AI Agent Platform も構築する (1/0)", r"[01]"),
@@ -65,6 +66,7 @@ CONFIG_VARS = {
 }
 # 入力のヒント: 名前 → (例, 未設定のときの既定, 説明)。画面に、例と説明を出す
 CONFIG_HINTS = {
+    "PARALLEL": ("1", "順番に実行", "1 にすると、monitoring と operators のステージを、サイトを並行して実行します。"),
     "SITES": ("A B C DH", "A B C DH", "構築・確認の対象にするサイト。DH を外すなら「A B C」。"),
     "DISK_SIZE_GB": ("250", "広げない", "up の disk ステージが、各ノードのルートディスク (EBS) をこの GiB まで広げます。足りていれば何もしません。"),
     "ENABLE_AIAGENT": ("1", "1", "1: up で AI Agent Platform もデプロイする。0: 飛ばす。"),
@@ -798,7 +800,7 @@ def estimate_run(req):
     if req.get("command") != "up":
         return {"steps": 0}
     steps = estimate_plan(req)
-    seconds, unknown = estimate.total(steps, estimate.history(STATE.parent))
+    seconds, unknown = estimate.total(steps, estimate.history(STATE.parent), estimate.parallel_stages(CONFIG))
     return {"steps": len(steps), "seconds": seconds, "unknown": unknown}
 
 
@@ -809,7 +811,8 @@ def run_eta(meta, step):
         return None
     now = time.time()
     left = estimate.remaining(estimate_plan(req), estimate.history(STATE.parent),
-                              step["number"], step["stage"], step["site"], now - step["since"])
+                              step["number"], step["stage"], step["site"], now - step["since"],
+                              estimate.parallel_stages(CONFIG), step.get("done", ()))
     return left and {**left, "finishAt": int(now) + left["seconds"]}
 
 
@@ -883,6 +886,8 @@ def mask_plain(line):
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STEP_LINE = re.compile(r"^━━ \[([^\]]+)\] site=(\S+) \((\d+)/\d+\)")
 
+DONE_LINE = re.compile(r"^✓ \[([^\]]+)\] site=(\S+) ")
+
 
 class Runs:
     def __init__(self):
@@ -952,9 +957,15 @@ class Runs:
             os.chmod(log, 0o600)
             for raw in proc.stdout:
                 line = raw.decode("utf-8", "replace")
-                head = STEP_LINE.match(ANSI.sub("", line))
+                plain = ANSI.sub("", line)
+                head, end = STEP_LINE.match(plain), DONE_LINE.match(plain)
                 if head:
-                    self.current["step"] = {"stage": head[1], "site": head[2], "number": int(head[3]), "since": time.time()}
+                    prev = self.current.get("step")
+                    same = prev and prev["stage"] == head[1] and "∥" in plain
+                    self.current["step"] = {"stage": head[1], "site": head[2], "number": int(head[3]),
+                                            "since": prev["since"] if same else time.time(), "done": []}
+                elif end and self.current.get("step", {}).get("stage") == end[1]:
+                    self.current["step"]["done"].append(end[2])
                 out.write(mask(line))
                 out.flush()
         rc = proc.wait()

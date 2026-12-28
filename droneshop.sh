@@ -126,6 +126,9 @@ else
     FACTORY_SITE=B
 fi
 : "${KEYCLOAK_SITES:=A B C DH}"
+# PARALLEL=1 で、PARALLEL_STAGES のステージは、サイトを並行して実行する (既定は、順番)。サイトどうしが独立したステージだけを入れる
+: "${PARALLEL:=0}"
+: "${PARALLEL_STAGES:=monitoring operators}"
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
 : "${ENABLE_GPU:=0}"     # 1 で、up の gpu ステージが、Qwen4 の GPU を確保する (米国 → APAC。課金が始まる)
@@ -505,6 +508,7 @@ do_stage() {
         test-fail)     echo "line1"; echo "エラー: test-fail $site"; return 7 ;;
         test-leak)     echo "leak: ${SITE_A_TOKEN:-none}" ;;
         test-hang)     echo "test-hang $site"; sleep 60 ;;
+        test-nap)      echo "test-nap $site"; sleep 3 ;;
         # ---------------- up ----------------
         login)         site_login "$site" ;;
         # ノードのルートディスク (AWS の EBS) を、DISK_SIZE_GB まで広げる。足りていれば何もしない。
@@ -872,22 +876,23 @@ unlock_sites() {
 
 # ステージを、上限つきで動かす。ログは $4 に残し、画面にも出す。戻り値: ステージの終了コード (上限で打ち切ったら 124)
 run_stage_limited() { # stage site limit log
-    local stage="$1" site="$2" limit="$3" log="$4" rc marker wd
+    local stage="$1" site="$2" limit="$3" log="$4" rc marker wd self
+    self="$(exec sh -c 'echo $PPID')"   # このシェル。並行実行では $$ (親) と違う
     marker="$(mktemp "${TMPDIR:-/tmp}/droneshop-timeout.XXXXXX")"; command rm -f "$marker"
     if [ "$limit" -gt 0 ] 2>/dev/null; then
         (
             me="$(sh -c 'echo $PPID')"   # この監視自身の PID (bash 3.2 に BASHPID は無い)
             sleep "$limit"
             : > "$marker"
-            for c in $(pgrep -P $$ 2>/dev/null); do
+            for c in $(pgrep -P "$self" 2>/dev/null); do
                 [ "$c" = "$me" ] && continue
-                case "$(ps -o comm= -p "$c" 2>/dev/null)" in *tee*) continue ;; esac
+                case "$(ps -o args= -p "$c" 2>/dev/null)" in tee\ *|*log-stamp.py*) continue ;; esac
                 kill_tree "$c"
             done
         ) &
         wd=$!
     fi
-    ( do_stage "$stage" "$site" ) 2>&1 | redact | tee "$log"
+    ( do_stage "$stage" "$site" ) 2>&1 | redact | python3 -I -u "$SCRIPTS/lib/log-stamp.py" "${log%.log}.timed.log" | tee "$log"
     rc=${PIPESTATUS[0]}
     if [ -n "${wd:-}" ]; then kill_tree "$wd"; wait "$wd" 2>/dev/null; fi
     if [ -e "$marker" ]; then command rm -f "$marker"; echo "⏱ ステージ '$stage' (site=$site) は、上限 ${limit} 秒を超えたので、打ち切りました (STAGE_TIMEOUT_$(echo "$stage" | tr 'a-z-' 'A-Z_') か STAGE_TIMEOUT で変えられます)" | tee -a "$log"; return 124; fi
@@ -899,6 +904,52 @@ record_run() { # result rc
     [ "$DRY_RUN" = 1 ] && return 0
     RUN_ROOT="$ROOT_DIR" RUN_STARTED="${RUN_T0:-$(date +%s)}" RUN_SITES="$(selected_sites)" RUN_TAG="${DRONESHOP_RUN_TAG:-}" RUN_VARS="${DRONESHOP_RUN_VARS:-}" RUN_SECRETS="${SECRET_NAMES# }" \
         python3 -I "$SCRIPTS/lib/run-record.py" write "$STATE_DIR" "$RUN_TS" "$1" "$2" "$CMD" ${OPT_SITES:+--site "$(echo "$OPT_SITES" | tr ' ' ',')"} ${OPT_ONLY:+--only "$(echo "$OPT_ONLY" | tr ' ' ',')"} ${OPT_SKIP:+--skip "$(echo "$OPT_SKIP" | tr ' ' ',')"} ${OPT_FROM:+--from "$OPT_FROM"} 2>/dev/null || true
+}
+
+# 1 つのステージを、サイトごとに並行して動かす。画面の行には [サイト] を付ける。失敗があれば、全サイトの終了を待ってから、最初の終了コードを返す
+PAR_PIDS=""
+kill_parallel() { local p; for p in $PAR_PIDS; do kill_tree "$p"; done; PAR_PIDS=""; }
+run_parallel() { # stage ts idx total sites...
+    local stage="$1" ts="$2" idx="$3" total="$4" site dir n rc first=0 p; shift 4
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/droneshop-par.XXXXXX")"
+    n="$idx"
+    for site in "$@"; do n=$((n+1)); say "━━ [$stage] site=$site (${n}/${total}) ∥ ━━"; done
+    n="$idx"
+    for site in "$@"; do
+        n=$((n+1))
+        (
+            log="$LOG_DIR/$ts-$stage-$site.log"; t0=$(date +%s)
+            stage_mark "$stage" "$site" start 0
+            run_stage_limited "$stage" "$site" "$(stage_timeout "$stage")" "$log" | while IFS= read -r line || [ -n "$line" ]; do printf '[%s] %s\n' "$site" "$line"; done
+            rc=${PIPESTATUS[0]}; dur=$(( $(date +%s) - t0 ))
+            case "$rc" in
+                0)   stage_mark "$stage" "$site" ok "$dur"; ok "✓ [$stage] site=$site $(fmt_dur "$dur") (${n}/${total})" ;;
+                124) stage_mark "$stage" "$site" timeout "$dur" ;;
+                *)   stage_mark "$stage" "$site" fail "$dur" ;;
+            esac
+            echo "$rc $dur $n" > "$dir/$site"
+        ) < /dev/null &
+        PAR_PIDS="$PAR_PIDS $!"
+    done
+    for p in $PAR_PIDS; do wait "$p"; done
+    PAR_PIDS=""
+    PAR_TIMINGS=""
+    for site in "$@"; do
+        read -r rc dur n < "$dir/$site" 2>/dev/null || { rc=1; dur=0; n=0; }
+        if [ "$rc" = 0 ]; then
+            PAR_TIMINGS="$PAR_TIMINGS
+      $(printf '%-18s %-3s %s' "$stage" "$site" "$(fmt_dur "$dur")")"
+        else
+            [ "$first" != 0 ] || first="$rc"
+            echo
+            err "✗ ステージ '$stage' (site=$site) が失敗しました (exit ${rc}、$(fmt_dur "$dur")、${n}/${total} 番目)"
+            warn "  ログ: $LOG_DIR/$ts-$stage-$site.log"
+            warn "  ログの末尾:"
+            tail -n 8 "$LOG_DIR/$ts-$stage-$site.log" 2>/dev/null | sed 's/^/    | /' >&2
+        fi
+    done
+    command rm -rf "$dir"
+    return "$first"
 }
 
 stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
@@ -929,7 +980,7 @@ run_plan() {
     if [ "$DRY_RUN" != 1 ] && [ -n "$lock_list" ]; then
         lock_sites "$lock_list"
         trap 'unlock_sites; cleanup_keychain' EXIT
-        trap 'record_run stopped 130; unlock_sites; cleanup_keychain; exit 130' INT TERM
+        trap 'kill_parallel; record_run stopped 130; unlock_sites; cleanup_keychain; exit 130' INT TERM
     fi
     run_t0=$(date +%s)
 
@@ -942,6 +993,21 @@ run_plan() {
 
         sites="$(expand_spec "$spec")"
         [ -n "$sites" ] || continue
+
+        if [ "$PARALLEL" = 1 ] && [ "$DRY_RUN" != 1 ] && in_list "$stage" "$PARALLEL_STAGES" && [ "$(echo $sites | wc -w)" -gt 1 ]; then
+            in_list "$stage" "$done_list" || done_list="$done_list $stage"
+            run_parallel "$stage" "$ts" "$idx" "$total" $sites; rc=$?
+            for site in $sites; do idx=$((idx+1)); n_run=$((n_run+1)); done
+            timings="$timings$PAR_TIMINGS"
+            if [ "$rc" -ne 0 ]; then
+                [ -n "$timings" ] && warn "  ここまでの所要時間:$timings"
+                warn "  原因を解消後、ここから再開できます:"
+                warn "    ./droneshop.sh $CMD --from $stage${OPT_SITES:+ --site $(echo "$OPT_SITES" | tr ' ' ',')}"
+                if [ "$rc" = 124 ]; then record_run timeout "$rc"; else record_run fail "$rc"; fi
+                exit "$rc"
+            fi
+            continue
+        fi
 
         for site in $sites; do
             idx=$((idx+1))

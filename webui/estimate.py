@@ -58,20 +58,43 @@ def plan(script, config, sites=(), stages=(), from_here=False):
     return steps
 
 
-def total(steps, past):
-    """(実績がある分の合計秒, 実績がないステップの数)"""
-    known = [past[step] for step in steps if step in past]
-    return int(sum(known)), len(steps) - len(known)
+def parallel_stages(config):
+    """サイトを並行して実行するステージ (droneshop.sh の PARALLEL / PARALLEL_STAGES)"""
+    try:
+        conf = Path(config).read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    if _setting(conf, "PARALLEL") != "1":
+        return set()
+    return set((_setting(conf, "PARALLEL_STAGES") or "monitoring operators").split())
 
 
-def remaining(steps, past, number, stage, site, elapsed):
-    """実行中の番号 (1 始まり) と経過秒から、残りの秒を出す。計画と合わなければ None。"""
+def total(steps, past, parallel=()):
+    """(実績がある分の合計秒, 実績がないステップの数)。並行するステージは、いちばん長いサイトの分。"""
+    seconds, unknown, longest = 0, 0, {}
+    for step in steps:
+        if step not in past:
+            unknown += 1
+        elif step[0] in parallel:
+            longest[step[0]] = max(longest.get(step[0], 0), past[step])
+        else:
+            seconds += past[step]
+    return int(seconds + sum(longest.values())), unknown
+
+
+def remaining(steps, past, number, stage, site, elapsed, parallel=(), done=()):
+    """実行中の番号 (1 始まり) と経過秒から、残りの秒を出す。計画と合わなければ None。done は、並行中のステージで終わったサイト。"""
     if not 0 < number <= len(steps) or steps[number - 1] != (stage, site):
         return None
-    rest, unknown = total(steps[number:], past)
-    current = past.get((stage, site))
-    if current is None:
-        unknown += 1
+    if stage in parallel:
+        same = [i for i, step in enumerate(steps) if step[0] == stage]
+        running = [steps[i] for i in same if steps[i][1] not in done]
+        after = same[-1] + 1
     else:
-        rest += int(max(0, current - elapsed))
-    return {"seconds": rest, "unknown": unknown, "over": current is not None and elapsed > current}
+        running, after = [(stage, site)], number
+    rest, unknown = total(steps[after:], past, parallel)
+    known = [past[step] for step in running if step in past]
+    unknown += len(running) - len(known)
+    if known:
+        rest += int(max(0, max(known) - elapsed))
+    return {"seconds": rest, "unknown": unknown, "over": bool(known) and elapsed > max(known)}
