@@ -47,11 +47,11 @@ SCRIPTS="$ROOT_DIR/script"
 source "$SCRIPTS/lib/cluster-guard.sh"   # 関数の定義だけ (init が、接続先の記録を読み書きする)
 source "$SCRIPTS/lib/repos.sh"           # デプロイで使う別リポジトリの clone (init / repos)
 source "$SCRIPTS/lib/keychain.sh"        # 認証情報の分離 (キーチェーン)・ログの伏せ字
+source "$SCRIPTS/lib/demo-ns.sh"         # アプリの Namespace (ns_file)
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 LOG_DIR="$STATE_DIR/logs"
 CONFIG_FILE="${DRONESHOP_CONFIG:-$ROOT_DIR/clusters.env}"
 
-DEMO_NS="quarkusdroneshop-demo"
 CICD_NS="quarkusdroneshop-cicd"
 RHDH_NS="quarkusdroneshop-rhdh"
 ALL_SITES="A B C DH F"
@@ -128,6 +128,13 @@ else
     FACTORY_SITE=B
 fi
 : "${KEYCLOAK_SITES:=A B C DH}"
+# TOPOLOGY=single は、A・B・C を 1 つのクラスタに集約する構成 (準備中)。指定なし (multi) は、サイトごとに別のクラスタ
+: "${TOPOLOGY:=multi}"
+case "$TOPOLOGY" in multi|single) ;; *) die "TOPOLOGY は multi か single です: $TOPOLOGY" ;; esac
+# 実行計画と接続先の置き換えができるまで、single は確認 (--dry-run) と読み取りだけにする
+if [ "$TOPOLOGY" = single ] && [ "$DRY_RUN" != 1 ]; then
+    case "$CMD" in up|down|redeploy|stop|start|secrets) die "TOPOLOGY=single は、まだ実行できません (--dry-run で確認だけできます)" ;; esac
+fi
 # PARALLEL=1 で、PARALLEL_STAGES のステージは、サイトを並行して実行する (既定は、順番)。サイトどうしが独立したステージだけを入れる
 : "${PARALLEL:=0}"
 : "${PARALLEL_STAGES:=monitoring operators disk platform skupper-issue cicd factory-prepare}"
@@ -161,6 +168,13 @@ site_kc()    {
     p="${!v:-$STATE_DIR/kubeconfig-$1}"
     if [ ! -e "$p" ] && [ "${p##*/}" = "kubeconfig-$1" ] && [ -f "$STATE_DIR/kubeconfig-$1" ]; then p="$STATE_DIR/kubeconfig-$1"; fi
     echo "$p"
+}
+# サイトのアプリの Namespace。single では、サイトごとに分ける
+site_ns() {
+    if [ "$TOPOLOGY" = single ]; then
+        case "$1" in A|B|C) echo "$DEMO_NS_DEFAULT-$(echo "$1" | tr '[:upper:]' '[:lower:]')"; return 0 ;; esac
+    fi
+    echo "$DEMO_NS_DEFAULT"
 }
 site_lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; DH) echo dhsite ;; F) echo fsite ;; esac; }
 site_apps()  {
@@ -223,7 +237,7 @@ in_site() {
         cmd "  [dry-run] ($site) $*"
         return 0
     fi
-    env KUBECONFIG="$(site_kc "$site")" ASSUME_YES=1 "$@"
+    env KUBECONFIG="$(site_kc "$site")" ASSUME_YES=1 DEMO_NS="$(site_ns "$site")" "$@"
 }
 # 読み取り専用の問い合わせ (dry-run でも実行する)
 oc_site() { local site="$1"; shift; KUBECONFIG="$(site_kc "$site")" oc "$@"; }
@@ -285,12 +299,12 @@ site_login() {
 # ----------------------------------------------------------------------------
 apicurio_url_of() {
     local site="$1" host
-    host="$(oc_site "$site" get route -n "$DEMO_NS" -o json 2>/dev/null \
+    host="$(oc_site "$site" get route -n "$(site_ns "$site")" -o json 2>/dev/null \
         | jq -r '[.items[] | select(.metadata.name | test("apicurio")) | .spec.host] | first // empty' 2>/dev/null)"
     [ -n "$host" ] && echo "http://$host"
 }
 kafka_external_of() {
-    oc_site "$1" get kafka shop-cluster -n "$DEMO_NS" -o json 2>/dev/null \
+    oc_site "$1" get kafka shop-cluster -n "$(site_ns "$1")" -o json 2>/dev/null \
         | jq -r '[.status.listeners[]? | select(.name=="external") | .bootstrapServers] | first // empty' 2>/dev/null
 }
 export_cross_site_env() {
@@ -335,7 +349,8 @@ site_apps_domain() {
     echo "$d"
 }
 sync_site_config() {
-    local site="$1" local_reg a_reg dom_a dom_b dom_c patch
+    local site="$1" local_reg a_reg dom_a dom_b dom_c patch ns
+    ns="$(site_ns "$site")"
     [ "$DRY_RUN" = 1 ] && { cmd "  [dry-run] $site: droneshop-config を同期"; return 0; }
     local_reg="http://droneshop-apicurioregistry-kafkasql-service:8080"
     a_reg="$(apicurio_url_of A || true)"
@@ -362,27 +377,27 @@ sync_site_config() {
             # Cluster Settings の既定ドメイン (homeoffice-backend が起動時に DB へ反映)。
             # クラスタは新規ビルドのたびに変わるため clusters.env / 実 Ingress から毎回決める。
             patch="$patch,\"CLUSTER_DOMAIN_A\":\"$dom_a\",\"CLUSTER_DOMAIN_B\":\"$dom_b\",\"CLUSTER_DOMAIN_C\":\"$dom_c\""
-            patch="$patch,\"INVENTORY_API_URL\":\"https://inventory-$DEMO_NS.$dom_b\""
-            patch="$patch,\"HEALTH_URL_WEB\":\"https://web-$DEMO_NS.$dom_a/q/health\""
-            patch="$patch,\"HEALTH_URL_COUNTER\":\"https://counter-$DEMO_NS.$dom_a/q/health\""
-            patch="$patch,\"HEALTH_URL_INVENTORY\":\"https://inventory-$DEMO_NS.$dom_b/q/health\""
-            patch="$patch,\"HEALTH_URL_QDCA10\":\"https://qdca10-$DEMO_NS.$dom_b/q/health\""
-            patch="$patch,\"HEALTH_URL_QDCA10PRO\":\"https://qdca10pro-$DEMO_NS.$dom_b/q/health\"" ;;
+            patch="$patch,\"INVENTORY_API_URL\":\"https://inventory-$(site_ns B).$dom_b\""
+            patch="$patch,\"HEALTH_URL_WEB\":\"https://web-$(site_ns A).$dom_a/q/health\""
+            patch="$patch,\"HEALTH_URL_COUNTER\":\"https://counter-$(site_ns A).$dom_a/q/health\""
+            patch="$patch,\"HEALTH_URL_INVENTORY\":\"https://inventory-$(site_ns B).$dom_b/q/health\""
+            patch="$patch,\"HEALTH_URL_QDCA10\":\"https://qdca10-$(site_ns B).$dom_b/q/health\""
+            patch="$patch,\"HEALTH_URL_QDCA10PRO\":\"https://qdca10pro-$(site_ns B).$dom_b/q/health\"" ;;
     esac
     # 新しいクラスターでは、droneshop-config は、まだ無い (cicd の pipeline config が作るが、config ステージは、その前)。
     # 無ければ、同じひな形 (openshift/droneshop-configmap.yaml) だけを適用する。cicd が、あとで、同じものを、適用し直しても、変わらない
-    if ! oc_site "$site" get cm droneshop-config -n "$DEMO_NS" >/dev/null 2>&1; then
-        if ! oc_site "$site" get ns "$DEMO_NS" >/dev/null 2>&1; then
+    if ! oc_site "$site" get cm droneshop-config -n "$ns" >/dev/null 2>&1; then
+        if ! oc_site "$site" get ns "$ns" >/dev/null 2>&1; then
             # ログインが切れていても、get は失敗する。先に、それを見分ける (「namespace が無い」と、取り違えない)
             oc_site "$site" whoami >/dev/null 2>&1 \
                 || { warn "  $site: OpenShift にログインできていません (トークンの期限切れなど)。ログインし直してください: ./runner.sh login $site (または ./droneshop.sh login --site $site)"; return 1; }
-            warn "  $site: namespace $DEMO_NS がありません (platform 済みか確認)"; return 1
+            warn "  $site: namespace $ns がありません (platform 済みか確認)"; return 1
         fi
         say "  $site: droneshop-config が無いので、ひな形から作ります"
-        oc_site "$site" apply -f "$ROOT_DIR/openshift/droneshop-configmap.yaml" -n "$DEMO_NS" >/dev/null \
+        oc_site "$site" apply -f "$(DEMO_NS="$ns" ns_file "$ROOT_DIR/openshift/droneshop-configmap.yaml")" -n "$ns" >/dev/null \
             || { warn "  $site: droneshop-config を作れませんでした"; return 1; }
     fi
-    oc_site "$site" patch cm droneshop-config -n "$DEMO_NS" --type=merge -p "{\"data\":{$patch}}" >/dev/null \
+    oc_site "$site" patch cm droneshop-config -n "$ns" --type=merge -p "{\"data\":{$patch}}" >/dev/null \
         && ok "  $site: droneshop-config を同期"
 }
 
@@ -390,19 +405,20 @@ sync_site_config() {
 # パイプラインは実行時点の ConfigMap 値を Deployment に焼き込むため、config より前に
 # cicd が走った場合などに INVENTORY_API_URL / HEALTH_URL_* が空のまま残ることがある。
 heal_homeoffice_env() {
-    local site="$1" key cur want args=()
+    local site="$1" key cur want args=() ns
+    ns="$(site_ns "$1")"
     [ "$DRY_RUN" = 1 ] && return 0
-    oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" >/dev/null 2>&1 || return 0
+    oc_site "$site" get deployment homeoffice-backend -n "$ns" >/dev/null 2>&1 || return 0
     for key in CLUSTER_DOMAIN_A CLUSTER_DOMAIN_B CLUSTER_DOMAIN_C INVENTORY_API_URL ASITE_APICURIO_REGISTRY_URL HEALTH_URL_WEB HEALTH_URL_COUNTER \
                HEALTH_URL_QDCA10 HEALTH_URL_QDCA10PRO HEALTH_URL_INVENTORY; do
-        want="$(oc_site "$site" get cm droneshop-config -n "$DEMO_NS" -o jsonpath="{.data.${key}}" 2>/dev/null)"
-        cur="$(oc_site "$site" get deployment homeoffice-backend -n "$DEMO_NS" \
+        want="$(oc_site "$site" get cm droneshop-config -n "$ns" -o jsonpath="{.data.${key}}" 2>/dev/null)"
+        cur="$(oc_site "$site" get deployment homeoffice-backend -n "$ns" \
                -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name=='${key}')].value}" 2>/dev/null)"
         [ -n "$want" ] && [ "$want" != "$cur" ] && args+=("${key}=${want}")
     done
     if [ ${#args[@]} -gt 0 ]; then
         say "  $site: homeoffice-backend の env を droneshop-config に合わせて補正 (${#args[@]} 件)"
-        oc_site "$site" set env deployment/homeoffice-backend -n "$DEMO_NS" "${args[@]}" >/dev/null
+        oc_site "$site" set env deployment/homeoffice-backend -n "$ns" "${args[@]}" >/dev/null
     fi
 }
 
@@ -416,7 +432,7 @@ load_pseudonym_secret() { # site
     [ "$DRY_RUN" = 1 ] && return 0
     [ -z "${PSEUDONYM_SECRET:-}" ] || return 0
     local v
-    v="$(oc_site A get secret dataproducts-pseudonym -n "$DEMO_NS" -o 'jsonpath={.data.secret}' 2>/dev/null | base64 -d)" || v=""
+    v="$(oc_site A get secret dataproducts-pseudonym -n "$(site_ns A)" -o 'jsonpath={.data.secret}' 2>/dev/null | base64 -d)" || v=""
     if [ -z "$v" ]; then warn "  $1: A の Secret dataproducts-pseudonym を読めません (A の platform が済んでいて、ログインしているか確認してください)"; return 0; fi
     export PSEUDONYM_SECRET="$v"
 }
@@ -449,10 +465,10 @@ factory_enable() { # B|A
     esac
     if [ "$DRY_RUN" != 1 ]; then
         kc="$(site_kc "$site")"
-        data="$(KUBECONFIG="$kc" oc get configmap droneshop-config -n "$DEMO_NS" -o "jsonpath={.data.$key}" 2>/dev/null)"
+        data="$(KUBECONFIG="$kc" oc get configmap droneshop-config -n "$(site_ns "$site")" -o "jsonpath={.data.$key}" 2>/dev/null)"
         [ "$data" != true ] || { echo "  $site: 工場連携は有効です。変更しません"; return 0; }
         if [ "$site" = A ]; then
-            data="$(KUBECONFIG="$(site_kc B)" oc get configmap droneshop-config -n "$DEMO_NS" -o 'jsonpath={.data.DRONESHOP_FACADE_ENABLED}' 2>/dev/null)"
+            data="$(KUBECONFIG="$(site_kc B)" oc get configmap droneshop-config -n "$(site_ns B)" -o 'jsonpath={.data.DRONESHOP_FACADE_ENABLED}' 2>/dev/null)"
             [ "$data" = true ] || { warn "  A: B の工場連携が有効でないため、飛ばします"; return 0; }
         fi
     fi
@@ -730,7 +746,7 @@ do_stage() {
                 in_site "$site" oc project "$RHDH_NS" || true
                 in_site "$site" env SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper cleanup
             else
-                in_site "$site" oc project "$DEMO_NS" || true
+                in_site "$site" oc project "$(site_ns "$site")" || true
                 in_site "$site" "$SCRIPTS/ocpdeploy.sh" skupper cleanup
             fi ;;
         platform-down)      in_site "$site" "$SCRIPTS/ocpdeploy.sh" cleanup ;;
@@ -777,7 +793,7 @@ scale_apps() {
     local site="$1" action="$2" ns names app d replicas
     if [ "$site" = DH ]; then ns="$RHDH_NS"; names="backstage-developer-hub"
     else
-        ns="$DEMO_NS"; names=""
+        ns="$(site_ns "$site")"; names=""
         for app in $(site_apps "$site"); do names="$names $(deploy_name_of "$app")"; done
     fi
     for d in $names; do
@@ -1077,7 +1093,7 @@ run_plan() {
 # ----------------------------------------------------------------------------
 # サイトごとに、Deployment が揃っているか (準備できた数 = 望む数。0 台は「停止中」)、Route が応答するか (HTTP。401/403/302 も「応答あり」。000 と 5xx は NG) を確かめる。
 # 結果は、画面と、`.droneshop/logs/<時刻>.verify` (@@VERIFY <時刻> <サイト> <deploy|route|data> <名前> <ok|ng|stopped> <詳細>) に出す。NG があれば 1
-verify_namespaces() { if [ "$1" = DH ]; then echo "$RHDH_NS openmetadata datamesh-console"; else echo "$DEMO_NS"; fi; }
+verify_namespaces() { if [ "$1" = DH ]; then echo "$RHDH_NS openmetadata datamesh-console"; else site_ns "$1"; fi; }
 cmd_verify() {
     local site ns line name want ready host code n_ok=0 n_ng=0 n_stop=0 vf="" out
     [ "$DRY_RUN" = 1 ] || { mkdir -p "$LOG_DIR"; vf="$LOG_DIR/${RUN_TS:-$(date +%Y%m%d-%H%M%S)}.verify"; }
@@ -1122,7 +1138,7 @@ cmd_verify() {
         done <<<"$out"
         # データプロダクト: 書き込み先のテーブルがあり、ジョブが RUNNING か
         [ "$site" = DH ] && continue
-        out="$(KUBECONFIG="$(site_kc "$site")" "$SCRIPTS/dataproducts-seed.sh" check "$site" 2>/dev/null)" \
+        out="$(KUBECONFIG="$(site_kc "$site")" DEMO_NS="$(site_ns "$site")" "$SCRIPTS/dataproducts-seed.sh" check "$site" 2>/dev/null)" \
             || out="table (確認できない) ng"
         while read -r kind name; do
             [ -n "$kind" ] || continue
@@ -1144,21 +1160,22 @@ cmd_verify() {
 # status
 # ----------------------------------------------------------------------------
 cmd_status() {
-    local site sites; sites="$(selected_sites)"
+    local site sites ns; sites="$(selected_sites)"
     for site in $sites; do
         echo; say "━━ site=$site ($(site_cfg "$site" API)) ━━"
+        ns="$(site_ns "$site")"
         if ! oc_site "$site" whoami &>/dev/null; then warn "  未ログイン (./droneshop.sh login --site $site)"; continue; fi
         if [ "$site" = DH ]; then
             echo "[RHDH]";        oc_site "$site" get deploy -n "$RHDH_NS" 2>&1 | sed 's/^/  /'
             echo "[OpenMetadata]"; oc_site "$site" get pods -n openmetadata --no-headers 2>/dev/null | awk '{print "  "$1" "$3}' | head -15
             echo "[Skupper]";     skupper_status DH "$RHDH_NS"
         else
-            echo "[Apps]";        oc_site "$site" get deploy -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
-            echo "[Kafka]";       oc_site "$site" get kafka,kafkamirrormaker2 -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
-            echo "[Flink]";       oc_site "$site" get flinkdeployment -n "$DEMO_NS" 2>&1 | sed 's/^/  /'
+            echo "[Apps]";        oc_site "$site" get deploy -n "$ns" 2>&1 | sed 's/^/  /'
+            echo "[Kafka]";       oc_site "$site" get kafka,kafkamirrormaker2 -n "$ns" 2>&1 | sed 's/^/  /'
+            echo "[Flink]";       oc_site "$site" get flinkdeployment -n "$ns" 2>&1 | sed 's/^/  /'
             echo "[Pipelines]";   oc_site "$site" get pipelinerun -n "$CICD_NS" --sort-by=.metadata.creationTimestamp 2>&1 | tail -5 | sed 's/^/  /'
-            echo "[Skupper]";     skupper_status "$site" "$DEMO_NS"
-            echo "[Not Running]"; oc_site "$site" get pods -n "$DEMO_NS" --no-headers 2>/dev/null \
+            echo "[Skupper]";     skupper_status "$site" "$ns"
+            echo "[Not Running]"; oc_site "$site" get pods -n "$ns" --no-headers 2>/dev/null \
                                     | awk '$3!="Running" && $3!="Completed" {print "  "$1" "$3}' | head -15
         fi
     done
@@ -1178,7 +1195,7 @@ cmd_overview() {
         if oc_site "$site" whoami &>/dev/null; then
             conn="接続中"
             ver="$(oc_site "$site" get clusterversion version -o jsonpath='{.status.desired.version}' 2>/dev/null)"; ver="${ver:--}"
-            ns="$DEMO_NS"; [ "$site" = DH ] && ns="$RHDH_NS"
+            ns="$(site_ns "$site")"; [ "$site" = DH ] && ns="$RHDH_NS"
             read -r ready total < <(oc_site "$site" get deploy -n "$ns" --no-headers 2>/dev/null | awk '{split($2,a,"/"); r+=(a[1]==a[2]&&a[2]>0); t++} END{print r+0, t+0}')
             apps="${ready:-0}/${total:-0} 稼働"
         fi

@@ -13,7 +13,7 @@
 # =============================================================================
 set -euo pipefail
 
-NS="${DEMO_NAMESPACE:-quarkusdroneshop-demo}"
+NS="${DEMO_NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 ARGO_NS="${ARGO_NAMESPACE:-openshift-gitops}"
 DRY_RUN="${DRY_RUN:-true}"
 SITES="A B C"

@@ -14,7 +14,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORKSPACE="$(cd "$ROOT/.." && pwd)"
-NS="${NAMESPACE:-quarkusdroneshop-demo}"
+NS="${NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/demo-ns.sh"
 APPLY=false
 ARGS=()
 SITE=""
@@ -136,15 +137,15 @@ link() {
     confirm
     case "$SITE" in
         F) run env SKUPPER_SITE=F "$ROOT/script/ocpdeploy.sh" skupper deploy
-           run oc apply -f "$dir/mm2-b-to-factory.yaml" ;;
+           run oc apply -f "$(ns_file "$dir/mm2-b-to-factory.yaml")" ;;
         B) if [ "$FACTORY_SITE" = F ]; then
                run skupper token redeem "$ROOT/skupper-token-f.yaml" -n "$NS"
                run skupper listener create external-shop-cluster-kafka-fsite 9094 -n "$NS"
-               run oc apply -f "$dir/mm2-factory-to-b.yaml"
+               run oc apply -f "$(ns_file "$dir/mm2-factory-to-b.yaml")"
            fi
-           run oc apply -f "$dir/mm2-a-to-b.yaml"
-           run oc apply -f "$dir/mm2-c-to-b.yaml" ;;
-        A) run oc apply -f "$dir/mm2-b-to-a.yaml" ;;
+           run oc apply -f "$(ns_file "$dir/mm2-a-to-b.yaml")"
+           run oc apply -f "$(ns_file "$dir/mm2-c-to-b.yaml")" ;;
+        A) run oc apply -f "$(ns_file "$dir/mm2-b-to-a.yaml")" ;;
     esac
     registry_urls
 }
@@ -153,12 +154,12 @@ prepare() {
     confirm
     # C (バックオフィス) は、書き込む依頼トピックだけ。スキーマは B のレジストリを使う
     if [ "$SITE" = C ]; then
-        run oc apply -f "$ROOT/openshift/factory-demo/kafka-topics-hq.yaml"
-        run oc wait --for=condition=Ready -f "$ROOT/openshift/factory-demo/kafka-topics-hq.yaml" --timeout=180s
+        run oc apply -f "$(ns_file "$ROOT/openshift/factory-demo/kafka-topics-hq.yaml")"
+        run oc wait --for=condition=Ready -f "$(ns_file "$ROOT/openshift/factory-demo/kafka-topics-hq.yaml")" --timeout=180s
         return 0
     fi
-    run oc apply -f "$ROOT/openshift/factory-demo/kafka-topics.yaml"
-    run oc wait --for=condition=Ready -f "$ROOT/openshift/factory-demo/kafka-topics.yaml" --timeout=180s
+    run oc apply -f "$(ns_file "$ROOT/openshift/factory-demo/kafka-topics.yaml")"
+    run oc wait --for=condition=Ready -f "$(ns_file "$ROOT/openshift/factory-demo/kafka-topics.yaml")" --timeout=180s
     schemas
     if [ "$SITE" = "$FACTORY_SITE" ]; then
         secret factory-admin "token=$(random)"

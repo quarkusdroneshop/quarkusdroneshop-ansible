@@ -5,7 +5,7 @@
 # 現在の oc コンテキストのクラスタで、存在するものにだけ instance ラベルを足す (冪等)。
 #   使い方: KUBECONFIG=<サイトの kubeconfig> ./script/fix-instance-labels.sh
 set -uo pipefail
-NS="${NAMESPACE:-quarkusdroneshop-demo}"
+NS="${NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 # Deployment 名:カタログのコンポーネント名の末尾
 MAP="counter:counter web:web inventory:inventory qdca10:qdca10 qdca10pro:qdca10pro homeoffice-backend:homeoffice homeoffice-ui:homeoffice-ui homecustomer-ui:homecustomer-ui"
 for pair in $MAP; do

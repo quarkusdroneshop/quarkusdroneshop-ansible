@@ -14,7 +14,7 @@
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 
-NAMESPACE="quarkusdroneshop-demo"
+NAMESPACE="${DEMO_NS:-quarkusdroneshop-demo}"
 
 echo "###################################"
 echo "このシェルはメンテナンスシェルです"

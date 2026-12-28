@@ -252,7 +252,7 @@ cat >${TMPD}/deploy-quarkus-shop.yml<<YAML
     insecure_skip_tls_verify: true
     default_owner: ${USERNAME}
     default_group: ${GROUP}
-    project_namespace: quarkusdroneshop-demo
+    project_namespace: ${DEMO_NS:-quarkusdroneshop-demo}
     delete_deployment: "${DESTROY}"
     domain: ${DOMAIN}
     storeid: ${STORE_ID}

@@ -5,7 +5,7 @@
 # droneshop.sh の cicd ステージ (B) からも呼ぶ (ASSUME_YES=1 で確認を省く)。
 # 接続情報は Secret production-oidc に入れる。秘密の値は画面に出さない。Route はアプリの deploy/base にある。
 set -euo pipefail
-NS="${NAMESPACE:-quarkusdroneshop-demo}"
+NS="${NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 KC_NS="${KEYCLOAK_NAMESPACE:-keycloak}"
 REALM="${KEYCLOAK_REALM:-sso}"
 USER_NAME="${1:-admin}"

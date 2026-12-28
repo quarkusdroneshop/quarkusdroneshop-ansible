@@ -38,7 +38,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORKSPACE_ROOT="$(cd "${REPO_ROOT}/.." && pwd)"
 
-NAMESPACE="quarkusdroneshop-demo"
+NAMESPACE="${DEMO_NS:-quarkusdroneshop-demo}"
 LISTENERS_DIR="${REPO_ROOT}/openshift"
 NETWORKPOLICY_FILE="${WORKSPACE_ROOT}/datamesh-ai-agent-platform/deployment/kustomize/base/networkpolicy.yaml"
 

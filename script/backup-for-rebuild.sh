@@ -39,7 +39,7 @@ kc_of() { case "$1" in
 ocs() { local s="$1"; shift; oc --kubeconfig "$(kc_of "$s")" "$@"; }
 
 OUT="${BACKUP_OUT:-$HERE/../../backup-dh-export}"; ONLY="om,rhdh,console,keycloak-dh,sites"; SITES="A,B,C"
-NS_DEMO="quarkusdroneshop-demo"; NS_KC="keycloak"; NS_OM="openmetadata"; NS_RHDH="quarkusdroneshop-rhdh"; NS_CON="datamesh-console"
+NS_DEMO="${DEMO_NS:-quarkusdroneshop-demo}"; NS_KC="keycloak"; NS_OM="openmetadata"; NS_RHDH="quarkusdroneshop-rhdh"; NS_CON="datamesh-console"
 FAILED=0
 
 while [ $# -gt 0 ]; do

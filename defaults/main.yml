@@ -3,7 +3,7 @@
 default_owner: root
 default_group: root
 insecure_skip_tls_verify: true
-project_namespace: quarkusdroneshop-demo
+project_namespace: "{{ lookup('env', 'DEMO_NS') | default('quarkusdroneshop-demo', true) }}"
 delete_deployment: false
 amqchannel: stable
 consolechannel: stable

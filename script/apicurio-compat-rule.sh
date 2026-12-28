@@ -31,7 +31,7 @@ command -v curl &>/dev/null || { echo "エラー: curl が必要です" >&2; exi
 oc whoami &>/dev/null || { echo "エラー: oc login が必要です" >&2; exit 1; }
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/cluster-guard.sh"; cluster_guard
 
-NAMESPACE="${NAMESPACE:-quarkusdroneshop-demo}"
+NAMESPACE="${NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 COMPAT="${COMPAT:-BACKWARD}"
 FORCE="${FORCE:-0}"
 DRY_RUN="${DRY_RUN:-0}"

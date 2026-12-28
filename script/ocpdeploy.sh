@@ -37,12 +37,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # script/ から見たリポジトリルート（openshift/, source.env, Dockerfile, skupper-token-*.yaml はここ基準）
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-NAMESPACE="quarkusdroneshop-demo"
+NAMESPACE="${DEMO_NS:-quarkusdroneshop-demo}"
 CICD_NAMESPACE="quarkusdroneshop-cicd"
 RHDH_NAMESPACE="quarkusdroneshop-rhdh"
 ENV_FILE="source.env"
 # 非対話実行用ヘルパー (ASSUME_YES=1 等で read をスキップ)
 source "${SCRIPT_DIR}/lib/noninteractive.sh"
+source "${SCRIPT_DIR}/lib/demo-ns.sh"
 
 # 色を変数に格納
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
@@ -248,8 +249,7 @@ ocp_cleanup() {
 
     oc delete subscription amq-streams --all -n "$NAMESPACE" --ignore-not-found=true
     oc delete subscription crunchy-postgres-operator --all -n "$NAMESPACE" --ignore-not-found=true
-    oc delete operator --all -n openshift-operators --ignore-not-found=true
-    oc delete operator --all -n "$NAMESPACE" --ignore-not-found=true
+    # Operator は消さない。Operator の資源はクラスタ全体のもので (-n は効かない)、同じクラスタのほかのサイトや機能も使う
     oc delete all --all -n "$NAMESPACE" --ignore-not-found=true --force --grace-period=0
 
     _ask_yes DELETE_CONFREM "本当にプロジェクトを削除してもよろしいですか？(yes/no): "
@@ -450,7 +450,7 @@ pipeline_deploy() {
 
     # アプリの写しは適用しないので、無ければ雛形から作る (あれば触らない: 接続先の書き換えを戻さない)
     if ! oc get configmap droneshop-config -n "$NAMESPACE" >/dev/null 2>&1; then
-        oc apply -f "$REPO_ROOT/openshift/droneshop-configmap.yaml" -n "$NAMESPACE" || return 1
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/droneshop-configmap.yaml")" -n "$NAMESPACE" || return 1
     fi
 
     # 非対話: PIPELINE_APPS="web counter" (スペース区切り) または "all"
@@ -502,7 +502,7 @@ pipeline_deploy() {
 }
 
 pipeline_config() {
-    oc apply -f "$REPO_ROOT/openshift/droneshop-configmap.yaml" -n $NAMESPACE
+    oc apply -f "$(ns_file "$REPO_ROOT/openshift/droneshop-configmap.yaml")" -n $NAMESPACE
     oc policy add-role-to-user admin system:serviceaccount:$CICD_NAMESPACE:pipeline -n $NAMESPACE
 }
 
@@ -830,12 +830,12 @@ skupper_deploy() {
         skupper listener create external-shop-cluster-postgres-asite --host external-shop-cluster-postgres-asite 5432 -n "$NAMESPACE"
         skupper connector create external-shop-cluster-postgres-asite 5432 --selector postgres-operator.crunchydata.com/cluster=droneshopdb,postgres-operator.crunchydata.com/role=master -n "$NAMESPACE"
         skupper connector create external-shop-cluster-apicurio 8080 --selector app=droneshop-apicurioregistry-kafkasql -n "$NAMESPACE"
-        _apply_kafka_bootstrap_listeners "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-asite.yaml"
+        _apply_kafka_bootstrap_listeners "$(ns_file "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-asite.yaml")"
         _patch_kafka_advertised_host
         # NOTE: kafka-mm2-*-site.yaml のファイル名は「ミラーの向き」を表す
         # (デプロイ先クラスタ名ではない)。asiteクラスタには
         # target=asite (b-site → a-site 向き) の kafka-mm2-b-site.yaml を適用する。
-        oc apply -f "$REPO_ROOT/openshift/kafka-mm2-b-site.yaml" -n "$NAMESPACE"
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/kafka-mm2-b-site.yaml")" -n "$NAMESPACE"
 
     elif [ "$SITE_CONFREM" = "B" ]; then
         # SKUPPER_PHASE=issue: site作成+トークン発行のみ / link: 他サイトのトークンを redeem して
@@ -864,12 +864,12 @@ skupper_deploy() {
         skupper listener create external-shop-cluster-kafka-csite 9094 -n "$NAMESPACE"
         skupper listener create external-shop-cluster-postgres-bsite --host external-shop-cluster-postgres-bsite 5432 -n "$NAMESPACE"
         skupper connector create external-shop-cluster-postgres-bsite 5432 --selector postgres-operator.crunchydata.com/cluster=droneshopdb,postgres-operator.crunchydata.com/role=master -n "$NAMESPACE"
-        _apply_kafka_bootstrap_listeners "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-bsite.yaml"
+        _apply_kafka_bootstrap_listeners "$(ns_file "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-bsite.yaml")"
         _patch_kafka_advertised_host
         # NOTE: kafka-mm2-*-site.yaml のファイル名は「ミラーの向き」を表す
         # (デプロイ先クラスタ名ではない)。bsiteクラスタには
         # target=bsite (a-site → b-site 向き) の kafka-mm2-a-site.yaml を適用する。
-        oc apply -f "$REPO_ROOT/openshift/kafka-mm2-a-site.yaml" -n "$NAMESPACE"
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/kafka-mm2-a-site.yaml")" -n "$NAMESPACE"
 
     elif [ "$SITE_CONFREM" = "C" ]; then
         # SKUPPER_PHASE=issue: site作成+トークン発行のみ / link: 他サイトのトークンを redeem して
@@ -898,12 +898,12 @@ skupper_deploy() {
         skupper listener create external-shop-cluster-kafka-bsite 9094 -n "$NAMESPACE"
         skupper listener create external-shop-cluster-postgres-csite --host external-shop-cluster-postgres-csite 5432 -n "$NAMESPACE"
         skupper connector create external-shop-cluster-postgres-csite 5432 --selector postgres-operator.crunchydata.com/cluster=droneshopdb,postgres-operator.crunchydata.com/role=master -n "$NAMESPACE"
-        _apply_kafka_bootstrap_listeners "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-csite.yaml"
+        _apply_kafka_bootstrap_listeners "$(ns_file "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-csite.yaml")"
         _patch_kafka_advertised_host
-        oc apply -f "$REPO_ROOT/openshift/kafka-mm2-c-site.yaml" -n "$NAMESPACE"
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/kafka-mm2-c-site.yaml")" -n "$NAMESPACE"
         # dataproduct-order-events 専用の隔離ミラー (kafka-mm2-c-site.yaml
         # 側コメント参照: 同一コネクタでまとめると discovery が停止する既知の問題への対処)
-        oc apply -f "$REPO_ROOT/openshift/kafka-mm2-c-site-order-events.yaml" -n "$NAMESPACE"
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/kafka-mm2-c-site-order-events.yaml")" -n "$NAMESPACE"
 
     elif [ "$SITE_CONFREM" = "DH" ]; then
         # DHサイトは quarkusdroneshop-rhdh namespace に構築する
@@ -950,7 +950,7 @@ skupper_deploy() {
         skupper listener create external-shop-cluster-kafka-fsite --host external-shop-cluster-kafka-fsite 9094 -n "$NAMESPACE"
         skupper connector create external-shop-cluster-kafka-fsite 9094 --selector strimzi.io/broker-role=true -n "$NAMESPACE"
         skupper listener create external-shop-cluster-kafka-bsite 9094 -n "$NAMESPACE"
-        _apply_kafka_bootstrap_listeners "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-fsite.yaml"
+        _apply_kafka_bootstrap_listeners "$(ns_file "$REPO_ROOT/openshift/droneshop-cluster-kafka-bootstrap-listeners-fsite.yaml")"
         _patch_kafka_advertised_host
     fi
 
@@ -1266,7 +1266,7 @@ dataproducts_setup() {
     echo -e "${GREEN}  → Flink Operator 準備完了${RESET}"
 
     echo -e "${BLUE}Flink 用 ServiceAccount / RBAC を作成中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/dataproducts/flink-rbac.yaml" -n "$NAMESPACE"
+    oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/flink-rbac.yaml")" -n "$NAMESPACE"
 
     # ---------------------------------------------------------------
     # MinIO (Iceberg 用オブジェクトストレージ) + バケット初期化
@@ -1298,7 +1298,7 @@ dataproducts_setup() {
     helm upgrade --install minio minio/minio \
         -n "$NAMESPACE" \
         --no-hooks \
-        -f "$REPO_ROOT/openshift/dataproducts/minio-values.yaml"
+        -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/minio-values.yaml")"
     # minio/minio チャートは Deployment の command に
     # "/usr/bin/docker-entrypoint.sh minio server ..." を直接埋め込んでおり、
     # values からの上書きができない。MinIO社が公式イメージ(quay.io/minio/minio)を
@@ -1314,7 +1314,7 @@ dataproducts_setup() {
 
     echo -e "${BLUE}  Iceberg 用バケットを初期化中...${RESET}"
     oc delete job dataproducts-minio-init-bucket -n "$NAMESPACE" --ignore-not-found=true
-    oc apply -f "$REPO_ROOT/openshift/dataproducts/minio-init-bucket-job.yaml" -n "$NAMESPACE"
+    oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/minio-init-bucket-job.yaml")" -n "$NAMESPACE"
     oc wait --for=condition=complete job/dataproducts-minio-init-bucket -n "$NAMESPACE" --timeout=180s
     echo -e "${GREEN}  → MinIO 準備完了${RESET}"
 
@@ -1348,7 +1348,7 @@ dataproducts_trino_setup() {
 
     helm upgrade --install trino trino/trino \
         -n "$NAMESPACE" \
-        -f "$REPO_ROOT/openshift/dataproducts/trino-values.yaml" \
+        -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/trino-values.yaml")" \
         --set-file "accessControl.rules.rules\.json=$REPO_ROOT/openshift/dataproducts/trino-access-control-rules.json"
     echo -e "${GREEN}  → Trino デプロイ完了${RESET}"
 }
@@ -1522,25 +1522,25 @@ dataproducts_submit_flink_jobs() {
         # shop-cluster は auto.create.topics.enable: false のため、sink トピックは
         # ジョブ投入前に明示作成する。
         if [ "$product" = "dataproduct-order-events" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-order-events-topic.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-order-events-topic.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-assembly-lead-time-qdca10" ] || [ "$product" = "dataproduct-assembly-lead-time-qdca10pro" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-assembly-lead-time-topic.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-assembly-lead-time-topic.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-assembly-order-work" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-assembly-order-work-topics.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-assembly-order-work-topics.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-real-time-sales-trends" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-sales-trends-topic.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-sales-trends-topic.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-inventory-event" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-inventory-event-topics.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-inventory-event-topics.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-inventory-analytics" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-inventory-analytics-topic.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-inventory-analytics-topic.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-customer-360" ]; then
-            oc apply -f "$REPO_ROOT/openshift/dataproducts/dataproduct-customer-360-topic.yaml" -n "$NAMESPACE"
+            oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-customer-360-topic.yaml")" -n "$NAMESPACE"
         fi
 
         for sql in "${DATAPRODUCTS_DIR}/dataproduct/${product}"/flink/*.sql; do
@@ -1762,15 +1762,15 @@ dataproducts_deploy() {
     if oc get secret dataproducts-minio-auth -n "$NAMESPACE" &>/dev/null; then
         echo -e "${BLUE}MinIO バケット (dataproducts) の存在を確認中...${RESET}"
         oc delete job dataproducts-minio-init-bucket -n "$NAMESPACE" --ignore-not-found=true
-        oc apply -f "$REPO_ROOT/openshift/dataproducts/minio-init-bucket-job.yaml" -n "$NAMESPACE"
+        oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/minio-init-bucket-job.yaml")" -n "$NAMESPACE"
         oc wait --for=condition=complete job/dataproducts-minio-init-bucket -n "$NAMESPACE" --timeout=180s
     fi
 
     echo -e "${BLUE}Flink RBAC (HA用 Lease 権限含む) を適用中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/dataproducts/flink-rbac.yaml" -n "$NAMESPACE"
+    oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/flink-rbac.yaml")" -n "$NAMESPACE"
 
     echo -e "${BLUE}Flink Session Cluster (dataproducts-flink) を起動中...${RESET}"
-    oc apply -f "$REPO_ROOT/openshift/dataproducts/flink-session-cluster.yaml" -n "$NAMESPACE"
+    oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/flink-session-cluster.yaml")" -n "$NAMESPACE"
     echo -e "${BLUE}  JobManager の起動を待っています (HAで永続化されたジョブグラフの自動復旧を含む)...${RESET}"
     oc rollout status deployment/dataproducts-flink -n "$NAMESPACE" --timeout=180s 2>/dev/null || true
 
@@ -1885,7 +1885,7 @@ dataproducts_lakekeeper_setup() {
     oc adm policy add-scc-to-user anyuid -z dataproducts-lakekeeper -n "$NAMESPACE" 2>/dev/null || true
     helm upgrade --install lakekeeper lakekeeper/lakekeeper \
         -n "$NAMESPACE" \
-        -f "$REPO_ROOT/openshift/dataproducts/lakekeeper-values.yaml"
+        -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/lakekeeper-values.yaml")"
     oc rollout status deployment/dataproducts-lakekeeper -n "$NAMESPACE" --timeout=240s
 
     local lk_url="http://dataproducts-lakekeeper:8181"
@@ -2008,7 +2008,7 @@ pw = sys.argv[1]
 with open(sys.argv[2]) as f:
     content = f.read()
 print(content.replace('__DRONESHOPDB_ADMIN_PASSWORD__', pw))
-" "$dbpw" "$REPO_ROOT/openshift/dataproducts/inventory-outbox-connect.yaml" | oc apply -f - -n "$NAMESPACE"
+" "$dbpw" "$(ns_file "$REPO_ROOT/openshift/dataproducts/inventory-outbox-connect.yaml")" | oc apply -f - -n "$NAMESPACE"
 
     echo -e "${BLUE}  KafkaConnect Pod の起動を待っています...${RESET}"
     until oc get pods -n "$NAMESPACE" -l strimzi.io/cluster=dataproducts-connect,strimzi.io/kind=KafkaConnect 2>/dev/null | grep -q "1/1.*Running"; do

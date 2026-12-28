@@ -51,7 +51,7 @@ KC_C="${KUBECONFIG_C:-$KC_DIR/kubeconfig-C}"; KC_DH="${KUBECONFIG_DH:-$KC_DIR/ku
 
 APP="reward"
 APP_LABEL="app.kubernetes.io/instance=quarkusdroneshop-${APP}"
-NS_DEMO="quarkusdroneshop-demo"; NS_CICD="quarkusdroneshop-cicd"
+NS_DEMO="${DEMO_NS:-quarkusdroneshop-demo}"; NS_CICD="quarkusdroneshop-cicd"
 GITHUB_REPO="${GITHUB_REPO:-quarkusdroneshop/quarkusdroneshop-reward}"
 read -r -a TOPICS <<< "${REWARD_TOPICS:-rewards reward-points-granted}"
 MM2_NAME="mm2-extended"

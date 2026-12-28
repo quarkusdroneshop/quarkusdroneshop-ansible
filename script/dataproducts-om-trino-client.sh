@@ -22,7 +22,7 @@ SITE="${SITE:?SITE=A|B|C を指定してください}"
 case "${SITE}" in A | B | C) ;; *) echo "SITE は A / B / C です" >&2; exit 2 ;; esac
 HUB_KUBECONFIG="${HUB_KUBECONFIG:?ハブのクラスタの kubeconfig を HUB_KUBECONFIG に指定してください}"
 [ -f "${HUB_KUBECONFIG}" ] || { echo "HUB_KUBECONFIG が見つかりません: ${HUB_KUBECONFIG}" >&2; exit 2; }
-NAMESPACE="${NAMESPACE:-quarkusdroneshop-demo}"
+NAMESPACE="${NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 KEYCLOAK_NAMESPACE="${KEYCLOAK_NAMESPACE:-keycloak}"
 REALM="${KEYCLOAK_REALM:-sso}"
 HUB_NAMESPACE="${HUB_NAMESPACE:-ai-agent-platform}"

@@ -9,7 +9,7 @@
   vars_files:
     - ../defaults/main.yml
   vars:
-    project_namespace: quarkusdroneshop-demo
+    project_namespace: "{{ lookup('env', 'DEMO_NS') | default('quarkusdroneshop-demo', true) }}"
     root: "{{ playbook_dir }}/.."
     templates:
       group: "{{ root }}/openshift/factory-demo/operator-group-and-registry.yaml.j2"

@@ -31,4 +31,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: pgo
-    namespace: quarkusdroneshop-demo
+    namespace: {{ project_namespace | default('quarkusdroneshop-demo') }}

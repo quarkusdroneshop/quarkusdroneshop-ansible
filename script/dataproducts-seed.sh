@@ -15,7 +15,7 @@ source "$SCRIPT_DIR/lib/backup-dir.sh"
 DP="${DATAPRODUCTS_DIR:-$ROOT/../datamesh-dataproducts}"
 BACKUP_DIR="${BACKUP_DIR:-$(latest_backup_dir "$ROOT/../backup-dh-export")}"
 RESTORE="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore-from-backup.sh}"
-NS=quarkusdroneshop-demo
+NS="${DEMO_NS:-quarkusdroneshop-demo}"
 LK="${LAKEKEEPER_URL:-http://dataproducts-lakekeeper:8181/catalog}"
 warn() { echo "  ⚠ $*" >&2; }
 

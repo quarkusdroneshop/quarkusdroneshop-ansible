@@ -6,7 +6,7 @@
 # 戻すときは、ここで作った Service と Ingress を消し、退避した apicurioregistry.yaml を適用する。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NS="${NAMESPACE:-quarkusdroneshop-demo}"
+NS="${NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 OLD=droneshop-apicurioregistry-kafkasql
 BACKUP="${BACKUP_DIR:-$ROOT/.droneshop/registry-backup-$(date +%Y%m%d-%H%M%S)}"
 

@@ -39,7 +39,7 @@ NAMESPACE="connectivitylink"
 # ReferenceGrant によるクロス namespace backendRef 許可が必要。
 APP_NAMESPACE="ai-agent-platform"
 # 以前の版がドメインサービスの API 用に作ったものを、cleanup で消すための namespace
-DOMAIN_APP_NAMESPACE="quarkusdroneshop-demo"
+DOMAIN_APP_NAMESPACE="${DEMO_NS:-quarkusdroneshop-demo}"
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 

@@ -115,7 +115,7 @@ discover_live_env() {
         if [ -n "$host" ]; then apic="${apic:+$apic,}http://$host"; first_apic="${first_apic:-http://$host}"; export "SITE_${s}_REGISTRY=http://$host"; fi
         # コード例・ライブサンプリング用: サイトの Kafka 外部リスナー (認証なし)
         local kb
-        kb="$(_site_get "$kc" -n quarkusdroneshop-demo get kafka shop-cluster -o jsonpath='{.status.listeners[?(@.name=="external")].bootstrapServers}' || true)"
+        kb="$(_site_get "$kc" -n "${DEMO_NS:-quarkusdroneshop-demo}" get kafka shop-cluster -o jsonpath='{.status.listeners[?(@.name=="external")].bootstrapServers}' || true)"
         [ -z "$kb" ] || export "SITE_${s}_BOOTSTRAP=$kb"
     done
     if [ -z "$flink" ]; then   # サイトの kubeconfig が無い: このクラスタの Route / Service を探す

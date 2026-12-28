@@ -439,7 +439,7 @@ if ch: print(json.dumps(p))
 # 見つかればサイト管理者パスワードを再入力させずにその場でSA/Role/トークンを
 # 発行する。見つからない場合のみ、事前に発行済みのトークンを対話入力させる
 # (フォールバック)。各サイトは空Enterでスキップ可能。
-_mm2_site_namespace="quarkusdroneshop-demo"
+_mm2_site_namespace="${DEMO_NS:-quarkusdroneshop-demo}"
 _mm2_sa="ai-agent-mm2-operator"
 
 # API サーバー URL からキャッシュ済み context 名を推測して1つ返す

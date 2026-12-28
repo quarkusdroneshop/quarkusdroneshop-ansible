@@ -37,6 +37,7 @@ chmod +x "$W/bin/oc"
 # factory-demo.sh は、隣の counter のリポジトリの SQL を読む。テスト用の置き場所に、スクリプトと仮の SQL を置く
 mkdir -p "$W/ws/ansible/script" "$W/ws/quarkusdroneshop-counter/src/main/resources/db"
 cp "$ROOT/script/factory-demo.sh" "$W/ws/ansible/script/"
+mkdir -p "$W/ws/ansible/script/lib"; cp "$ROOT/script/lib/demo-ns.sh" "$W/ws/ansible/script/lib/"
 echo "select 1;" > "$W/ws/quarkusdroneshop-counter/src/main/resources/db/factory-integration.sql"
 demo() { : > "$W/log"; env PATH="$W/bin:$PATH" OC_LOG="$W/log" ASSUME_YES=1 NAMESPACE=ns DEPLOYED="$2" ROUTE="${3:-}" "$W/ws/ansible/script/factory-demo.sh" enable --site "$1" --apply >"$W/out" 2>&1; }
 demo B ""; rc=$?

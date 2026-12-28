@@ -59,7 +59,7 @@ HELPER_IMAGE="${HELPER_IMAGE:-registry.access.redhat.com/ubi9/ubi}"
 # macOS の awk / sed は、UTF-8 のロケールだとダンプの中のバイナリで途中終了する (MySQL の抽出が切れた)
 export LC_ALL=C
 
-NS_DEMO="quarkusdroneshop-demo"; NS_KC="keycloak"; NS_OM="openmetadata"; NS_RHDH="quarkusdroneshop-rhdh"; NS_CON="datamesh-console"
+NS_DEMO="${DEMO_NS:-quarkusdroneshop-demo}"; NS_KC="keycloak"; NS_OM="openmetadata"; NS_RHDH="quarkusdroneshop-rhdh"; NS_CON="datamesh-console"
 
 ALL_STAGES="om-secrets,om,rhdh,console,minio,lakekeeper,droneshopdb,keycloak"
 APPLY=false; ASSUME_YES=false; ONLY="${ALL_STAGES%,keycloak}"; SITES="A,B,C"

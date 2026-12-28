@@ -13,7 +13,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
-NS="${DEMO_NAMESPACE:-quarkusdroneshop-demo}"
+NS="${DEMO_NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}"
 SA=pod-monitor
 SECRET=homeoffice-pod-monitor
 

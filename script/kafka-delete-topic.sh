@@ -26,7 +26,7 @@ if ! oc whoami &>/dev/null; then
 fi
 echo "OpenShift にログイン済み: $(oc whoami)"
 
-NAMESPACE="quarkusdroneshop-demo"
+NAMESPACE="${DEMO_NS:-quarkusdroneshop-demo}"
 KAFKA_POD=$(oc get pod -n "$NAMESPACE" -l strimzi.io/kind=Kafka -o jsonpath='{.items[1].metadata.name}')
 BOOTSTRAP_SERVER="shop-cluster-kafka-bootstrap:9092"                                    ## ローカルKafka
 A_PATTERN="^shop-asite.*"

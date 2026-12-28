@@ -70,7 +70,7 @@ apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaUser
 metadata:
   name: quarkusdroneshop-user
-  namespace: quarkusdroneshop-demo
+  namespace: {{ project_namespace | default('quarkusdroneshop-demo') }}
   labels:
     strimzi.io/cluster: shop-cluster
 spec:

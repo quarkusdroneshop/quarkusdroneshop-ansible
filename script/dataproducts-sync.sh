@@ -13,7 +13,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DP="${DATAPRODUCTS_DIR:-$ROOT/../datamesh-dataproducts}"
 STATE="${DRONESHOP_STATE_DIR:-$ROOT/.droneshop}"
-NS=quarkusdroneshop-demo
+NS="${DEMO_NS:-quarkusdroneshop-demo}"
 ARGO=openshift-gitops
 warn() { echo "⚠ $*" >&2; }
 

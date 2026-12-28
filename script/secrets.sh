@@ -36,7 +36,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="${DRONESHOP_STATE_DIR:-$ROOT_DIR/.droneshop}"
 SECRETS_ENV="${SECRETS_ENV:-$STATE_DIR/secrets.env}"
 
-SITE_NS="quarkusdroneshop-demo"        # A/B/C のアプリの namespace (サービスアカウントを作る場所)
+SITE_NS="${DEMO_NS:-quarkusdroneshop-demo}"        # A/B/C のアプリの namespace (サービスアカウントを作る場所)
 AGENT_NS="ai-agent-platform"           # DH の AI Agent Platform
 CONSOLE_NS="datamesh-console"
 CICD_NS="quarkusdroneshop-cicd"

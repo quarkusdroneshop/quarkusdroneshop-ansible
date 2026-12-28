@@ -2,13 +2,13 @@ apiVersion: console.streamshub.github.com/v1alpha1
 kind: Console
 metadata:
   name: shop-console
-  namespace: quarkusdroneshop-demo
+  namespace: {{ project_namespace | default('quarkusdroneshop-demo') }}
 spec:
   features:
     kafka:
       staticConfig: true
   replicas: 1
-  hostname: shop-console-quarkusdroneshop-demo.apps.{{ domain }}
+  hostname: shop-console-{{ project_namespace | default('quarkusdroneshop-demo') }}.apps.{{ domain }}
   template:
     metadata:
       labels:

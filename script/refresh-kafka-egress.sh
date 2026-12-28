@@ -38,7 +38,7 @@ hosts="${HOSTS:-}"
 if [ -z "$hosts" ]; then
     for s in A B C; do
         kc_var="SITE_KUBECONFIG_$s"; kc="${!kc_var:-.droneshop/kubeconfig-$s}"
-        h="$(KUBECONFIG="$kc" oc -n "${SITE_NAMESPACE:-quarkusdroneshop-demo}" get kafka shop-cluster -o json | python3 -c '
+        h="$(KUBECONFIG="$kc" oc -n "${SITE_NAMESPACE:-${DEMO_NS:-quarkusdroneshop-demo}}" get kafka shop-cluster -o json | python3 -c '
 import json,sys
 k=json.load(sys.stdin)
 ext=[l for l in k["spec"]["kafka"]["listeners"] if l["name"]=="external"][0]

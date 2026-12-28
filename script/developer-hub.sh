@@ -1291,7 +1291,7 @@ spec:
             #!/bin/bash
             set -e
             APP=${APP_NAME}
-            NS=quarkusdroneshop-demo
+            NS="${DEMO_NS:-quarkusdroneshop-demo}"
             oc delete all -l app=\$APP -n \$NS || true
             oc delete bc/quarkusdroneshop-\$APP -n \$NS || true
 

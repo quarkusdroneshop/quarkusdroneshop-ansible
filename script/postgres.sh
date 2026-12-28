@@ -21,7 +21,7 @@ if ! oc whoami &>/dev/null; then
 fi
 echo "OpenShift にログイン済み: $(oc whoami)"
 
-NAMESPACE="quarkusdroneshop-demo"
+NAMESPACE="${DEMO_NS:-quarkusdroneshop-demo}"
 
 echo "###################################"
 echo "このシェルはメンテナンスシェルです"
