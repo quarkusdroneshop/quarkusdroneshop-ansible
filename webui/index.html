@@ -67,10 +67,11 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
     <h2>実行方法</h2><label title="チェックしたステージから、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button></p>
+  <div class="note" id="est"></div>
   <div class="note" id="msg"></div>
   <div class="hh"><h2>履歴</h2><button id="prune" title="新しい 10 件を残して消す">古いものを消す</button></div><ul id="runs"></ul>
 </section>
-<section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="result" hidden></div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
+<section><div id="title" class="note">実行するか、履歴を選んでください</div><div id="result" hidden></div><div id="prog" hidden><div class="pl"><span id="pnow"></span><b id="pcnt"></b></div><div id="pbar"></div><div class="note" id="peta"></div><div class="note" id="pdone"></div></div><pre id="log"></pre></section>
 </main>
 <dialog id="anDlg"><form method="dialog">
   <h3>droneshop.sh の解析</h3>
@@ -113,6 +114,17 @@ function markStages(){
   
   document.querySelectorAll("#stages label").forEach(l=>{const v=l.dataset.v;l.classList.toggle("done",done.has(v)&&v!==cur&&v!==fail);l.classList.toggle("cur",v===cur);l.classList.toggle("fail",v===fail);});
 }
+// 所要時間の目安 (過去の実績の中央値)。実行前は画面の指定から、実行中はサーバーが出す残り時間
+const about=s=>s<60?"1 分未満":s<3600?`約 ${Math.round(s/60)} 分`:`約 ${Math.floor(s/3600)} 時間 ${Math.round(s%3600/60)} 分`;
+const noData=n=>n?` (実績がない ${n} 件は含みません)`:"";
+let estSeq=0;
+async function drawEstimate(){const seq=++estSeq,box=$("est");
+  if($("command").value!=="up"){box.textContent="";return;}
+  try{const e=await api("/api/estimate",{command:"up",sites:picked("sites"),stages:picked("stages"),fromHere:$("fromHere").checked,dryRun:true});if(seq!==estSeq)return;
+    box.textContent=!e.steps?"":e.unknown===e.steps?"所要時間の目安: 不明 (実績がありません)":($("dry").checked?"実際に実行する場合の目安: ":"所要時間の目安: ")+about(e.seconds)+noData(e.unknown);}
+  catch(e){box.textContent="";}}
+function drawEta(){const r=runs.find(x=>x.id===selected),e=r&&r.eta,box=$("peta");
+  box.textContent=!e?"":`完了予定 ${new Date(e.finishAt*1000).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})} ごろ (残り ${about(e.seconds)})`+(e.over?"。実行中のステージは目安を超えています":"")+noData(e.unknown);}
 function drawProgress(){
   markStages();
   const box=$("prog");if(!prog||!prog.total){box.hidden=true;return;}box.hidden=false;
@@ -198,7 +210,7 @@ async function tail(){
     if(id===selected&&j.text){const p=$("log"),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.append(paint(j.text));drawProgress();offset=j.offset;if(end)p.scrollTop=p.scrollHeight;}
   }finally{tailing=false;}
 }
-async function refresh(){try{runs=(await api("/api/runs")).runs;render();await tail();await loadResult();}catch(e){$("msg").textContent="サーバーに接続できません";}}
+async function refresh(){try{runs=(await api("/api/runs")).runs;render();drawEta();await tail();await loadResult();}catch(e){$("msg").textContent="サーバーに接続できません";}}
 let TPLS=[];
 function tplVars(){const o={};document.querySelectorAll("#tvars [data-n]").forEach(e=>{o[e.dataset.n]=e.value;});return Object.keys(o).length?o:undefined;}
 function applyReq(r){$("command").value=r.command;$("command").onchange();
@@ -213,7 +225,7 @@ $("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").re
     else{e=document.createElement("input");e.type="text";if(v.pattern)e.pattern=v.pattern;}
     e.value=v.default||e.value;e.dataset.n=v.name;l.append(sp,e);$("tvars").append(l);}};
 let RISK={};
-$("command").onchange=()=>{const c=$("command").value;$("upOnly").hidden=!(c==="up"||RISK[c]);$("stagePart").hidden=c!=="up";};
+$("command").onchange=()=>{const c=$("command").value;$("upOnly").hidden=!(c==="up"||RISK[c]);$("stagePart").hidden=c!=="up";drawEstimate();};
 $("run").onclick=async()=>{
   const req={command:$("command").value,sites:picked("sites"),stages:picked("stages"),dryRun:$("dry").checked,fromHere:$("fromHere").checked,template:$("tpl").value||undefined,vars:tplVars()};
   if(RISK[req.command]&&!req.dryRun){if(!confirm(`実際に実行します: ${NAMES[req.command]||req.command}\nサイト: ${req.sites.join(",")||"全部"}\n${RISK[req.command]==="danger"?"破壊的になりうる操作です。元に戻せないことがあります。\n":""}よろしいですか？`))return;if(RISK[req.command]==="danger")req.confirmDanger=true;}
@@ -413,5 +425,5 @@ $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。�
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}
   checks("sites",m.sites);checks("stages",m.stages);
   const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};// ステージは 1 つだけ選べる。別のものにチェックすると、前のチェックは外れる
-    $("stages").onchange=e=>{if(e&&e.target.checked)document.querySelectorAll("#stages input").forEach(i=>{if(i!==e.target)i.checked=false;});sum();};$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();
+    $("stages").onchange=e=>{if(e&&e.target.checked)document.querySelectorAll("#stages input").forEach(i=>{if(i!==e.target)i.checked=false;});sum();drawEstimate();};$("fromHere").onchange=()=>{sum();drawEstimate();};$("sites").onchange=drawEstimate;$("dry").onchange=drawEstimate;$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>

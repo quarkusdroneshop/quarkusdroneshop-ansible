@@ -40,6 +40,7 @@ COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
 }
 HEADER = "X-Droneshop-UI"
 import analyze  # noqa: E402  (droneshop.sh の解析)
+import estimate  # noqa: E402  (所要時間の目安)
 EXAMPLE = ROOT / "clusters.env.example"
 CONFIG = Path(os.environ.get("DRONESHOP_CONFIG", ROOT / "clusters.env"))
 # 画面から変えられる設定 (clusters.env の、秘密でないもの)。名前 → (説明, 値の形式)。サイトごとの API URL と AWS プロファイルは、別に扱う
@@ -787,6 +788,31 @@ def build_args(req):
     return args
 
 
+def estimate_plan(req):
+    return estimate.plan(SCRIPT, CONFIG, req.get("sites") or [], req.get("stages") or [], bool(req.get("fromHere")))
+
+
+def estimate_run(req):
+    """実行前の目安。構築 (up) だけ。"""
+    build_args(req)  # 指定の検査
+    if req.get("command") != "up":
+        return {"steps": 0}
+    steps = estimate_plan(req)
+    seconds, unknown = estimate.total(steps, estimate.history(STATE.parent))
+    return {"steps": len(steps), "seconds": seconds, "unknown": unknown}
+
+
+def run_eta(meta, step):
+    """実行中の構築の、残り時間と完了予定。"""
+    req = meta.get("req") or {}
+    if not step or req.get("command") != "up" or req.get("dryRun", True) is not False:
+        return None
+    now = time.time()
+    left = estimate.remaining(estimate_plan(req), estimate.history(STATE.parent),
+                              step["number"], step["stage"], step["site"], now - step["since"])
+    return left and {**left, "finishAt": int(now) + left["seconds"]}
+
+
 def run_result(run_id):
     """構築 (up) の結果。droneshop.sh が残した実行の記録 (runs/<時刻>.json。タグ = この画面の実行 ID) と、起動確認・ログから作る"""
     if not re.fullmatch(r"\d{8}-\d{6}-\d{3}", run_id):
@@ -851,6 +877,11 @@ def mask_plain(line):
     for m in MASKS:
         line = m.sub("********", line)
     return line
+
+
+# droneshop.sh が出す、ステージの見出し「━━ [stage] site=X (n/N) ━━」
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+STEP_LINE = re.compile(r"^━━ \[([^\]]+)\] site=(\S+) \((\d+)/\d+\)")
 
 
 class Runs:
@@ -920,7 +951,11 @@ class Runs:
         with open(log, "w", encoding="utf-8") as out:
             os.chmod(log, 0o600)
             for raw in proc.stdout:
-                out.write(mask(raw.decode("utf-8", "replace")))
+                line = raw.decode("utf-8", "replace")
+                head = STEP_LINE.match(ANSI.sub("", line))
+                if head:
+                    self.current["step"] = {"stage": head[1], "site": head[2], "number": int(head[3]), "since": time.time()}
+                out.write(mask(line))
                 out.flush()
         rc = proc.wait()
         with self.lock:
@@ -983,7 +1018,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/meta":
                 return self.send(200, {"container": bool(os.environ.get("RUNNER_IN_CONTAINER")), "sites": SITES, "stages": stages(), "commands": list(commands()), "risk": {c: analyze.risk_of(c) for c in commands() if c not in COMMANDS}, "templates": templates()})
             if path == "/api/runs":
-                return self.send(200, {"runs": RUNS.list()})
+                runs = RUNS.list()
+                current = RUNS.current
+                for meta in runs:
+                    if current and meta["id"] == current["id"]:
+                        meta["eta"] = run_eta(meta, current.get("step"))
+                return self.send(200, {"runs": runs})
             m = re.fullmatch(r"/api/login-status/([A-Z]+)", path)
             if m:
                 return self.send(200, check_login(m.group(1)))
@@ -1018,6 +1058,8 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(req, dict):
                 raise ValueError("形式が不正です")
+            if self.path == "/api/estimate":
+                return self.send(200, estimate_run(req))
             if self.path == "/api/runs":
                 return self.send(201, RUNS.start(build_args(req), build_vars(req), {k: req.get(k) for k in ("command", "sites", "stages", "dryRun", "fromHere", "template", "vars")}))
             m = re.fullmatch(r"/api/runs/([0-9-]+)/delete", self.path)
