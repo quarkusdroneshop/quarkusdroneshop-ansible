@@ -2011,7 +2011,7 @@ print(content.replace('__DRONESHOPDB_ADMIN_PASSWORD__', pw))
 
 # ---------------------------------------------------------------------------
 # inventory サービスの REST API (/inventory/restock) を全品目分呼び出し、
-# 在庫を一律 100 にする。
+# 機材の在庫を一律 9999 (基本の数) にする。
 #
 # inventory アプリ自身の初期在庫投入 (quarkus.hibernate-orm.database.generation=
 # drop-and-create による直接 INSERT) は Debezium Outbox を経由しないため、
@@ -2054,13 +2054,13 @@ inventory_restock_all_items() {
         sleep 10   # スロットとテーブルの購読が確立するまで待つ
     fi
 
-    echo -e "${BLUE}全品目を在庫100に補充中 (https://${inv_host})...${RESET}"
+    echo -e "${BLUE}全品目を在庫9999に補充中 (https://${inv_host})...${RESET}"
     local item
     for item in QDC_A101 QDC_A102 QDC_A103 QDC_A104_AC QDC_A104_AT \
                 QDC_A105_Pro01 QDC_A105_Pro02 QDC_A105_Pro03 QDC_A105_Pro04; do
         curl -sk -X POST "https://${inv_host}/inventory/restock" \
             -H 'Content-Type: application/json' \
-            -d "{\"item\":\"${item}\",\"quantity\":100}" \
+            -d "{\"item\":\"${item}\",\"quantity\":9999}" \
             --retry 5 --retry-delay 5 --retry-connrefused \
             -o /dev/null -w "  ${item}: HTTP %{http_code}\n"
     done
