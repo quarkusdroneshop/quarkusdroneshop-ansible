@@ -5,7 +5,7 @@
 #   A・B・C の Postgres / MinIO / 設定を、ローカルに保存する。戻すのは restore-from-backup.sh。
 #   クラスタは、読み取りだけ (oc exec で、ダンプを標準出力に流す)。何も変更しない。
 #
-# 保存先 (--out。既定: ../../backup-dh-export。すでにあれば、日時を付けた別のフォルダに作る):
+# 保存先 (--out。既定: ../../backup-dh-export。すでにあれば、その中に日時のフォルダを作る。前の分は消さない):
 #   openmetadata/  mysql-all.sql.gz、secret.yaml (暗号鍵)、cm/sts/deploy などの YAML
 #   rhdh/          postgres-all.sql.gz (backstage_plugin_* の DB)、Backstage CR、設定、Secret
 #   console/       data.tar.gz (Console の /data)、manifests.yaml
@@ -60,7 +60,7 @@ warn() { echo -e "${YELLOW}  $*${RESET}"; }
 fail() { echo -e "${RED}  $*${RESET}"; FAILED=$((FAILED + 1)); }
 
 umask 077
-if [ -e "$OUT" ]; then OUT="${OUT}-$(date +%Y%m%d-%H%M%S)"; warn "保存先が既にあるので、別のフォルダにします: $OUT"; fi
+if [ -e "$OUT" ]; then OUT="$OUT/$(date +%Y%m%d-%H%M%S)"; warn "保存先が既にあるので、その中に日時のフォルダを作ります: $OUT"; fi
 mkdir -p "$OUT" && chmod 700 "$OUT"
 say "保存先: $OUT"
 
@@ -170,4 +170,6 @@ EOF
 echo
 echo "合計: $(du -sh "$OUT" | cut -f1)  ($OUT)"
 if [ "$FAILED" -gt 0 ]; then echo -e "${RED}失敗が ${FAILED} 件あります。上の出力を確認してください。${RESET}"; exit 1; fi
+# 全部の段階と全部のサイトを取れた回だけ、構築と復元が使う印を置く
+if [ "$ONLY" = "om,rhdh,console,keycloak-dh,sites" ] && [ "$SITES" = "A,B,C" ]; then : > "$OUT/.complete"; fi
 echo -e "${GREEN}すべて保存しました。別のディスクかクラウドにも複製してください (Secret を含みます)。${RESET}"

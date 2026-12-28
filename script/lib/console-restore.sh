@@ -7,6 +7,8 @@ console_restore_mark() { # ns pvc
     oc annotate pvc "$2" -n "$1" "$CONSOLE_RESTORE_KEY=pending" --overwrite >/dev/null
 }
 
+source "$(dirname "${BASH_SOURCE[0]}")/backup-dir.sh"
+
 console_auto_restore() { # ns pvc
     local ns="$1" pvc="$2" script dir state
     state="$(oc get pvc "$pvc" -n "$ns" -o jsonpath="{.metadata.annotations.$CONSOLE_RESTORE_KEY}" 2>/dev/null || true)"
@@ -16,7 +18,7 @@ console_auto_restore() { # ns pvc
         return 0
     fi
     script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore-from-backup.sh}"
-    dir="${BACKUP_DIR:-$SCRIPT_DIR/../../backup-dh-export}"
+    dir="${BACKUP_DIR:-$(latest_backup_dir "$SCRIPT_DIR/../../backup-dh-export")}"
     if [ ! -r "$dir/console/data.tar.gz" ]; then
         echo "Console のバックアップがないため、空のまま使います ($dir/console/data.tar.gz)"
         return 0

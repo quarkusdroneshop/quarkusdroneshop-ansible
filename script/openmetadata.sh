@@ -24,6 +24,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # 非対話実行用ヘルパー (ASSUME_YES=1 等で read をスキップ)
 source "${SCRIPT_DIR}/lib/noninteractive.sh"
+source "${SCRIPT_DIR}/lib/backup-dir.sh"
 OPENMETADATASPACE="openmetadata"
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
@@ -133,7 +134,7 @@ deploy() {
 # deploy は namespace ごと作り直すので、DB は毎回空になる。バックアップがあれば、そのまま戻す (RESTORE_DATA=n で省略)。
 # 暗号鍵 (fernet) の Secret を先に戻さないと、DB の接続情報を復号できないため、om-secrets,om を使う。失敗しても deploy は成功のまま
 _auto_restore() {
-    local dir="${BACKUP_DIR:-$REPO_ROOT/../backup-dh-export}" script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore-from-backup.sh}"
+    local dir="${BACKUP_DIR:-$(latest_backup_dir "$REPO_ROOT/../backup-dh-export")}" script="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore-from-backup.sh}"
     local retry="  ./script/restore-from-backup.sh --only om-secrets,om --apply"
     [ -f "$dir/openmetadata/mysql-all.sql.gz" ] || { echo "OpenMetadata のバックアップがないため、空のまま使います"; return 0; }
     if [ "${RESTORE_DATA:-y}" = n ]; then

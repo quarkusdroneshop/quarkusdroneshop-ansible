@@ -37,7 +37,7 @@ SH
 chmod +x "$W/bin/oc"
 run() { # mode missing
     cp "$ROOT/openshift/dynamic-plugins-rhdh-2.1.yaml" "$W/p.yaml"
-    MISSING="$2" PATH="$W/bin:$PATH" bash -c '. "$1"; RHDH_NAMESPACE=ns; _update_integrity_21 "$2" "$3" $PLUGINS_21' _ "$W/fn.sh" "$W/p.yaml" "$1" >"$W/out" 2>&1
+    MISSING="$2" PATH="$W/bin:$PATH" bash -c '. "$2"; . "$1"; RHDH_NAMESPACE=ns; _update_integrity_21 "$2" "$3" $PLUGINS_21' _ "$W/fn.sh" "$W/p.yaml" "$1" >"$W/out" 2>&1
 }
 want="sha512-$(python3 -c 'import base64;print(base64.b64encode(bytes.fromhex("ab"*64)).decode())')"
 run strict __none__; rc=$?
@@ -69,10 +69,10 @@ check "値があれば変えない" [ ! -e "$W/patched" ]
 sed -n '/^_find_rhdh_dump() {/,/^}/p;/^_auto_restore_data() {/,/^}/p' "$S" > "$W/rs.sh"
 mkdir -p "$W/repo/a" "$W/repo/backup-dh-export/rhdh"
 : > "$W/repo/backup-dh-export/rhdh/postgres-all.sql.gz"
-found="$(bash -c '. "$1"; REPO_ROOT="$2"; _find_rhdh_dump' _ "$W/rs.sh" "$W/repo/a")"
+found="$(bash -c '. "$3"; . "$1"; REPO_ROOT="$2"; _find_rhdh_dump' _ "$W/rs.sh" "$W/repo/a" "$(dirname "$S")/lib/backup-dir.sh")"
 check "既定で backup-dh-export/rhdh/postgres-all.sql.gz を見つける" bash -c "[ \"$found\" -ef '$W/repo/backup-dh-export/rhdh/postgres-all.sql.gz' ]"
 printf '#!/bin/sh\nprintf "%%s" "$MARK"\n' > "$W/bin/oc"
-ar() { MARK="$1" PATH="$W/bin:$PATH" bash -c '. "$1"; RHDH_NAMESPACE=ns; restore_data() { echo RESTORED; }; _auto_restore_data' _ "$W/rs.sh"; }
+ar() { MARK="$1" PATH="$W/bin:$PATH" bash -c '. "$1"; RHDH_NAMESPACE=ns; restore_data() { echo RESTORED; }; _auto_restore_data' _ "$W/rs.sh" "$(dirname "$S")/lib/backup-dir.sh"; }
 check "復元済みなら自動では復元しない" bash -c "! grep -q RESTORED <<<'$(ar postgres-all.sql.gz)'"
 check "未復元なら復元する" grep -q RESTORED <<<"$(ar '')"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

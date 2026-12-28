@@ -11,8 +11,9 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/lib/backup-dir.sh"
 DP="${DATAPRODUCTS_DIR:-$ROOT/../datamesh-dataproducts}"
-BACKUP_DIR="${BACKUP_DIR:-$ROOT/../backup-dh-export}"
+BACKUP_DIR="${BACKUP_DIR:-$(latest_backup_dir "$ROOT/../backup-dh-export")}"
 RESTORE="${RESTORE_SCRIPT:-$SCRIPT_DIR/restore-from-backup.sh}"
 NS=quarkusdroneshop-demo
 LK="${LAKEKEEPER_URL:-http://dataproducts-lakekeeper:8181/catalog}"

@@ -46,6 +46,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # 非対話実行用ヘルパー (ASSUME_YES=1 等で read をスキップ)
 source "${SCRIPT_DIR}/lib/noninteractive.sh"
+source "${SCRIPT_DIR}/lib/backup-dir.sh"
 source "${SCRIPT_DIR}/lib/scaffolder-secret.sh"
 
 # 色を変数に格納
@@ -434,7 +435,7 @@ deploy() {
 # 新クラスタの DB パスワード (backstage-psql-secret-developer-hub) が旧値に上書きされて
 # Backstage が接続できなくなる。そのため CREATE/ALTER ROLE 行は除外して復元する。
 _find_rhdh_dump() {
-    local dir="${DEVELOPERHUB_EXPORT_DIR:-$REPO_ROOT/../backup-dh-export/rhdh}"
+    local dir="${DEVELOPERHUB_EXPORT_DIR:-$(latest_backup_dir "$REPO_ROOT/../backup-dh-export")/rhdh}"
     if [ -n "${DEVELOPERHUB_DUMP:-}" ]; then echo "$DEVELOPERHUB_DUMP"; return 0; fi
     ls -1t "$dir"/postgres-all.sql.gz "$dir"/backstage_psql_dump_*.sql "$dir"/backstage_psql_dump_*.sql.gz 2>/dev/null | head -1
 }
@@ -453,7 +454,7 @@ _auto_restore_data() {
 
 restore_data() {
     local dir dump pod filtered db dbs
-    dir="${DEVELOPERHUB_EXPORT_DIR:-$REPO_ROOT/../backup-dh-export/rhdh}"
+    dir="${DEVELOPERHUB_EXPORT_DIR:-$(latest_backup_dir "$REPO_ROOT/../backup-dh-export")/rhdh}"
     dump="$(_find_rhdh_dump)"
     if [ -z "$dump" ] || [ ! -f "$dump" ]; then
         echo -e "${YELLOW}復元するダンプが見つかりません (${dir})。スキップします。${RESET}"

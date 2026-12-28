@@ -48,12 +48,13 @@ set -uo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$HERE/lib/backup-dir.sh"
 KC_DIR="$HERE/../.droneshop"
 # macOS の bash 3.2 でも動くよう、連想配列は使わない
 kc_of() { case "$1" in
   A) echo "${KUBECONFIG_A:-$KC_DIR/kubeconfig-A}" ;; B) echo "${KUBECONFIG_B:-$KC_DIR/kubeconfig-B}" ;;
   C) echo "${KUBECONFIG_C:-$KC_DIR/kubeconfig-C}" ;; DH) echo "${KUBECONFIG_DH:-$KC_DIR/kubeconfig-DH}" ;; esac; }
-BACKUP_DIR="${BACKUP_DIR:-$HERE/../../backup-dh-export}"
+BACKUP_DIR="${BACKUP_DIR:-$(latest_backup_dir "$HERE/../../backup-dh-export")}"
 HELPER_IMAGE="${HELPER_IMAGE:-registry.access.redhat.com/ubi9/ubi}"
 # macOS の awk / sed は、UTF-8 のロケールだとダンプの中のバイナリで途中終了する (MySQL の抽出が切れた)
 export LC_ALL=C
