@@ -64,7 +64,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
   <h2>操作</h2><select id="command"></select>
   <h2>サイト (未選択なら全部)</h2><div id="sites"></div>
   <div id="upOnly"><div id="stagePart"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details></div>
-    <h2>実行方法</h2><label title="チェックしたステージ (複数なら、いちばん上のもの) から、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
+    <h2>実行方法</h2><label title="チェックしたステージから、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
   <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button></p>
   <div class="note" id="msg"></div>
@@ -203,6 +203,8 @@ let TPLS=[];
 function tplVars(){const o={};document.querySelectorAll("#tvars [data-n]").forEach(e=>{o[e.dataset.n]=e.value;});return Object.keys(o).length?o:undefined;}
 function applyReq(r){$("command").value=r.command;$("command").onchange();
   document.querySelectorAll("#sites input,#stages input").forEach(i=>{const set=i.closest("#sites")?r.sites:r.stages;i.checked=(set||[]).includes(i.value);});
+  const many=[...document.querySelectorAll("#stages input:checked")];many.slice(1).forEach(i=>{i.checked=false;});
+  $("msg").textContent=many.length>1?`ステージは 1 つだけ選べます。${many[0].value} だけを選びました`:"";
   $("dry").checked=r.dryRun!==false;$("fromHere").checked=!!r.fromHere;$("stages").onchange();}
 $("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();$("tdel").hidden=!(t&&t.user);if(!t)return;if(t.problems&&t.problems.length){const w=document.createElement("div");w.className="loginres ng";w.textContent="⚠ いまの droneshop.sh と合いません: "+t.problems.join(" / ");$("tvars").append(w);}
   applyReq(t);
@@ -410,5 +412,6 @@ $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。�
   RISK=m.risk||{};TPLS=m.templates||[];for(const t of TPLS){const o=document.createElement("option");o.value=t.id;o.textContent=(t.problems&&t.problems.length?"⚠ ":"")+(t.user?"★ ":"")+t.name;$("tpl").append(o);}
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}
   checks("sites",m.sites);checks("stages",m.stages);
-  const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};$("stages").onchange=sum;$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();
+  const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};// ステージは 1 つだけ選べる。別のものにチェックすると、前のチェックは外れる
+    $("stages").onchange=e=>{if(e&&e.target.checked)document.querySelectorAll("#stages input").forEach(i=>{if(i!==e.target)i.checked=false;});sum();};$("fromHere").onchange=sum;$("command").onchange();await refresh();setInterval(refresh,1500);})();
 </script></body></html>
