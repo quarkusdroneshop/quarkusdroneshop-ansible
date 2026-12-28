@@ -161,6 +161,12 @@ _check_db_password_match() {
     oc patch secret "$rhdh_secret" -n "$RHDH_NAMESPACE" --type=json \
         -p="[{\"op\":\"add\",\"path\":\"/data/APP_CONFIG_backend_database_connection_password\",\"value\":\"${psql_pw_b64}\"}]"
 
+    # 進行中のロールアウトが終わる前に再起動すると、起動中の 2 つの Pod が空の DB に同時にテーブルを作り、
+    # 両方とも "relation ... already exists" で起動に失敗する (再起動もされない)。先に完了を待つ。
+    # 時間内に終わらない (パスワード違いで起動できない等) 場合は、そのまま再起動する
+    echo -e "${BLUE}  → 進行中のロールアウトの完了を待っています...${RESET}"
+    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout="${RHDH_PRE_RESTART_TIMEOUT:-8m}" \
+        || echo -e "${YELLOW}  → 完了しないため、そのまま再起動します${RESET}"
     echo -e "${BLUE}  → ${rhdh_secret} を修正しました。backstage-developer-hub を再起動します...${RESET}"
     oc rollout restart deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" 2>/dev/null || true
     echo -e "${GREEN}  → DBパスワードの自動修正が完了しました${RESET}"
