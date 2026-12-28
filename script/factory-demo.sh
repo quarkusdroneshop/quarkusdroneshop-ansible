@@ -167,13 +167,23 @@ prepare() {
     if [ "$SITE" = B ]; then production_db; fi
 }
 
+# 配備済みのアプリだけを再起動する。未配備のアプリは、配備されたときに droneshop-config の値を読む
+restart() { # <deployment...>
+    local d found=()
+    for d in "$@"; do
+        if ! $APPLY || oc get deployment "$d" -n "$NS" >/dev/null 2>&1; then found+=("deployment/$d")
+        else echo "$d は未配備です。配備されると、有効な状態で起動します"; fi
+    done
+    [ "${#found[@]}" -eq 0 ] || run oc rollout restart "${found[@]}" -n "$NS"
+}
+
 enable() {
     case "$SITE" in
         B)
             echo "qdca10 と qdca10pro を、工場の手前のファサードにします (模擬製造の受注は読み捨てます)。"
             confirm
             run oc patch configmap droneshop-config -n "$NS" --type=merge -p '{"data":{"DRONESHOP_FACADE_ENABLED":"true"}}'
-            run oc rollout restart deployment/qdca10 deployment/qdca10pro -n "$NS"
+            restart qdca10 qdca10pro
             echo "続けて、A で工場連携を有効にします: enable --site A" ;;
         A)
             echo "前提: 全サイトの prepare と link が済み、アプリが Sync され、B の enable が済んでいること。"
@@ -183,10 +193,18 @@ enable() {
             # 表はアプリのロールで作る。管理者のまま作ると、counter が "permission denied" で読み書きできない
             if $APPLY; then { echo 'set role droneshopadmin;'; cat "$sql"; } | psql_primary droneshopdb; fi
             local host='<web-audience の Route のホスト名>'
-            if $APPLY; then host="$(oc get route web-audience -n "$NS" -o jsonpath='{.spec.host}')"; fi
+            if $APPLY; then
+                host="$(oc get route web-audience -n "$NS" -o jsonpath='{.spec.host}' 2>/dev/null)" || host=""
+                # web が未配備で Route が無いときは、OpenShift が付けるのと同じ名前にする
+                if [ -z "$host" ]; then
+                    host="$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')"
+                    [ -n "$host" ] || { echo "apps ドメインを取得できません" >&2; exit 1; }
+                    host="web-audience-$NS.$host"
+                fi
+            fi
             run oc patch configmap droneshop-config -n "$NS" --type=merge -p \
                 "{\"data\":{\"DRONESHOP_FACTORY_ENABLED\":\"true\",\"DRONESHOP_CONFIGURATOR_ENABLED\":\"true\",\"AUDIENCE_PUBLIC_HOST\":\"$host\",\"AUDIENCE_PUBLIC_URL\":\"https://$host/audience\"}}"
-            run oc rollout restart deployment/counter deployment/web -n "$NS" ;;
+            restart counter web ;;
         *) echo "enable は --site B か A です" >&2; exit 1 ;;
     esac
 }

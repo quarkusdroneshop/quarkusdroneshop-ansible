@@ -431,22 +431,19 @@ automation_site() { # A|B|C
 }
 
 # 工場連携の有効化 (B はファサード、A は見積もりと工場への依頼)。有効化済みなら何もしない (再起動を避ける)。
-# 前提がそろわなければ、警告して飛ばす (up は止めない)
+# 有効化は droneshop-config の値なので、アプリが未配備でも先に設定する (パイプラインと Sync が後から終わっても、有効な状態で起動する)。
+# できないときは、警告して飛ばす (up は止めない)
 factory_enable() { # B|A
-    local site="$1" key d kc data
+    local site="$1" key kc data
     case "$site" in
-        B) key=DRONESHOP_FACADE_ENABLED;       set -- qdca10 qdca10pro production-control ;;
-        A) key=DRONESHOP_CONFIGURATOR_ENABLED; set -- counter web ;;
+        B) key=DRONESHOP_FACADE_ENABLED ;;
+        A) key=DRONESHOP_CONFIGURATOR_ENABLED ;;
         *) return 0 ;;
     esac
     if [ "$DRY_RUN" != 1 ]; then
         kc="$(site_kc "$site")"
         data="$(KUBECONFIG="$kc" oc get configmap droneshop-config -n "$DEMO_NS" -o "jsonpath={.data.$key}" 2>/dev/null)"
         [ "$data" != true ] || { echo "  $site: 工場連携は有効です。変更しません"; return 0; }
-        for d in "$@"; do
-            KUBECONFIG="$kc" oc get deployment "$d" -n "$DEMO_NS" >/dev/null 2>&1 \
-                || { warn "  $site: $d が未配備のため、工場連携を有効にしません。配備の後に factory-enable を実行してください"; return 0; }
-        done
         if [ "$site" = A ]; then
             data="$(KUBECONFIG="$(site_kc B)" oc get configmap droneshop-config -n "$DEMO_NS" -o 'jsonpath={.data.DRONESHOP_FACADE_ENABLED}' 2>/dev/null)"
             [ "$data" = true ] || { warn "  A: B の工場連携が有効でないため、飛ばします"; return 0; }
