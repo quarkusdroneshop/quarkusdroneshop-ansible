@@ -6,6 +6,7 @@
 #
 #   -e site=A|B|C|DH|F         そのサイトに入れる Operator だけ (vars/operators.yml の sites)。必須
 #   -e operator_only=<名前>    1 つだけ入れる (name の一部。例: Serverless)
+#   -e operator_batch=false     A・B・C でも、順に 1 つずつ入れる (原因を切り分けたいとき)
 #   -e operator_wait_retries=60 -e operator_wait_delay=10   CRD / CSV を待つ回数と間隔 (秒)
 #
 # 導入済み (CRD がすべてある) の Operator は、何もしない (冪等)。oc コマンドで操作する (Python の kubernetes モジュールは要らない)。
@@ -20,6 +21,9 @@
     operator_only: ""
     operator_wait_retries: 60
     operator_wait_delay: 10
+    # A・B・C の Operator は互いに依存しないので、全部を適用してから完了を待つ。DH と F は、順に 1 つずつ
+    operator_batch: "{{ site in ['A', 'B', 'C'] }}"
+    pending_operators: []
     repo_root: "{{ playbook_dir }}/.."
   tasks:
     - name: site を指定する
@@ -34,6 +38,13 @@
     - name: Operator を入れる
       ansible.builtin.include_tasks: operator-install.yml
       loop: "{{ wanted }}"
+      loop_control:
+        loop_var: op
+        label: "{{ op.name }}"
+
+    - name: 適用した Operator の完了を待つ
+      ansible.builtin.include_tasks: operator-wait.yml
+      loop: "{{ pending_operators }}"
       loop_control:
         loop_var: op
         label: "{{ op.name }}"

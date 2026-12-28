@@ -149,19 +149,22 @@ platform_native() {
     local ws=/opt/workspace home="${NATIVE_HOME:-/tmp/runner-home}" line k v
     [ -L "$ws" ] || [ -d "$ws" ] || { echo -e "${RED}$ws がありません。Runner のコンテナ (webui/Containerfile) の環境が必要です${RESET}" >&2; return 2; }
     local real; real="$(readlink -f "$ws")"; case "$real" in /tmp/*) ;; *) echo -e "${RED}$ws が /tmp の下ではないため、作り直せません ($real)${RESET}" >&2; return 2 ;; esac
-    command rm -rf "$real" && mkdir -p "$real" "$home" || return 2
+    # サイトを並行して動かせるように、作業用のコピー、HOME、一時ファイルをサイトごとに分ける
+    local tmpd=/tmp
+    if [ -n "${PLATFORM_SITE:-}" ]; then real="$real-$PLATFORM_SITE"; home="$home-$PLATFORM_SITE"; tmpd="$home/tmp"; fi
+    command rm -rf "$real" && mkdir -p "$real" "$home" "$tmpd" || return 2
     # .git・.droneshop (kubeconfig・履歴)・source.env (TOKEN) は、コピーしない。TOKEN は、環境変数で渡す
     ( cd "$REPO_ROOT" && tar --exclude=./.git --exclude=./.droneshop --exclude=./source.env --exclude=./clusters.env --exclude='./clusters.env.*' -cf - . ) | tar -xf - -C "$real" || return 2
     command cp "$REPO_ROOT/files/env.variables" "$home/env.variables"
     (
-        export HOME="$home"
+        export HOME="$home" PLATFORM_TMP="$tmpd"
         # podman の --env-file と同じ読み方: KEY=VALUE の行だけ。シェルとしては、解釈しない
         while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in ''|\#*) continue ;; esac
             k="${line%%=*}"; v="${line#*=}"
             case "$k" in *[!A-Za-z0-9_]*|'') continue ;; esac
             export "$k=$v"
-        done < "$REPO_ROOT/$ENV_FILE"
+        done < "${ENV_PATH:-$REPO_ROOT/$ENV_FILE}"
         cd "$real" && exec "$real/files/quickstart.sh"
     )
 }
@@ -177,17 +180,24 @@ ocp_setup() {
     WAIT=0 "$REPO_ROOT/script/monitoring-retention.sh" || echo -e "${YELLOW:-}警告: Prometheus の保持の設定に失敗しました (続行します)。後で script/monitoring-retention.sh を実行してください${RESET:-}"
 
     # 前回の追記で、行がつながっていたら (DEBUG=-vCLUSTER_DOMAIN_NAME=...)、直す。最後の改行も、補う
-    source "$REPO_ROOT/script/lib/env-file.sh"; env_file_repair "$REPO_ROOT/$ENV_FILE"
-    # source.env の CLUSTER_DOMAIN_NAME と TOKEN を更新（行が無ければ追加する）
-    if grep -q "^CLUSTER_DOMAIN_NAME=" "$REPO_ROOT/$ENV_FILE"; then
-        sed_i "s/^CLUSTER_DOMAIN_NAME=.*$/CLUSTER_DOMAIN_NAME=$DOMAIN_NAME/" "$REPO_ROOT/$ENV_FILE"
-    else
-        echo "CLUSTER_DOMAIN_NAME=$DOMAIN_NAME" >> "$REPO_ROOT/$ENV_FILE"
+    # このサイトのトークンとドメインは、サイトごとの写しに書く (並行で動かすと、共有の source.env では別のサイトの値が混ざる)
+    ENV_PATH="$REPO_ROOT/$ENV_FILE"
+    if [ -n "${PLATFORM_SITE:-}" ]; then
+        ENV_PATH="$(mktemp "${TMPDIR:-/tmp}/source-env.XXXXXX")" || return 1
+        command cp "$REPO_ROOT/$ENV_FILE" "$ENV_PATH" || return 1
+        trap 'command rm -f "$ENV_PATH"' EXIT
     fi
-    if grep -q "^TOKEN=" "$REPO_ROOT/$ENV_FILE"; then
-        sed_i "s/^TOKEN=.*$/TOKEN=$DOMAIN_TOKEN/" "$REPO_ROOT/$ENV_FILE"
+    source "$REPO_ROOT/script/lib/env-file.sh"; env_file_repair "$ENV_PATH"
+    # source.env の CLUSTER_DOMAIN_NAME と TOKEN を更新（行が無ければ追加する）
+    if grep -q "^CLUSTER_DOMAIN_NAME=" "$ENV_PATH"; then
+        sed_i "s/^CLUSTER_DOMAIN_NAME=.*$/CLUSTER_DOMAIN_NAME=$DOMAIN_NAME/" "$ENV_PATH"
     else
-        echo "TOKEN=$DOMAIN_TOKEN" >> "$REPO_ROOT/$ENV_FILE"
+        echo "CLUSTER_DOMAIN_NAME=$DOMAIN_NAME" >> "$ENV_PATH"
+    fi
+    if grep -q "^TOKEN=" "$ENV_PATH"; then
+        sed_i "s/^TOKEN=.*$/TOKEN=$DOMAIN_TOKEN/" "$ENV_PATH"
+    else
+        echo "TOKEN=$DOMAIN_TOKEN" >> "$ENV_PATH"
     fi
 
     # プロジェクトの作成
@@ -199,8 +209,9 @@ ocp_setup() {
     # Podman イメージの作成と Operator のインストール（ビルドコンテキストはリポジトリルート）
     local podman_rc
     if command -v podman >/dev/null 2>&1 && [ "${PLATFORM_NATIVE:-0}" != 1 ]; then
-        podman build --no-cache -t "$NAMESPACE" "$REPO_ROOT"
-        podman run --platform linux/amd64 -i $([ -t 0 ] && echo -t) --env-file="$REPO_ROOT/$ENV_FILE" "$NAMESPACE"
+        local image="$NAMESPACE${PLATFORM_SITE:+-$(echo "$PLATFORM_SITE" | tr 'A-Z' 'a-z')}"
+        podman build --no-cache -t "$image" "$REPO_ROOT"
+        podman run --platform linux/amd64 -i $([ -t 0 ] && echo -t) --env-file="$ENV_PATH" "$image"
         podman_rc=$?
     else
         # podman が無い (Runner のコンテナの中) ときは、同じスクリプトを、この環境で直接動かす (podman のイメージの中と、同じ手順)

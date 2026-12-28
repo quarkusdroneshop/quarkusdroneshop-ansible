@@ -130,7 +130,9 @@ fi
 : "${KEYCLOAK_SITES:=A B C DH}"
 # PARALLEL=1 で、PARALLEL_STAGES のステージは、サイトを並行して実行する (既定は、順番)。サイトどうしが独立したステージだけを入れる
 : "${PARALLEL:=0}"
-: "${PARALLEL_STAGES:=monitoring operators}"
+: "${PARALLEL_STAGES:=monitoring operators disk platform skupper-issue cicd factory-prepare}"
+# 並行するステージのうち、最初のサイトを先に済ませるもの (platform は、B と C が、A の作る仮名化の鍵を読む)
+: "${PARALLEL_FIRST_STAGES:=platform}"
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
 : "${ENABLE_GPU:=0}"     # 1 で、up の gpu ステージが、Qwen4 の GPU を確保する (米国 → APAC。課金が始まる)
@@ -539,7 +541,7 @@ do_stage() {
             in_site "$site" "$SCRIPTS/developer-hub.sh" keycloak ;;
         platform)
             ensure_source_env
-            ( load_pseudonym_secret "$site"; in_site "$site" "$SCRIPTS/ocpdeploy.sh" setup ) ;;
+            ( load_pseudonym_secret "$site"; in_site "$site" env PLATFORM_SITE="$site" "$SCRIPTS/ocpdeploy.sh" setup ) ;;
         # Operator の導入は、すべて Ansible (playbooks/operators.yml。一覧は vars/operators.yml)。シェルの各ステージは、入っているかを確かめるだけ
         operators)
             command -v ansible-playbook >/dev/null 2>&1 || die "ansible-playbook がありません。Ansible を入れてください (operators ステージは Ansible で Operator を入れます)"
@@ -998,9 +1000,16 @@ run_plan() {
 
         if [ "$PARALLEL" = 1 ] && [ "$DRY_RUN" != 1 ] && in_list "$stage" "$PARALLEL_STAGES" && [ "$(echo $sites | wc -w)" -gt 1 ]; then
             in_list "$stage" "$done_list" || done_list="$done_list $stage"
-            run_parallel "$stage" "$ts" "$idx" "$total" $sites; rc=$?
-            for site in $sites; do idx=$((idx+1)); n_run=$((n_run+1)); done
-            timings="$timings$PAR_TIMINGS"
+            local group groups=("$sites")
+            if in_list "$stage" "$PARALLEL_FIRST_STAGES"; then
+                set -- $sites; local first_site="$1"; shift; groups=("$first_site" "$*")
+            fi
+            for group in "${groups[@]}"; do
+                run_parallel "$stage" "$ts" "$idx" "$total" $group; rc=$?
+                for site in $group; do idx=$((idx+1)); n_run=$((n_run+1)); done
+                timings="$timings$PAR_TIMINGS"
+                [ "$rc" = 0 ] || break
+            done
             if [ "$rc" -ne 0 ]; then
                 [ -n "$timings" ] && warn "  ここまでの所要時間:$timings"
                 warn "  原因を解消後、ここから再開できます:"

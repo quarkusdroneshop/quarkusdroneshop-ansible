@@ -31,6 +31,12 @@ check "並行の時間切れ: 記録に残る" test "$(stages | grep -c ' test-h
 o="$(PARALLEL_STAGES=test-nap DRONESHOP_TEST_PLAN='test-nap:ALL' run)"
 check "PARALLEL を指定しなければ、順番のまま" bash -c 'grep -q "rc=0" <<<"$1" && ! grep -q "∥" <<<"$1"' _ "$o"
 
+o="$(PARALLEL=1 PARALLEL_STAGES=test-nap PARALLEL_FIRST_STAGES=test-nap DRONESHOP_TEST_PLAN='test-nap:ALL test-ok:A' run)"
+check "先行サイト: 成功し、番号が続く" bash -c 'grep -q "rc=0" <<<"$1" && grep -q "site=A (3/3)" <<<"$1"' _ "$o"
+check "先行サイト: A が終わってから B を始める" test "$(line '✓ [test-nap] site=A')" -lt "$(line '[test-nap] site=B (2/3) ∥')"
+o="$(PARALLEL=1 PARALLEL_STAGES=test-fail PARALLEL_FIRST_STAGES=test-fail DRONESHOP_TEST_PLAN='test-fail:ALL' run)"
+check "先行サイトの失敗: 後のサイトは始めない" bash -c 'grep -q "rc=7" <<<"$1" && ! grep -q "site=B (2/2) ∥" <<<"$1"' _ "$o"
+
 W="$W" ROOT="$ROOT" python3 -I - <<'PY' && ok=$((ok+1)) || ng=$((ng+1))
 import os, sys
 sys.path.insert(0, os.environ["ROOT"] + "/webui")

@@ -17,7 +17,7 @@ python3 - "$ROOT" "$W" <<'PY'
 import sys,re,yaml
 root,w=sys.argv[1:3]
 s=open(root+'/playbooks/operator-install.yml').read()
-i=s.index('    - name: "{{ op.name }}: マニフェストを適用する"'); j=s.index('    - name: "{{ op.name }}: CRD が現れるのを待つ"')
+i=s.index('    - name: "{{ op.name }}: マニフェストを適用する"'); j=s.index('    # まとめて適用するサイト')
 ops=yaml.safe_load(open(root+'/vars/operators.yml'))
 lst=next(v for v in ops.values() if isinstance(v,list))
 open(w+'/pb.yml','w').write("""- hosts: localhost

@@ -26,6 +26,9 @@ function usage() {
 "
 }
 
+# 一時ファイルの置き場所。サイトを並行して動かすときは、PLATFORM_TMP でサイトごとに分ける
+TMPD="${PLATFORM_TMP:-/tmp}"
+
 function configure-ansible-and-playbooks(){
   echo "Check if community.kubernetes exists"
   if [ ! -d ~/.ansible/collections/ansible_collections/community/kubernetes ] || [ ! -d /root/.ansible/collections/ansible_collections/community/kubernetes ];
@@ -71,8 +74,8 @@ function configure-ansible-and-playbooks(){
   fi 
   
   checkpipmodules
-  echo "${USE_SUDO} ansible-playbook  /tmp/deploy-quarkus-shop.yml -t $(cat /tmp/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD}"
-  ${USE_SUDO} ansible-playbook  /tmp/deploy-quarkus-shop.yml -t $(cat /tmp/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD} -e 'ansible_python_interpreter=/usr/bin/python3' ${DEBUG}
+  echo "${USE_SUDO} ansible-playbook  ${TMPD}/deploy-quarkus-shop.yml -t $(cat ${TMPD}/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD}"
+  ${USE_SUDO} ansible-playbook  ${TMPD}/deploy-quarkus-shop.yml -t $(cat ${TMPD}/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD} -e 'ansible_python_interpreter=/usr/bin/python3' ${DEBUG}
   local playbook_rc=$?
   if [ ${playbook_rc} -ne 0 ]; then
     echo "Ansible playbook failed (exit code ${playbook_rc}). Stopping." >&2
@@ -87,8 +90,8 @@ function destory_drone_shop(){
   configure-ansible-and-playbooks
   checkpipmodules
 
-  echo "${USE_SUDO} ansible-playbook  /tmp/deploy-quarkus-shop.yml -t $(cat /tmp/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD}"
-  ${USE_SUDO} ansible-playbook  /tmp/deploy-quarkus-shop.yml -t $(cat /tmp/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD} -e 'ansible_python_interpreter=/usr/bin/python3'  ${DEBUG}
+  echo "${USE_SUDO} ansible-playbook  ${TMPD}/deploy-quarkus-shop.yml -t $(cat ${TMPD}/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD}"
+  ${USE_SUDO} ansible-playbook  ${TMPD}/deploy-quarkus-shop.yml -t $(cat ${TMPD}/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD} -e 'ansible_python_interpreter=/usr/bin/python3'  ${DEBUG}
   local playbook_rc=$?
   if [ ${playbook_rc} -ne 0 ]; then
     echo "Ansible playbook failed (exit code ${playbook_rc}). Stopping." >&2
@@ -120,14 +123,14 @@ function checkpipmodules(){
 }
 
 function run_tags(){
-  if [ ! -f /tmp/tags ];
+  if [ ! -f ${TMPD}/tags ];
   then 
-    touch /tmp/tags.temp
+    touch ${TMPD}/tags.temp
   fi 
 
   case $1 in
-    AMQ_STREAMS) echo -n "amq " >> /tmp/tags.temp ;;
-    CONFIGURE_POSTGRES) echo -n "postgres " >> /tmp/tags.temp ;;
+    AMQ_STREAMS) echo -n "amq " >> ${TMPD}/tags.temp ;;
+    CONFIGURE_POSTGRES) echo -n "postgres " >> ${TMPD}/tags.temp ;;
   esac
 }
 
@@ -226,8 +229,8 @@ then
         * ) echo "Please answer yes or no.";;
     esac
   done
-  x=$(for i in $(cat /tmp/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > /tmp/tags
-  rm -rf /tmp/tags.temp
+  x=$(for i in $(cat ${TMPD}/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > ${TMPD}/tags
+  rm -rf ${TMPD}/tags.temp
 else
   tags=( "AMQ_STREAMS" "CONFIGURE_POSTGRES")
   for i in "${tags[@]}"
@@ -235,12 +238,12 @@ else
     modulecheck ${i}
 
   done
-  x=$(for i in $(cat /tmp/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > /tmp/tags
-  rm -rf /tmp/tags.temp
+  x=$(for i in $(cat ${TMPD}/tags.temp); do echo -n "${i}",; done| sed 's/,$//') ; echo  $x > ${TMPD}/tags
+  rm -rf ${TMPD}/tags.temp
 
 fi
 
-cat >/tmp/deploy-quarkus-shop.yml<<YAML
+cat >${TMPD}/deploy-quarkus-shop.yml<<YAML
 - hosts: localhost
   become: yes
   vars:
@@ -253,11 +256,12 @@ cat >/tmp/deploy-quarkus-shop.yml<<YAML
     delete_deployment: "${DESTROY}"
     domain: ${DOMAIN}
     storeid: ${STORE_ID}
+    config_location: "${TMPD}/"
   roles:
     - quarkusdroneshop-ansible
 YAML
 
-cat /tmp/deploy-quarkus-shop.yml
+cat ${TMPD}/deploy-quarkus-shop.yml
 sleep 3s 
 
 unameOut="$(uname -s)"

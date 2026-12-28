@@ -66,7 +66,9 @@ def parallel_stages(config):
         return set()
     if _setting(conf, "PARALLEL") != "1":
         return set()
-    return set((_setting(conf, "PARALLEL_STAGES") or "monitoring operators").split())
+    # 最初のサイトを先に済ませるステージ (platform) は、順番として数える (目安は、長めに出る)
+    stages = set((_setting(conf, "PARALLEL_STAGES") or "monitoring operators disk platform skupper-issue cicd factory-prepare").split())
+    return stages - set((_setting(conf, "PARALLEL_FIRST_STAGES") or "platform").split())
 
 
 def total(steps, past, parallel=()):

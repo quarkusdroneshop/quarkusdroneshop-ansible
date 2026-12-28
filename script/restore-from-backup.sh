@@ -264,7 +264,9 @@ om_extract() { # <dump.gz> <out>
 om_import() { # <sql>
   local gz="$1.gz" sum remote i rc
   gzip -c "$1" > "$gz" || return 1
-  sum="$(shasum -a 256 "$gz" | awk '{print $1}')"
+  # Linux (Runner のコンテナ) には shasum が無い。macOS には sha256sum が無いことがある
+  if command -v sha256sum >/dev/null 2>&1; then sum="$(sha256sum "$gz" | awk '{print $1}')"
+  else sum="$(shasum -a 256 "$gz" | awk '{print $1}')"; fi
   for i in 1 2 3; do
     ocs DH -n "$NS_OM" exec -i mysql-84-0 -- sh -c 'cat > /tmp/om.sql.gz' < "$gz"
     remote="$(ocs DH -n "$NS_OM" exec mysql-84-0 -- sha256sum /tmp/om.sql.gz | awk '{print $1}')"

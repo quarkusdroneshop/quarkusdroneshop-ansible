@@ -66,7 +66,7 @@ CONFIG_VARS = {
 }
 # 入力のヒント: 名前 → (例, 未設定のときの既定, 説明)。画面に、例と説明を出す
 CONFIG_HINTS = {
-    "PARALLEL": ("1", "順番に実行", "1 にすると、monitoring と operators のステージを、サイトを並行して実行します。"),
+    "PARALLEL": ("1", "順番に実行", "1 にすると、monitoring、operators、disk、platform (A のあと B と C)、skupper-issue、cicd、factory-prepare を、サイトを並行して実行します。"),
     "SITES": ("A B C DH", "A B C DH", "構築・確認の対象にするサイト。DH を外すなら「A B C」。"),
     "DISK_SIZE_GB": ("250", "広げない", "up の disk ステージが、各ノードのルートディスク (EBS) をこの GiB まで広げます。足りていれば何もしません。"),
     "ENABLE_AIAGENT": ("1", "1", "1: up で AI Agent Platform もデプロイする。0: 飛ばす。"),
