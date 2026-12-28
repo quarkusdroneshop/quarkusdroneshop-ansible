@@ -33,6 +33,7 @@ APP="datamesh-console"
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 source "${SCRIPT_DIR}/lib/console-restore.sh"
+source "${SCRIPT_DIR}/lib/demo-ns.sh"
 
 usage() {
     echo "使用方法: $0 {deploy|status|cleanup}"
@@ -49,8 +50,11 @@ _site_get() { # kubeconfig args...
     local kc="$1"; shift
     if [ -n "$kc" ]; then KUBECONFIG="$kc" oc "$@" 2>/dev/null; else oc "$@" 2>/dev/null; fi
 }
+# 1 クラスタ構成では、サイトは Namespace で分かれるので、ROUTE_NS にその Namespace を入れて探す範囲を絞る
+ROUTE_NS=""
+_scope() { if [ -n "$ROUTE_NS" ]; then printf -- '-n %s' "$ROUTE_NS"; else printf -- '-A'; fi; }
 _route_host() { # kubeconfig route-name
-    _site_get "$1" get route -A -o jsonpath="{range .items[?(@.metadata.name==\"$2\")]}{.spec.host}{end}"
+    _site_get "$1" get route $(_scope) -o jsonpath="{range .items[?(@.metadata.name==\"$2\")]}{.spec.host}{end}"
 }
 # 各サイトで Lakekeeper / Trino / MinIO に Route (edge TLS) が無ければ作る。
 # 注意: Trino / MinIO は認証なしの構成なので、Route を作るとインターネットから到達できる (デモ用途)。
@@ -61,7 +65,11 @@ _ensure_routes() { # kubeconfig
                "dataproducts-minio:dataproducts-minio:9000" "dataproducts-minio-console:dataproducts-minio-console:9001"; do
         name="${def%%:*}"; def="${def#*:}"; svc="${def%%:*}"; port="${def##*:}"
         [ -z "$(_route_host "$kc" "$name" || true)" ] || continue
-        ns="$(_site_get "$kc" get svc -A --no-headers | awk -v n="$svc" '$2==n{if(!f)f=$1} END{print f}' || true)"
+        if [ -n "$ROUTE_NS" ]; then
+            ns=""; if _site_get "$kc" get svc "$svc" -n "$ROUTE_NS" >/dev/null; then ns="$ROUTE_NS"; fi
+        else
+            ns="$(_site_get "$kc" get svc -A --no-headers | awk -v n="$svc" '$2==n{if(!f)f=$1} END{print f}' || true)"
+        fi
         [ -n "$ns" ] || continue
         _site_get "$kc" create route edge "$name" --service="$svc" --port="$port" -n "$ns" >/dev/null \
             && echo -e "${GREEN}  Route ${name} を作成しました (${ns})${RESET}" || true
@@ -94,6 +102,8 @@ discover_live_env() {
     for s in A B C; do
         var="SITE_KUBECONFIG_$s"; kc="${!var:-}"
         [ -n "$kc" ] && [ -f "$kc" ] || continue
+        local site_ns="${DEMO_NS:-quarkusdroneshop-demo}"
+        if [ "${TOPOLOGY:-multi}" = single ]; then site_ns="$(demo_ns_of "$s")"; ROUTE_NS="$site_ns"; fi
         [ "${DATAMESH_CREATE_ROUTES:-1}" = 0 ] || _ensure_routes "$kc"
         local h
         h="$(_route_host "$kc" dataproducts-lakekeeper-ui || true)"; [ -z "$h" ] || { lake="${lake:+$lake,}https://$h"; first_lake="${first_lake:-https://$h}"; }
@@ -101,23 +111,26 @@ discover_live_env() {
         h="$(_route_host "$kc" dataproducts-minio || true)";         [ -z "$h" ] || minio="${minio:+$minio,}https://$h"
         h="$(_route_host "$kc" dataproducts-minio-console || true)"; [ -z "$h" ] || first_minio="${first_minio:-https://$h}"
         # Trino の OIDC (サービスアカウント): サイトの Keycloak のトークン URL とクライアント ID (サイトの順にカンマ区切り)
-        h="$(_route_host "$kc" keycloak || true)"
+        h="$(ROUTE_NS="" _route_host "$kc" keycloak || true)"   # Keycloak は、サイトの Namespace の外
         if [ -n "$h" ]; then
             tok_url="${tok_url:+$tok_url,}https://$h/realms/${TRINO_KC_REALM:-sso}/protocol/openid-connect/token"
             tok_cid="${tok_cid:+$tok_cid,}${TRINO_KC_CLIENT:-datamesh-console-trino}"
         fi
         # Skupper コンソール (Network Observer) は、最初のサイトのものを使う
-        h="$(_route_host "$kc" skupper-network-observer || true)"; [ -z "$h" ] || sk_ui="${sk_ui:-https://$h}"
+        h="$(ROUTE_NS="" _route_host "$kc" skupper-network-observer || true)"; [ -z "$h" ] || sk_ui="${sk_ui:-https://$h}"
         host="$(_route_host "$kc" dataproducts-flink-console || true)"
         if [ -n "$host" ]; then flink="${flink:+$flink,}https://$host"; first_flink="${first_flink:-https://$host}"; fi
-        host="$(_site_get "$kc" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[0].host}{"\n"}{end}' | grep apicurioregistry | head -1 || true)"
+        host="$(_site_get "$kc" get ingress $(_scope) -o jsonpath='{range .items[*]}{.spec.rules[0].host}{"\n"}{end}' | grep apicurioregistry | head -1 || true)"
         [ -n "$host" ] || host="$(_route_host "$kc" droneshop-apicurioregistry-kafkasql || true)"
         if [ -n "$host" ]; then apic="${apic:+$apic,}http://$host"; first_apic="${first_apic:-http://$host}"; export "SITE_${s}_REGISTRY=http://$host"; fi
         # コード例・ライブサンプリング用: サイトの Kafka 外部リスナー (認証なし)
         local kb
-        kb="$(_site_get "$kc" -n "${DEMO_NS:-quarkusdroneshop-demo}" get kafka shop-cluster -o jsonpath='{.status.listeners[?(@.name=="external")].bootstrapServers}' || true)"
+        kb="$(_site_get "$kc" -n "$site_ns" get kafka shop-cluster -o jsonpath='{.status.listeners[?(@.name=="external")].bootstrapServers}' || true)"
+        # 1 クラスタ構成は Console も同じクラスタにあるので、外部リスナーが無ければクラスタ内の Service を使う
+        [ -n "$kb" ] || [ -z "$ROUTE_NS" ] || kb="shop-cluster-kafka-bootstrap.${site_ns}.svc:9092"
         [ -z "$kb" ] || export "SITE_${s}_BOOTSTRAP=$kb"
     done
+    ROUTE_NS=""
     if [ -z "$flink" ]; then   # サイトの kubeconfig が無い: このクラスタの Route / Service を探す
         host="$(_route_host "" dataproducts-flink-console)"
         if [ -n "$host" ]; then flink="https://$host"; first_flink="$flink"

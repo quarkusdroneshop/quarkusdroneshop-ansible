@@ -105,7 +105,7 @@ function checks(box,values){for(const v of values){const l=document.createElemen
 let TOPO={name:"multi",skip:[]};
 const SHARED=["A","B","C","DH"];// single で同じ API URL にするサイト
 function applyTopology(t){TOPO=t||TOPO;const single=TOPO.name==="single";$("topo").hidden=!single;const n=$("topoNote");n.hidden=!single;
-  n.textContent=single?"A・B・C を 1 つのクラスタに作ります (実機で未検証)。アプリと Developer Hub・OpenMetadata まで作ります。データプロダクトと Console は、まだ作りません。取り消し線のステージは飛ばします。":"";
+  n.textContent=single?"A・B・C を 1 つのクラスタに作ります (実機で未検証)。アプリ、データプロダクト、Developer Hub、OpenMetadata、Console まで作ります。AI Agent は作りません。取り消し線のステージは飛ばします。":"";
   document.querySelectorAll("#stages label").forEach(l=>{const skip=single&&TOPO.skip.includes(l.dataset.v);l.classList.toggle("skip",skip);l.querySelector("input").disabled=skip;if(skip)l.querySelector("input").checked=false;
     const mark=l.querySelector("em");if(skip&&!mark){const e=document.createElement("em");e.textContent="飛ばす";l.append(e);}else if(!skip&&mark)mark.remove();});}
 const picked=box=>[...$(box).querySelectorAll("input:checked")].map(i=>i.value);

@@ -37,8 +37,9 @@ o="$(run up -n --site A,B,C)"; rc=$?
 check "single の up の dry-run" test "$rc" = 0
 check "Skupper は使わない" bash -c '! grep -q "skupper deploy" <<<"$1"' _ "$o"
 check "MirrorMaker2 は site-link" grep -q '(B) env SKUPPER_SITE=B .*ocpdeploy.sh site-link' <<<"$o"
-check "AI Agent と Console 向けの Secret は作らない" grep -q 'secrets は飛ばします' <<<"$(run up -n --site DH)"
-check "データプロダクトは飛ばす" grep -q 'dataproducts は飛ばします' <<<"$o"
+check "AI Agent は飛ばす" grep -q 'aiagent は飛ばします' <<<"$(run up -n --site DH)"
+check "Console は実行する" bash -c '! grep -q "console は飛ばします" <<<"$1"' _ "$o"
+check "データプロダクトは実行する" bash -c '! grep -q "dataproducts は飛ばします" <<<"$1"' _ "$o"
 check "CI/CD は実行する" bash -c '! grep -q "cicd は飛ばします" <<<"$1"' _ "$o"
 
 # アプリの Pipeline と Application の書き換え
@@ -89,6 +90,27 @@ for s in B C DH; do check "$s に A の接続情報を写す" cmp -s "$W/state/k
 echo 'https://api.other:6443' > "$W/state/kubeconfig-A"
 PATH="$W/bin:$PATH" run stages >/dev/null
 check "A が違う接続先なら写さない" grep -qx 'https://api.one:6443' "$W/state/kubeconfig-B"
+# Console の接続先は、single ではサイトの Namespace ごとに集める (偽の oc)
+mkdir -p "$W/con"
+cat > "$W/con/oc" <<'OC'
+#!/bin/sh
+ns=""; prev=""; for a in "$@"; do [ "$prev" = -n ] && ns="$a"; prev="$a"; done
+case "$*" in
+    "get route -n "*dataproducts-flink-console*) echo "flink-$ns.apps.example" ;;
+    *) exit 1 ;;
+esac
+OC
+chmod +x "$W/con/oc"
+{ echo 'set -euo pipefail'; echo "source '$ROOT/script/lib/demo-ns.sh'"
+  sed -n '/^_site_get()/,/^_ensure_routes()/p' "$ROOT/script/datamesh-console.sh" | sed '$d' | grep -v '^#'
+  sed -n '/^discover_live_env()/,/^    if \[ -z "\$flink" \]/p' "$ROOT/script/datamesh-console.sh" | sed '$d'
+  echo '    echo "FLINK=$flink BOOT=${SITE_B_BOOTSTRAP:-}"'; echo '}'; echo 'DATAMESH_CREATE_ROUTES=0; discover_live_env x'
+} > "$W/con/run.sh"
+: > "$W/con/kc"
+r="$(PATH="$W/con:$PATH" TOPOLOGY=single SITE_KUBECONFIG_A="$W/con/kc" SITE_KUBECONFIG_B="$W/con/kc" SITE_KUBECONFIG_C="$W/con/kc" bash "$W/con/run.sh" 2>&1)"
+check "Flink の接続先がサイトごとに分かれる" grep -qF 'FLINK=https://flink-quarkusdroneshop-demo-a.apps.example,https://flink-quarkusdroneshop-demo-b.apps.example,https://flink-quarkusdroneshop-demo-c.apps.example' <<<"$r"
+check "Kafka はクラスタ内の Service を使う" grep -qF 'BOOT=shop-cluster-kafka-bootstrap.quarkusdroneshop-demo-b.svc:9092' <<<"$r"
+
 echo 'TOPOLOGY=bogus' > "$W/clusters.env"
 o="$(run stages)"; rc=$?
 check "不明な TOPOLOGY は止める" test "$rc" != 0

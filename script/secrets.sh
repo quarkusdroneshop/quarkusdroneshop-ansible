@@ -269,12 +269,15 @@ catalog() {
     local l letter
     for letter in A B C; do
         l="$(lower "$letter")"
+        # 1 クラスタ構成は AI Agent を配備しないので、その Secret は作らない (Console と CI/CD の分だけ)
+        if [ "${TOPOLOGY:-multi}" = single ]; then echo "導出|$letter|$CICD_NS|approval-flow-endpoint|token,url|approval|$letter"; continue; fi
         echo "導出|DH|$AGENT_NS|$l-mm2-pause-token|api-server,token|sa|$letter:mm2"
         echo "導出|DH|$AGENT_NS|$l-k8s-view-token|api-server,token|sa|$letter:view"
         echo "導出|DH|$AGENT_NS|$l-db-reader-token|token|sa|$letter:db"
         echo "導出|$letter|$CICD_NS|approval-flow-endpoint|token,url|approval|$letter"
     done
     echo "導出|DH|$CONSOLE_NS|datamesh-console-trino-auth|TRINO_CLIENT_SECRET|trino|-"
+    [ "${TOPOLOGY:-multi}" != single ] || return 0
     echo "外部|DH|$AGENT_NS|coding-github-token|token|ext|coding-github-token:$AGENT_NS:token:CODING_GITHUB_TOKEN"
     echo "外部|DH|$AGENT_NS|coding-anthropic-key|key|ext|coding-anthropic-key:$AGENT_NS:key:CODING_ANTHROPIC_KEY"
 }
