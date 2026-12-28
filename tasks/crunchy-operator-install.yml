@@ -195,6 +195,7 @@
   set_fact:
     postgres_password: '{{ original_secret| b64decode }}'
   when: not delete_deployment|bool
+  no_log: true
   tags: 
     - postgres
 

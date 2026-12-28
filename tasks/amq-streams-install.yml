@@ -186,12 +186,22 @@
   tags:
     - amq
 
+# 1 クラスタ構成: 名前空間の OperatorGroup は全名前空間が対象なので、Apicurio の Operator は 1 つで足りる。
+# 別の名前空間に Subscription があるのに足すと、OLM が所有の衝突で止まる
+- name: Apicurio Operator が別の名前空間にあるかを確認
+  command: "{{ oc_location }} get subscriptions.operators.coreos.com -A --field-selector metadata.name=apicurio-registry-3 -o jsonpath={.items[*].metadata.namespace}"
+  register: apicurio_subs
+  changed_when: false
+  when: not delete_deployment|bool and (cluster_wide_operators | default(false) | bool)
+  tags:
+    - amq
+
 - name: Create Apicurio Registry Subscription
   kubernetes.core.k8s:
     state: present
     definition: "{{ lookup('template', 'apicurio-registry-sub.yaml.j2') }}"
   register: rbac_result
-  when: not delete_deployment|bool
+  when: not delete_deployment|bool and ((apicurio_subs.stdout | default('')).split() | reject('equalto', project_namespace) | list | length == 0)
   tags: 
     - amq
 
