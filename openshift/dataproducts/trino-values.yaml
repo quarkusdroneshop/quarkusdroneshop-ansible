@@ -94,15 +94,8 @@ catalogs:
     s3.aws-access-key=${ENV:MINIO_ROOT_USER}
     s3.aws-secret-key=${ENV:MINIO_ROOT_PASSWORD}
 
-# File-based System Access Control (trino-access-control-rules.json) は
-# Trino 460 の columns.mask 形式と非互換 (UncheckedIOException: Failed to
-# convert JSON tree node) で coordinator が起動しなかったため、いったん無効化。
-# customer-360 データプロダクトのマスキングルールを有効化する際に、
-# 現行の Trino バージョンに合わせて trino-access-control-rules.json を
-# 修正した上で再度有効化すること。
-# accessControl:
-#   type: configmap
-#   configFile: "rules.json"
-#   rules:
-#     rules.json: |-
-#       (openshift/dataproducts/trino-access-control-rules.json の内容)
+# 顧客の氏名と会員 ID の列マスク (customer_events_history と customer_360.profile_full)。
+# ルールの中身は trino-access-control-rules.json (ocpdeploy.sh が --set-file で渡す)。
+accessControl:
+  type: configmap
+  configFile: "rules.json"

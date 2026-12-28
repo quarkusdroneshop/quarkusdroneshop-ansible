@@ -1,55 +1,15 @@
 {
   "catalogs": [
-    { "user": "admin", "catalog": "iceberg", "allow": "all" },
-    { "group": "dataproducts-consumer", "catalog": "iceberg", "allow": "read-only" }
+    {"allow": "all"}
   ],
-  "schemas": [
-    {
-      "group": "dataproducts-consumer",
-      "catalog": "iceberg",
-      "schema": "dataproducts",
-      "owner": false
-    }
+  "impersonation": [
+    {"original_user": ".*", "new_user": "openmetadata"}
   ],
   "tables": [
-    {
-      "group": "dataproducts-consumer",
-      "catalog": "iceberg",
-      "schema": "dataproducts",
-      "table": ".*",
-      "privileges": ["SELECT"]
-    }
-  ],
-  "columns": [
-    {
-      "group": "dataproducts-consumer",
-      "catalog": "iceberg",
-      "schema": "dataproducts",
-      "table": "customer_360",
-      "column": "customer_name",
-      "mask": "CONCAT(SUBSTR(customer_name, 1, 1), '***')"
-    },
-    {
-      "group": "dataproducts-consumer",
-      "catalog": "iceberg",
-      "schema": "dataproducts",
-      "table": "customer_360",
-      "column": "email",
-      "mask": "REGEXP_REPLACE(email, '(^.).*(@.*$)', '$1***$2')"
-    },
-    {
-      "group": "dataproducts-customer360-full",
-      "catalog": "iceberg",
-      "schema": "dataproducts",
-      "table": "customer_360",
-      "column": "customer_name"
-    },
-    {
-      "group": "dataproducts-customer360-full",
-      "catalog": "iceberg",
-      "schema": "dataproducts",
-      "table": "customer_360",
-      "column": "email"
-    }
+    {"user": "admin", "privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"]},
+    {"group": "dataproducts-customer360-full", "privileges": ["SELECT"]},
+    {"catalog": "(iceberg|dataproducts)", "schema": "dataproducts", "table": "customer_events_history", "privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"], "columns": [{"name": "customer_name", "mask": "CONCAT(SUBSTR(customer_name, 1, 1), '***')"}, {"name": "loyalty_member_id", "mask": "IF(loyalty_member_id IS NULL, CAST(NULL AS VARCHAR), '***')"}]},
+    {"catalog": "(iceberg|dataproducts)", "schema": "customer_360", "table": "profile_full", "privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"], "columns": [{"name": "customer_name", "mask": "CONCAT(SUBSTR(customer_name, 1, 1), '***')"}, {"name": "loyalty_member_id", "mask": "IF(loyalty_member_id IS NULL, CAST(NULL AS VARCHAR), '***')"}]},
+    {"privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"]}
   ]
 }

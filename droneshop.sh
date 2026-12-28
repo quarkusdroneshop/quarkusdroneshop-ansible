@@ -142,6 +142,11 @@ skupper_status() { # site ns
     if ! command -v skupper >/dev/null 2>&1; then echo "  (skupper CLI が無いため、飛ばします)"; return 0; fi
     KUBECONFIG="$(site_kc "$1")" skupper link status -n "$2" 2>&1 | sed 's/^/  /' || true
 }
+# homeoffice のシステム画面が A・B・C の Pod の状態を読むための権限と Secret を作る。3 サイトに届かないときは、警告だけ
+setup_pod_monitor() {
+    SITE_KUBECONFIG_A="$(site_kc A)" SITE_KUBECONFIG_B="$(site_kc B)" SITE_KUBECONFIG_C="$(site_kc C)" \
+        "$SCRIPTS/pod-monitor-setup.sh" --apply || warn "  Pod の状態を読む設定を作れませんでした (A・B・C へのログインを確認してください)"
+}
 # init が clusters.env に書く既定のパス (…/.droneshop/kubeconfig-X) は、ホストの絶対パス。コンテナの中では、そのパスが無い。
 # そのときだけ、この実行の STATE_DIR にある同名のファイルを使う (ホストでは、パスがあるので、何も変わらない。~/.kube/config など別名の指定も、変えない)
 site_kc()    {
@@ -548,7 +553,7 @@ do_stage() {
         skupper-issue) in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=issue "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-link)  in_site "$site" env SKUPPER_SITE="$site" SKUPPER_PHASE=link  "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
         skupper-dh)    in_site "$site" env SKUPPER_SITE=DH SKUPPER_NAMESPACE="$RHDH_NS" "$SCRIPTS/ocpdeploy.sh" skupper deploy ;;
-        config) sync_site_config "$site" && { [ "$site" = C ] && heal_homeoffice_env "$site"; true; } ;;
+        config) sync_site_config "$site" && { [ "$site" = C ] && { heal_homeoffice_env "$site"; setup_pod_monitor; }; true; } ;;
         gitops-setup)
             # A・B・C で、アプリを Argo CD で配備できる状態にする (Operator・ラベル・品質ゲートの RBAC)。
             # アプリの Application は、cicd ステージ (pipeline deploy) が、Pipeline の適用の前に作る。

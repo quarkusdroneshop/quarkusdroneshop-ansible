@@ -23,7 +23,7 @@ spec:
     - source:
         alias: "shop-bsite"
         bootstrapServers: "external-shop-cluster-kafka-bsite:9094"
-      topicsPattern: "^(response-production-order|dataproduct-production-plan|dataproduct-production-result|dataproduct-delivery-estimate|dataproduct-parts-catalog|dataproduct-parts-stock|dataproduct-component-stock-quantity|dataproduct-process-progress)$"
+      topicsPattern: "^(response-production-order|dataproduct-production-plan|dataproduct-production-result|dataproduct-delivery-estimate|dataproduct-parts-catalog|dataproduct-parts-stock|dataproduct-component-stock-quantity|dataproduct-process-progress|request-resubmit-order)$"
       sourceConnector:
         tasksMax: 3
         config:

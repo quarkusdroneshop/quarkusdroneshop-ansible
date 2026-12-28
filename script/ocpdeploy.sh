@@ -1337,7 +1337,8 @@ dataproducts_trino_setup() {
 
     helm upgrade --install trino trino/trino \
         -n "$NAMESPACE" \
-        -f "$REPO_ROOT/openshift/dataproducts/trino-values.yaml"
+        -f "$REPO_ROOT/openshift/dataproducts/trino-values.yaml" \
+        --set-file "accessControl.rules.rules\.json=$REPO_ROOT/openshift/dataproducts/trino-access-control-rules.json"
     echo -e "${GREEN}  → Trino デプロイ完了${RESET}"
 }
 
