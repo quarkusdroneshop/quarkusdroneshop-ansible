@@ -232,7 +232,13 @@ function applyReq(r){$("command").value=r.command;$("command").onchange();
   const many=[...document.querySelectorAll("#stages input:checked")];many.slice(1).forEach(i=>{i.checked=false;});
   $("msg").textContent=many.length>1?`ステージは 1 つだけ選べます。${many[0].value} だけを選びました`:"";
   $("dry").checked=r.dryRun!==false;$("fromHere").checked=!!r.fromHere;$("stages").onchange();}
-$("tpl").onchange=()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();$("tdel").hidden=!(t&&t.user);if(!t)return;if(t.problems&&t.problems.length){const w=document.createElement("div");w.className="loginres ng";w.textContent="⚠ いまの droneshop.sh と合いません: "+t.problems.join(" / ");$("tvars").append(w);}
+$("tpl").onchange=async()=>{const t=TPLS.find(x=>x.id===$("tpl").value);$("tvars").replaceChildren();$("tdel").hidden=!(t&&t.user);if(!t)return;if(t.problems&&t.problems.length){const w=document.createElement("div");w.className="loginres ng";w.textContent="⚠ いまの droneshop.sh と合いません: "+t.problems.join(" / ");$("tvars").append(w);}
+  // クラスタ構成を決めているテンプレートは、clusters.env の TOPOLOGY も合わせる (構築・確認・撤去が同じ構成を使う)
+  if(t.topology&&t.topology!==TOPO.name){
+    if(!confirm(`接続先の設定のクラスタ構成を ${t.topology} にします (clusters.env に保存します)。よろしいですか？`)){$("tpl").value="";return;}
+    try{await api("/api/config",{set:{TOPOLOGY:t.topology}});applyTopology((await api("/api/meta")).topology);drawEstimate();}
+    catch(e){$("msg").textContent=e.message;$("tpl").value="";return;}
+  }
   applyReq(t);
   for(const v of t.vars){const l=document.createElement("label"),sp=document.createElement("span");sp.textContent=v.label||v.name;
     let e;if(v.choices){e=document.createElement("select");for(const c of v.choices){const o=document.createElement("option");o.value=o.textContent=c;e.append(o);}}

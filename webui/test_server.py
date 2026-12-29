@@ -115,6 +115,12 @@ class ServerTest(unittest.TestCase):
         self.assertIn("no stdin", text)
         self.assertNotIn("abcDEF123", text)
 
+    def test_single_template(self):
+        t = {t["id"]: t for t in server.templates()}
+        self.assertNotIn("one-site", t)
+        self.assertEqual(t["single-all"]["topology"], "single")
+        self.assertEqual(t["single-all"]["sites"], ["A", "B", "C", "DH"])
+
     def test_template_vars(self):
         self.assertTrue(any(t["id"] == "from-stage" for t in server.templates()))
         ok = {"command": "up", "template": "from-stage", "vars": {"STAGE_TIMEOUT": "1800"}}

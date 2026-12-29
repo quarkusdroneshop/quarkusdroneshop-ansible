@@ -25,7 +25,7 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 
 ## テンプレートと入力項目
 
-`webui/templates.json` に、よく使う条件を書きます (操作・サイト・ステージ・`fromHere`・`dryRun`・入力項目 `vars`)。画面の「テンプレート」で選ぶと、フォームに反映されます。
+`webui/templates.json` に、よく使う条件を書きます (操作・サイト・ステージ・`fromHere`・`dryRun`・入力項目 `vars`)。画面の「テンプレート」で選ぶと、フォームに反映されます。`topology` を書いたテンプレート (「1 クラスタにすべて構築」) は、確認のあと、`clusters.env` の `TOPOLOGY` も保存します。
 
 - 入力項目は、`choices` (選択肢) か `pattern` (正規表現) で、サーバー側でも検査します。定義にない名前・選択肢にない値は、400 になります。
 - **秘密は、入力項目にできません。** 名前に `TOKEN`・`PASSWORD`・`SECRET`・`KEY` などを含む項目は、読み込みません。秘密は `droneshop.sh keychain set` で入れます。
