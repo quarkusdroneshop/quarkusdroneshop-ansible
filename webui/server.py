@@ -715,7 +715,7 @@ def extend_config_vars():
     m = adopted_manifest()
     for v in (m or {}).get("vars", []):
         n = v["name"]
-        if n not in CONFIG_VARS and not SECRETISH.search(n) and VAR_NAME.fullmatch(n):
+        if n not in CONFIG_VARS and not SECRETISH.search(n) and not analyze.AUTO_VALUE.match(n) and VAR_NAME.fullmatch(n):
             CONFIG_VARS[n] = (v.get("description") or n, r"[A-Za-z0-9 ._:/,=+-]{0,200}")
             CONFIG_HINTS.setdefault(n, (v.get("default") or "", v.get("default") or "(未設定)", (v.get("description") or "解析で見つかった設定です") + " (解析で追加)"))
 

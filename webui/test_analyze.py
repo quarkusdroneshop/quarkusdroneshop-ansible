@@ -22,6 +22,10 @@ class RealScriptTest(unittest.TestCase):
         self.assertEqual(names["status"]["risk"], "safe")
         self.assertFalse(names["init"]["runnable"])  # 対話が要る
 
+    def test_auto_values_are_hidden(self):
+        names = {v["name"] for v in analyze.parse_vars("", "#ASITE_APICURIO_REGISTRY_URL=\n#BSITE_APICURIO_REGISTRY_URL=\n#DISK_SIZE_GB=200\n")}
+        self.assertEqual(names, {"DISK_SIZE_GB"})
+
     def test_options_stages_vars(self):
         flags = {o["flag"]: o for o in self.m["options"]}
         for need in ("--site", "--only", "--from", "--dry-run", "--yes"):

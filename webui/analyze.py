@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 
 SECRETISH = re.compile(r"TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL", re.I)
+# 他サイトを指す値 (ASITE_… BSITE_…)。クラスタから自動で取得する
+AUTO_VALUE = re.compile(r"(A|B|C|DH|F)SITE_")
 DANGER = re.compile(r"down|delete|destroy|clear|restore|uninstall|prune|purge|wipe|reset|rotate|remove|drop|teardown", re.I)
 INTERACTIVE = {"init", "keychain"}
 SAFE = {"status", "verify", "overview", "preflight", "doctor", "stages", "help"}
@@ -87,7 +89,8 @@ def parse_plans(text):
 
 
 def parse_vars(text, example_text=""):
-    """設定変数。秘密らしい名前 (TOKEN・PASSWORD・KEY など) と SITE_* は、除く (サイト別の接続は、別の画面)"""
+    """設定変数。秘密らしい名前 (TOKEN・PASSWORD・KEY など) と SITE_* は、除く (サイト別の接続は、別の画面)。
+    ASITE_* などの他サイトの接続先は、droneshop.sh がクラスタから自動で取得するので、画面には出さない"""
     found = {}
     for m in re.finditer(r'^:\s+"\$\{([A-Z][A-Z0-9_]*):=([^}]*)\}"(?:\s*#\s*(.*))?$', text, re.M):
         found[m.group(1)] = {"name": m.group(1), "default": m.group(2), "description": (m.group(3) or "").strip(), "source": "default"}
@@ -99,7 +102,7 @@ def parse_vars(text, example_text=""):
                 d["description"] = m.group(3).strip()
             if d["source"] == "example":
                 d["default"] = m.group(2).strip('"')
-    return sorted((v for k, v in found.items() if not SECRETISH.search(k) and not k.startswith("SITE_")), key=lambda v: v["name"])
+    return sorted((v for k, v in found.items() if not SECRETISH.search(k) and not AUTO_VALUE.match(k) and not k.startswith("SITE_")), key=lambda v: v["name"])
 
 
 def analyze(script: Path, example: Path = None):
