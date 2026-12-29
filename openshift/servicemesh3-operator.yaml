@@ -1,0 +1,13 @@
+# OpenShift Service Mesh 3。RHOAI 3 の KServe の前提。Ansible (playbooks/operators.yml) が適用する。
+# Service Mesh 2 (servicemeshoperator) は、RHOAI 3 では使わない (入れないこと)。
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: servicemeshoperator3
+  namespace: openshift-operators
+spec:
+  channel: stable
+  installPlanApproval: Automatic
+  name: servicemeshoperator3
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace

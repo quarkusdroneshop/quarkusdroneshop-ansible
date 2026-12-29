@@ -138,6 +138,21 @@ operators:
     crds: [clusterpolicies.nvidia.com]
     sites: [DH]
 
+  - name: cert-manager (RHOAI 3 の KServe の前提)
+    manifest: openshift/cert-manager-operator.yaml
+    namespaces: [cert-manager-operator]
+    csv_namespace: cert-manager-operator
+    subscription: openshift-cert-manager-operator
+    crds: [certificates.cert-manager.io]
+    sites: [DH]
+
+  - name: OpenShift Service Mesh 3 (RHOAI 3 の KServe の前提)
+    manifest: openshift/servicemesh3-operator.yaml
+    csv_namespace: openshift-operators
+    subscription: servicemeshoperator3
+    crds: [istios.sailoperator.io]
+    sites: [DH]
+
   - name: Red Hat OpenShift AI (RHOAI)
     manifest: openshift/rhoai-operator.yaml
     namespaces: [redhat-ods-operator]

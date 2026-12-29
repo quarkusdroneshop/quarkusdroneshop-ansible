@@ -299,7 +299,7 @@ channel は、マニフェストの値のほか、`channel_from_catalog` を書�
 |---|---|---|
 | **アプリ設定** | `droneshop-configmap.yaml` | 全アプリ共通の環境変数 ConfigMap |
 | **アプリ設定** | `*-development.yaml` | 各マイクロサービスの Deployment/Service/Route |
-| **Operator** | `openshift-gitops.yaml` `openshift-pipline.yaml` `skupper-operator.yaml` `flink-operator.yaml` `openshift-serverless.yaml` `amq-streams-*.yaml` `crunchy-postgres-operator.yaml` `keycloak-operator.yaml` `developer-hub-operator.yaml` `connectivitylink-operator.yaml` `acm-operator.yaml` `nfd-operator.yaml` `nvidia-gpu-operator.yaml` `rhoai-operator.yaml` | `vars/operators.yml` が参照する Subscription (Operator の導入) |
+| **Operator** | `openshift-gitops.yaml` `openshift-pipline.yaml` `skupper-operator.yaml` `flink-operator.yaml` `openshift-serverless.yaml` `amq-streams-*.yaml` `crunchy-postgres-operator.yaml` `keycloak-operator.yaml` `developer-hub-operator.yaml` `connectivitylink-operator.yaml` `acm-operator.yaml` `nfd-operator.yaml` `nvidia-gpu-operator.yaml` `cert-manager-operator.yaml` `servicemesh3-operator.yaml` `rhoai-operator.yaml` | `vars/operators.yml` が参照する Subscription (Operator の導入) |
 | **Tekton** | `tektonconfig.yaml` | TektonConfig (coschedule 無効化) |
 | **Tekton** | `tekton-configmap.yaml` | Pipeline 実行用 ConfigMap |
 | **Skupper** | `skupper-network-observer.yaml` | Skupper コンソール (Network Observer) |

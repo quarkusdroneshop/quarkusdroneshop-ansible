@@ -45,6 +45,8 @@ case "$1 $2" in
         case "$body" in *"name: advanced-cluster-management"*) touch "$ST/crd-multiclusterhubs.operator.open-cluster-management.io" ;; esac
         case "$body" in *"name: nfd"*) touch "$ST/crd-nodefeaturediscoveries.nfd.openshift.io" ;; esac
         case "$body" in *"name: gpu-operator-certified"*) touch "$ST/crd-clusterpolicies.nvidia.com" ;; esac
+        case "$body" in *"name: openshift-cert-manager-operator"*) touch "$ST/crd-certificates.cert-manager.io" ;; esac
+        case "$body" in *"name: servicemeshoperator3"*) touch "$ST/crd-istios.sailoperator.io" ;; esac
         case "$body" in *"name: rhods-operator"*) touch "$ST/crd-datascienceclusters.datasciencecluster.opendatahub.io" ;; esac
         case "$body" in *"name: rhcl-operator"*) touch "$ST/crd-authpolicies.kuadrant.io" ;; esac
         case "$body" in *"name: serverless-operator"*) touch "$ST/crd-knativeservings.operator.knative.dev" "$ST/crd-knativeeventings.operator.knative.dev" ;; esac
@@ -100,7 +102,7 @@ check "Skupper を入れた" has "$S2/applied" "name: skupper-operator"
 check "Flink は、入れない (A・B・C だけ)" hasnt "$S2/applied" "flink-kubernetes-operator"
 check "Serverless は、入れない (A・B・C だけ)" hasnt "$S2/applied" "serverless-operator"
 check "Pipelines の Subscription を入れた" has "$S2/applied" "name: openshift-pipelines-operator-rh"
-check "Pipelines: DH では、TektonConfig も、Pipelines 用の OperatorGroup も作らない (OperatorGroup は、Pipelines 以外の 6 つだけ)" bash -c "! grep -q 'kind: TektonConfig' '$S2/applied' && [ \"\$(grep -c 'kind: OperatorGroup' '$S2/applied')\" = 6 ]"
+check "Pipelines: DH では、TektonConfig も、Pipelines 用の OperatorGroup も作らない (OperatorGroup は、Pipelines 以外の 7 つだけ)" bash -c "! grep -q 'kind: TektonConfig' '$S2/applied' && [ \"\$(grep -c 'kind: OperatorGroup' '$S2/applied')\" = 7 ]"
 check "AMQ Streams の Subscription を入れた" has "$S2/applied" "name: amq-streams$"
 check "AMQ Streams Console の Subscription を入れた" has "$S2/applied" "name: amq-streams-console"
 check "Crunchy Postgres の Subscription を入れた" has "$S2/applied" "name: crunchy-postgres-operator"
@@ -110,9 +112,11 @@ check "Connectivity Link の Subscription を入れた" has "$S2/applied" "name:
 check "ACM の Subscription を入れた" has "$S2/applied" "name: advanced-cluster-management"
 check "NFD の Subscription を入れた" has "$S2/applied" "name: nfd"
 check "NVIDIA GPU の Subscription を入れた" has "$S2/applied" "name: gpu-operator-certified"
+check "cert-manager の Subscription を入れた" has "$S2/applied" "name: openshift-cert-manager-operator"
+check "Service Mesh 3 の Subscription を入れた" has "$S2/applied" "name: servicemeshoperator3"
 check "RHOAI の Subscription を入れた" has "$S2/applied" "name: rhods-operator"
 check "channel_from_catalog: カタログの既定の channel に置き換わる (ACM・NFD・GPU の 3 つ)" bash -c "[ \"\$(grep -c 'channel: fake-channel-9' '$S2/applied')\" = 3 ]"
-check "channel を書かない Operator (RHOAI) は、マニフェストの channel のまま" bash -c "grep -A8 'name: rhods-operator' '$S2/applied' | grep -q 'channel: stable'"
+check "channel を書かない Operator (RHOAI) は、マニフェストの channel のまま" bash -c "grep -A8 'name: rhods-operator' '$S2/applied' | grep -q 'channel: stable-3.x'"
 check "gpu-setup.sh / acmdeploy.sh / aiagent.sh: Operator を入れず、確認だけ" bash -c "! grep -qE 'install_operator |kind: Subscription' '$ROOT/script/gpu-setup.sh' '$ROOT/script/acmdeploy.sh' && ! grep -q 'name: rhods-operator' '$ROOT/script/aiagent.sh'"
 check "developer-hub.sh / connectivitylink.sh: Operator を入れず、確認だけ" bash -c "! grep -qE 'oc apply -f .*(keycloak-operator|developer-hub-operator|connectivitylink-operator)\.yaml' '$ROOT/script/developer-hub.sh' '$ROOT/script/connectivitylink.sh'"
 : > "$S2/calls"; : > "$S2/applied"; play "$S2" DH >"$WORK/o3b" 2>&1

@@ -841,40 +841,23 @@ EOF
     _require_operator "OpenShift AI (RHOAI)" datascienceclusters.datasciencecluster.opendatahub.io || return 1
     echo -e "${GREEN}  → RHOAI Operator を確認しました ✓${RESET}"
 
-    # DataScienceCluster の作成 (RHOAI 2.x)
+    # DataScienceCluster の作成 (RHOAI 3.x)
     echo -e "${BLUE}=== [7/9] DataScienceCluster の作成 ===${RESET}"
     if oc get datasciencecluster default-dsc &>/dev/null; then
         echo -e "${YELLOW}  → DataScienceCluster は既に存在します${RESET}"
     else
         oc apply -f - <<EOF
-apiVersion: datasciencecluster.opendatahub.io/v1
+apiVersion: datasciencecluster.opendatahub.io/v3
 kind: DataScienceCluster
 metadata:
   name: default-dsc
 spec:
+  # 書かないコンポーネントは Removed。KServe の前提の Service Mesh 3 は operators ステージで入れる
   components:
-    codeflare:
-      managementState: Removed
     kserve:
       managementState: Managed
-      serving:
-        ingressGateway:
-          certificate:
-            type: SelfSigned
-        managementState: Managed
-        name: knative-serving
-    modelmeshserving:
-      managementState: Removed
-    ray:
-      managementState: Removed
     workbenches:
       managementState: Managed
-    datasciencepipelines:
-      managementState: Removed
-    trainingoperator:
-      managementState: Removed
-    trustyai:
-      managementState: Removed
 EOF
         echo -e "${GREEN}  → DataScienceCluster を作成しました${RESET}"
     fi
