@@ -6,6 +6,15 @@ metadata:
   namespace: {{ project_namespace }}
 spec:
   app:
+    # 起動に 30 秒近くかかることがあり、既定の liveness だけだと起動しきる前に再起動され続けるので、起動を最長 5 分待つ
+    podTemplateSpec:
+      spec:
+        containers:
+          - name: apicurio-registry-app
+            startupProbe:
+              httpGet: { path: /health/live, port: 9000 }
+              periodSeconds: 10
+              failureThreshold: 30
     storage:
       type: kafkasql
       kafkasql:
