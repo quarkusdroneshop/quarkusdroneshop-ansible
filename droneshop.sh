@@ -602,7 +602,11 @@ do_stage() {
         # Operator の導入は、すべて Ansible (playbooks/operators.yml。一覧は vars/operators.yml)。シェルの各ステージは、入っているかを確かめるだけ
         operators)
             command -v ansible-playbook >/dev/null 2>&1 || die "ansible-playbook がありません。Ansible を入れてください (operators ステージは Ansible で Operator を入れます)"
-            in_site "$site" env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False ansible-playbook "$ROOT_DIR/playbooks/operators.yml" -e "site=$site" ;;
+            in_site "$site" env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False ansible-playbook "$ROOT_DIR/playbooks/operators.yml" -e "site=$site" || return 1
+            # Kafka Console の監視対象。1 クラスタ構成は、指定が無ければ 3 サイトの Namespace
+            local watch="${CONSOLE_WATCH_NAMESPACES:-}"
+            [ -n "$watch" ] || [ "${TOPOLOGY:-multi}" != single ] || watch="openshift-operators,$(site_ns A),$(site_ns B),$(site_ns C)"
+            [ -z "$watch" ] || in_site "$site" "$SCRIPTS/console-watch-ns.sh" "$watch" ;;
         # Apicurio の全体の互換性ルール (BACKWARD)。ルールが無いと、古いデータを読めないスキーマが登録できてしまう。届かなければ警告だけ
         registry-rules) in_site "$site" "$SCRIPTS/apicurio-compat-rule.sh" ;;
         factory-platform) in_site "$site" env FACTORY_SITE="$FACTORY_SITE" ASSUME_YES=1 "$SCRIPTS/factory-demo.sh" platform --site F --apply ;;

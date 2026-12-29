@@ -76,12 +76,20 @@ _ensure_routes() { # kubeconfig
     done
 }
 
+# Kafka Console の API (8080) には Service が無い (Operator が作るのは画面だけ) ので、足す
+_console_api_service() { # kubeconfig namespace
+    printf '%s\n' 'apiVersion: v1' 'kind: Service' 'metadata: {name: shop-console-console-api}' \
+        'spec:' '  selector: {app.kubernetes.io/instance: shop-console-console-deployment}' \
+        '  ports: [{port: 8080, targetPort: 8080}]' \
+        | KUBECONFIG="$1" oc apply -n "$2" -f - >/dev/null || echo "  Kafka Console の API の Service を作れません ($2)" >&2
+}
+
 # 検出できなかった値は、いま動いている Deployment の値を引き継ぐ。
 # (サイトの kubeconfig の期限切れなどで検出に失敗しても、接続先が空になって Kafka の巡回が止まらないようにする)
 # 認証系は、指定が無ければ Keycloak / orchestrator の Route から決め、AUTH_ENFORCE は既存値を保つ (新規は true)。
 preserve_live_env() {
     local ns="$1" k cur kh oh
-    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL TRINO_TOKEN_URL TRINO_CLIENT_ID OIDC_ISSUER ORCHESTRATOR_URL AUTH_ENFORCE; do
+    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL KAFKA_CONSOLE_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL TRINO_TOKEN_URL TRINO_CLIENT_ID OIDC_ISSUER ORCHESTRATOR_URL AUTH_ENFORCE; do
         [ -z "${!k:-}" ] || continue
         cur="$(oc get deploy "$APP" -n "$ns" -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$k\")].value}" 2>/dev/null || true)"
         if [ -n "$cur" ]; then export "$k=$cur"; echo -e "${YELLOW}  ${k}: 検出できなかったため、現行の値を引き継ぎます${RESET}"; fi
@@ -98,7 +106,7 @@ preserve_live_env() {
 }
 
 discover_live_env() {
-    local ns="$1" s var kc host flink="" apic="" first_flink="" first_apic="" lake="" trino="" minio="" first_lake="" first_trino="" first_minio="" tok_url="" tok_cid="" sk_ui=""
+    local ns="$1" s var kc host flink="" apic="" first_flink="" first_apic="" lake="" trino="" minio="" first_lake="" first_trino="" first_minio="" tok_url="" tok_cid="" sk_ui="" kcons="" slake="" strino="" sminio=""
     for s in A B C; do
         var="SITE_KUBECONFIG_$s"; kc="${!var:-}"
         [ -n "$kc" ] && [ -f "$kc" ] || continue
@@ -129,8 +137,20 @@ discover_live_env() {
         # 1 クラスタ構成は Console も同じクラスタにあるので、外部リスナーが無ければクラスタ内の Service を使う
         [ -n "$kb" ] || [ -z "$ROUTE_NS" ] || kb="shop-cluster-kafka-bootstrap.${site_ns}.svc:9092"
         [ -z "$kb" ] || export "SITE_${s}_BOOTSTRAP=$kb"
+        # 1 クラスタ構成は Skupper が無いので、各サイトの Namespace の Service を直接指す
+        if [ "${TOPOLOGY:-multi}" = single ]; then
+            _console_api_service "$kc" "$site_ns"
+            kcons="${kcons:+$kcons,}$(printf %s "$s" | tr ABC abc)site=http://shop-console-console-api.${site_ns}.svc:8080"
+            slake="${slake:+$slake,}http://dataproducts-lakekeeper.${site_ns}.svc.cluster.local:8181"
+            strino="${strino:+$strino,}http://trino.${site_ns}.svc.cluster.local:8080"
+            sminio="${sminio:+$sminio,}http://dataproducts-minio.${site_ns}.svc.cluster.local:9000"
+        fi
     done
     ROUTE_NS=""
+    [ -n "${KAFKA_CONSOLE_URL:-}" ] || { [ -z "$kcons" ] || export KAFKA_CONSOLE_URL="$kcons"; }
+    [ -n "${LAKEKEEPER_URL:-}" ] || { [ -z "$slake" ] || export LAKEKEEPER_URL="$slake"; }
+    [ -n "${TRINO_URL:-}" ] || { [ -z "$strino" ] || export TRINO_URL="$strino"; }
+    [ -n "${MINIO_URL:-}" ] || { [ -z "$sminio" ] || export MINIO_URL="$sminio"; }
     if [ -z "$flink" ]; then   # サイトの kubeconfig が無い: このクラスタの Route / Service を探す
         host="$(_route_host "" dataproducts-flink-console)"
         if [ -n "$host" ]; then flink="https://$host"; first_flink="$flink"
@@ -165,10 +185,12 @@ discover_live_env() {
     [ -n "${TRINO_CLIENT_ID:-}" ] || { [ -z "$tok_cid" ] || export TRINO_CLIENT_ID="$tok_cid"; }
     [ -n "${SKUPPER_UI_URL:-}" ] || { [ -z "$sk_ui" ] || export SKUPPER_UI_URL="$sk_ui"; }
     # Console が Skupper の状態を読む場所 (DH の RHDH 側の Skupper)。サイト名は、Site CR から探す
-    : "${SKUPPER_NAMESPACE:=quarkusdroneshop-rhdh}"; export SKUPPER_NAMESPACE
-    if [ -z "${SKUPPER_SITE:-}" ]; then
-        SKUPPER_SITE="$(oc get site -n "$SKUPPER_NAMESPACE" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
-        export SKUPPER_SITE="${SKUPPER_SITE:-skupper-rhdh}"
+    if [ "${TOPOLOGY:-multi}" != single ]; then
+        : "${SKUPPER_NAMESPACE:=quarkusdroneshop-rhdh}"; export SKUPPER_NAMESPACE
+        if [ -z "${SKUPPER_SITE:-}" ]; then
+            SKUPPER_SITE="$(oc get site -n "$SKUPPER_NAMESPACE" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+            export SKUPPER_SITE="${SKUPPER_SITE:-skupper-rhdh}"
+        fi
     fi
     host="$(_route_host "" backstage-developer-hub)"
     [ -z "$host" ] || [ -n "${DEVELOPERHUB_UI_URL:-}" ] || export DEVELOPERHUB_UI_URL="https://$host"
@@ -264,15 +286,17 @@ EOF
     # ── ライブデータ取得先と設定の自動検出 (Route 情報から初期設定) ──
     discover_live_env "$NS"
     preserve_live_env "$NS"
+    # 1 クラスタ構成は Skupper を使わない (前の配備の値を引き継がない)
+    [ "${TOPOLOGY:-multi}" != single ] || unset SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL
 
     # Deployment / Service / Route
     local live_env=""
-    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL TRINO_TOKEN_URL TRINO_CLIENT_ID; do
+    for k in SITE_A_BOOTSTRAP SITE_B_BOOTSTRAP SITE_C_BOOTSTRAP SITE_A_REGISTRY SITE_B_REGISTRY SITE_C_REGISTRY FLINK_URL APICURIO_URL LAKEKEEPER_URL TRINO_URL MINIO_URL KAFKA_BOOTSTRAP FLINK_UI_URL KAFKA_CONSOLE_URL APICURIO_UI_URL LAKEKEEPER_UI_URL MINIO_UI_URL TRINO_UI_URL DEVELOPERHUB_UI_URL SKUPPER_NAMESPACE SKUPPER_SITE SKUPPER_UI_URL TRINO_TOKEN_URL TRINO_CLIENT_ID; do
         if [ -n "${!k:-}" ]; then live_env="${live_env}
             - {name: ${k}, value: \"${!k}\"}"; fi
     done
     # Console が Skupper の Site を読む権限 (SKUPPER_NAMESPACE の namespace が無ければ、飛ばす)
-    if oc get ns "$SKUPPER_NAMESPACE" >/dev/null 2>&1; then
+    if [ -n "${SKUPPER_NAMESPACE:-}" ] && oc get ns "$SKUPPER_NAMESPACE" >/dev/null 2>&1; then
         oc apply -n "$SKUPPER_NAMESPACE" -f - <<EOF >/dev/null
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
