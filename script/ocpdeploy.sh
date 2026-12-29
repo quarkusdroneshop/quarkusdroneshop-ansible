@@ -1597,6 +1597,13 @@ dataproducts_submit_flink_jobs() {
         fi
         if [ "$product" = "dataproduct-delivery-performance" ]; then
             oc apply -f "$(ns_file "$DATAPRODUCTS_DIR/dataproduct/$product/deploy/topics.yaml")" -n "$NAMESPACE"
+            # compute ジョブが読む工場のトピックは、後のステージ (factory-prepare) が作る。
+            # 投入の時点で無いと、ジョブが失敗して消えるので、ここで先に作る
+            if [ "${FACTORY_DEMO:-1}" = 1 ]; then
+                oc apply -f "$(ns_file "$REPO_ROOT/openshift/factory-demo/kafka-topics.yaml")" -n "$NAMESPACE"
+                oc wait --for=condition=Ready kafkatopic/dataproduct-production-result kafkatopic/dataproduct-process-progress \
+                    -n "$NAMESPACE" --timeout=180s
+            fi
         fi
         if [ "$product" = "dataproduct-customer-360" ]; then
             oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-customer-360-topic.yaml")" -n "$NAMESPACE"

@@ -103,6 +103,11 @@ apply() {
             sed "s|overlays/dev$|overlays/$overlay|" "$f" | oc apply -f - >/dev/null && echo -e "${GREEN}  → Application $name を登録しました${RESET}"
         fi
     done
+    # Console の Namespace にも、Argo CD の権限が要る (無いと、Application が Unknown になる)
+    if oc get ns datamesh-console >/dev/null 2>&1; then
+        oc label ns datamesh-console "argocd.argoproj.io/managed-by=$GITOPS_NS" --overwrite >/dev/null || return 1
+        echo -e "${GREEN}  → datamesh-console に managed-by=$GITOPS_NS を付けました${RESET}"
+    fi
 }
 
 # 品質ゲート用の RBAC。8 つのアプリのリポジトリに、同じ内容がある。最初に見つかったものを使う
