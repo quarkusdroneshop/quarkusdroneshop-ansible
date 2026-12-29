@@ -1311,10 +1311,20 @@ dataproducts_setup() {
     # MinIO への接続を永久に待つ)。bucket 作成は後続の
     # dataproducts-minio-init-bucket Job で別途行っているため、このフックは
     # 不要であり --no-hooks でスキップする。
+    # 1 クラスタ構成 (TOPOLOGY=single): チャートが作る SCC dataproducts-minio はクラスタで 1 つしか持てず、
+    # 2 サイト目以降のインストールが失敗する。MinIO は上の anyuid で動くので SCC は作らせない。
+    # securityContext.enabled=false は Pod の権限指定も消すため、下のパッチで同じ値を付け直す。
+    local helm_extra="" pod_security=""
+    if [ "${TOPOLOGY:-multi}" = single ]; then
+        helm_extra="--set securityContext.enabled=false"
+        pod_security=',{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsUser":1000,"runAsGroup":1000,"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch"}}'
+    fi
+    # $helm_extra は空か 2 語なので、引用符で囲まない
     helm upgrade --install minio minio/minio \
         -n "$NAMESPACE" \
-        --no-hooks \
-        -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/minio-values.yaml")"
+        --no-hooks $helm_extra \
+        -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/minio-values.yaml")" \
+        || { echo -e "${RED}MinIO のインストールに失敗しました ($NAMESPACE)${RESET}" >&2; return 1; }
     # minio/minio チャートは Deployment の command に
     # "/usr/bin/docker-entrypoint.sh minio server ..." を直接埋め込んでおり、
     # values からの上書きができない。MinIO社が公式イメージ(quay.io/minio/minio)を
@@ -1323,15 +1333,17 @@ dataproducts_setup() {
     # ("not found") 起動できない。Bitnami イメージ本来のバイナリパスへ直接
     # 差し替える。
     oc patch deployment dataproducts-minio -n "$NAMESPACE" --type=json -p '[
-        {"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/bin/sh","-ce","/opt/bitnami/minio/bin/minio server /export -S /etc/minio/certs/ --address :9000 --console-address :9001"]}
-    ]'
+        {"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/bin/sh","-ce","/opt/bitnami/minio/bin/minio server /export -S /etc/minio/certs/ --address :9000 --console-address :9001"]}'"$pod_security"'
+    ]' || { echo -e "${RED}MinIO の Deployment を修正できませんでした${RESET}" >&2; return 1; }
     echo -e "${BLUE}  MinIO の起動を待っています...${RESET}"
-    oc rollout status deployment/dataproducts-minio -n "$NAMESPACE" --timeout=180s
+    oc rollout status deployment/dataproducts-minio -n "$NAMESPACE" --timeout=180s \
+        || { echo -e "${RED}MinIO が起動しません ($NAMESPACE)${RESET}" >&2; return 1; }
 
     echo -e "${BLUE}  Iceberg 用バケットを初期化中...${RESET}"
     oc delete job dataproducts-minio-init-bucket -n "$NAMESPACE" --ignore-not-found=true
     oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/minio-init-bucket-job.yaml")" -n "$NAMESPACE"
-    oc wait --for=condition=complete job/dataproducts-minio-init-bucket -n "$NAMESPACE" --timeout=180s
+    oc wait --for=condition=complete job/dataproducts-minio-init-bucket -n "$NAMESPACE" --timeout=180s \
+        || { echo -e "${RED}MinIO のバケットを作れませんでした ($NAMESPACE)${RESET}" >&2; return 1; }
     echo -e "${GREEN}  → MinIO 準備完了${RESET}"
 
     # Iceberg REST Catalog (Lakekeeper OSS) は `dataproducts lakekeeper` で
