@@ -77,7 +77,9 @@ fi
 TMP="$(mktemp -d)"; chmod 700 "$TMP"; trap 'rm -rf "$TMP"' EXIT
 
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
-kc()  { local v="SITE_KUBECONFIG_$1"; echo "${!v:-$STATE_DIR/kubeconfig-$1}"; }
+# single (1 クラスタ構成) は、どのサイトも A の接続情報を使う。B・C・DH の kubeconfig は droneshop.sh が A から写すが、
+# dry-run では写さないので、前のクラスタの接続情報が残っていることがある
+kc()  { local s="$1"; [ "${TOPOLOGY:-multi}" != single ] || s=A; local v="SITE_KUBECONFIG_$s"; echo "${!v:-$STATE_DIR/kubeconfig-$s}"; }
 O()   { local s="$1"; shift; KUBECONFIG="$(kc "$s")" oc "$@"; }
 lower() { case "$1" in A) echo asite ;; B) echo bsite ;; C) echo csite ;; esac; }
 
