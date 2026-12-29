@@ -60,12 +60,37 @@ python3 webui/server.py
 
 ## 3. 初めて使うときの流れ
 
+0. 他のリポジトリを取得する (下の 3.1)。
 1. 「⚙ 設定」で接続先を入れ、各サイトにログインする (4章)。
 2. 操作で「実行前の確認 (preflight)」を実行する (8章)。
 3. 操作「構築 (up)」を、「確認だけ (--dry-run)」のまま実行する (5章)。
 4. チェックを外して実行する (6章)。
 5. 失敗したら「ここから再開」を押す。
 6. 終わったら、[構築ガイドの 3.4](build-guide.md) の手作業を行う。
+
+### 3.1 他のリポジトリを取得する
+
+構築では、`quarkusdroneshop-ansible` の隣 (同じ親フォルダ) にある次のリポジトリも使います。
+
+| フォルダ | 使う処理 |
+|---|---|
+| `tekton-pipelines` | CI/CD |
+| `datamesh-dataproducts` | データプロダクト |
+| `developerhub-skeleton` | Developer Hub |
+| `datamesh-ai-agent-platform` | AI Agent |
+| `datamesh-console` | Console |
+| `datamesh-gangiperformancesuite` | Gangi |
+
+Runner の画面で設定と「構築 (up)」を実行するだけでは、取得されません。最初に、端末で次を実行してください。
+
+```bash
+./runner.sh host repos
+```
+
+- 隣に無いものだけを、確認してから clone します。確認を省くときは `./runner.sh host repos --yes` です。
+- すでにあるフォルダは変えません (`pull` もブランチの切り替えもしません)。更新は、各フォルダで行ってください。
+- fork を使う場合は、`clusters.env` の `REPO_URL_<フォルダ名を大文字にし、- を _ にした名前>` で URL を変えます (例: `REPO_URL_DATAMESH_CONSOLE`)。
+- `./droneshop.sh init` を使う場合は、最後に同じ取得を行います。
 
 ## 4. 設定 (⚙ 設定)
 
