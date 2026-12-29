@@ -84,6 +84,10 @@ quarkusdroneshop-counter     qdca10 / qdca10pro      homeoffice-ui
 
 ---
 
+## Keycloak のユーザー
+
+Console のログインに使う標準のユーザーと、追加の方法は [docs/keycloak-users.md](docs/keycloak-users.md) にまとめています。
+
 ## 事前条件
 
 Mac で実行することを前提にしています。以下のツールが必要です。

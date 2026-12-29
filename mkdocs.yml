@@ -8,6 +8,7 @@ nav:
   - Runner 操作マニュアル: operation-manual.md
   - プロビジョニング実行の改善 (設計): provisioning-console-design.md
   - Connectivity Link: connectivity-link.md
+  - Keycloak のユーザー: keycloak-users.md
 plugins:
   - techdocs-core
 extra_css:

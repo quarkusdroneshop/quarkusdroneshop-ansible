@@ -1475,9 +1475,9 @@ init_keycloak_users() {
     echo
     echo "Keycloak のユーザー (レルム ai-agent。どちらも、初回ログインで変更が必要な一時パスワード):"
     echo "  nmushino は、Console の管理者 (ロール admin) として、自動で作ります"
-    read -rsp "  nmushino のパスワード (非表示。空 Enter: 変えない / 未設定なら、既定の一時パスワード): " p1 || true; echo
+    read -rsp "  nmushino のパスワード (非表示。空 Enter: 変えない / 未設定なら、標準の値。docs/keycloak-users.md): " p1 || true; echo
     if [ -n "$p1" ]; then secrets_env_set KEYCLOAK_INITIAL_USER_PASSWORD "$p1" && ok "  nmushino のパスワードを $STATE_DIR/secrets.env に保存しました"; fi
-    read -rsp "  user1〜user3 のパスワード (非表示。空 Enter: 変えない / 未設定なら、パスワード無しで作る=ログイン不可): " p2 || true; echo
+    read -rsp "  user1〜user3 のパスワード (非表示。空 Enter: 変えない / 未設定なら、標準の値。docs/keycloak-users.md): " p2 || true; echo
     if [ -n "$p2" ]; then secrets_env_set KEYCLOAK_USER_PASSWORD "$p2" && ok "  user1〜user3 のパスワードを $STATE_DIR/secrets.env に保存しました"; fi
     p1=""; p2=""
 }
