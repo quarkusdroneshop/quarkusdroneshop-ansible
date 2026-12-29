@@ -105,6 +105,8 @@ function checks(box,values){for(const v of values){const l=document.createElemen
 // クラスタ構成 (TOPOLOGY) に、画面を合わせる: 見出しの札、注意書き、飛ばすステージ
 let TOPO={name:"multi",skip:[]};
 const SHARED=["A","B","C","DH"];// single で同じ API URL にするサイト
+// 設定の「使うサイト」を、サイトのチェックの初期値にする (未設定なら A B C DH)
+async function defaultSites(){const v=((await api("/api/config")).values.SITES||"A B C DH").split(/\s+/);document.querySelectorAll("#sites input").forEach(i=>{i.checked=v.includes(i.value);});drawEstimate();}
 function applyTopology(t){TOPO=t||TOPO;const single=TOPO.name==="single";$("topo").hidden=!single;const n=$("topoNote");n.hidden=!single;
   n.textContent=single?"A・B・C を 1 つのクラスタに作ります。アプリ、データプロダクト、Developer Hub、OpenMetadata、Console、AI Agent まで作ります。取り消し線のステージは飛ばします。":"";
   document.querySelectorAll("#stages label").forEach(l=>{const skip=single&&TOPO.skip.includes(l.dataset.v);l.classList.toggle("skip",skip);l.querySelector("input").disabled=skip;if(skip)l.querySelector("input").checked=false;
@@ -438,7 +440,7 @@ $("cfgBtn").onclick=()=>openCfg().catch(e=>{const t=/not found/.test(e.message)?
 $("cfgSave").onclick=async ev=>{ev.preventDefault();const set={},src={};document.querySelectorAll("#cfgBody [data-k]").forEach(i=>{if(i.value!==i.dataset.orig)(i.dataset.f==="source"?src:set)[i.dataset.k]=i.value.trim();});
   if(!Object.keys(set).length&&!Object.keys(src).length){$("cfgMsg").textContent="変更がありません";return;}
   try{const ch=[];if(Object.keys(set).length)ch.push(...(await api("/api/config",{set})).changed);if(Object.keys(src).length)ch.push(...(await api("/api/source-env",{set:src})).changed);
-    const msg="保存しました: "+ch.join(", ")+(ch.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");const on=[...document.querySelectorAll(".tabs button")].findIndex(x=>x.classList.contains("on"));applyTopology((await api("/api/meta")).topology);drawEstimate();await openCfg();document.querySelectorAll(".tabs button")[on].click();$("cfgMsg").textContent=msg;}catch(e){$("cfgMsg").textContent=e.message;}};
+    const msg="保存しました: "+ch.join(", ")+(ch.some(k=>/_API$/.test(k))?"  (API URL を変えたサイトは、ログインし直してください)":"");const on=[...document.querySelectorAll(".tabs button")].findIndex(x=>x.classList.contains("on"));applyTopology((await api("/api/meta")).topology);drawEstimate();await openCfg();document.querySelectorAll(".tabs button")[on].click();if(ch.includes("SITES"))await defaultSites();$("cfgMsg").textContent=msg;}catch(e){$("cfgMsg").textContent=e.message;}};
 $("again").onclick=async()=>{const r=runs.find(x=>x.id===selected);if(!r||!r.req)return;
   if(r.req.command==="up"&&r.req.dryRun===false&&!confirm("選んだ履歴と同じ条件で、実際に構築します。よろしいですか？"))return;
   try{$("msg").textContent="";const m=await api("/api/runs",r.req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
@@ -450,5 +452,5 @@ $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。�
   for(const c of m.commands){const o=document.createElement("option");o.value=c;o.textContent=NAMES[c]||(c+(RISK[c]==="danger"?" (破壊的)":""));$("command").append(o);}
   checks("sites",m.sites);checks("stages",m.stages);applyTopology(m.topology);
   const sum=()=>{const p=picked("stages");$("stageSum").textContent=!p.length?"全部":$("fromHere").checked?p[0]+" から最後まで":p.join(" → ");};// ステージは 1 つだけ選べる。別のものにチェックすると、前のチェックは外れる
-    $("stages").onchange=e=>{if(e&&e.target.checked)document.querySelectorAll("#stages input").forEach(i=>{if(i!==e.target)i.checked=false;});sum();drawEstimate();};$("fromHere").onchange=()=>{sum();drawEstimate();};$("sites").onchange=drawEstimate;$("dry").onchange=drawEstimate;$("command").onchange();await refresh();setInterval(refresh,1500);})();
+    $("stages").onchange=e=>{if(e&&e.target.checked)document.querySelectorAll("#stages input").forEach(i=>{if(i!==e.target)i.checked=false;});sum();drawEstimate();};$("fromHere").onchange=()=>{sum();drawEstimate();};$("sites").onchange=drawEstimate;$("dry").onchange=drawEstimate;$("command").onchange();await defaultSites();await refresh();setInterval(refresh,1500);})();
 </script></body></html>
