@@ -1026,7 +1026,7 @@ stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 run_plan() {
     if [ "$TOPOLOGY" = single ]; then
         case "$CMD" in up|down|redeploy) check_single_config ;; esac
-        [ "$CMD" != up ] || warn "TOPOLOGY=single は実機で未検証です。Console の受け入れ検査の定義は配備しません"
+        [ "$CMD" != up ] || warn "TOPOLOGY=single では、Console の受け入れ検査の定義は配備しません"
     fi
     local plan="$1" entry stage spec sites site rc log started=0 ts n_run=0 n_skip=0 done_list=""
     local total=0 idx=0 t0 t1 run_t0 dur limit lock_list="" timings=""
