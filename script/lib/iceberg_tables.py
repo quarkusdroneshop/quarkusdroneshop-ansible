@@ -8,6 +8,10 @@ import sys
 TYPES = {"VARCHAR": "string", "TIMESTAMP(3)": "timestamp", "TIMESTAMP(6)": "timestamp", "BIGINT": "long",
          "INTEGER": "int", "INT": "int", "DOUBLE": "double", "BOOLEAN": "boolean", "DATE": "date"}
 
+# upsert するテーブルのキー列 (Flink の SQL の PRIMARY KEY と同じ)。Trino の書き方では指定できないので、ここで持つ。
+# 指定が無いと、upsert するジョブが "Equality field columns shouldn't be empty" で失敗する
+KEYS = {"order_events_current": ["order_id", "location"], "component_stock_current": ["sku_id"]}
+
 
 def split_top(text):
     out, depth, cur = [], 0, ""
@@ -68,7 +72,7 @@ def tables(sql):
             cname, ctype = col.split(None, 1)
             ids[cname] = i
             ftype, last_id = nested_type(ctype, last_id)
-            fields.append({"id": i, "name": cname, "required": False, "type": ftype})
+            fields.append({"id": i, "name": cname, "required": cname in KEYS.get(name, []), "type": ftype})
         spec = []
         part = re.search(r"partitioning\s*=\s*ARRAY\s*\[(.*?)\]", props, re.S)
         for n, item in enumerate(re.findall(r"'([^']+)'", part[1]) if part else []):
@@ -76,7 +80,10 @@ def tables(sql):
             transform, col = (t[1], t[2]) if t else ("identity", item)
             spec.append({"source-id": ids[col], "field-id": 1000 + n,
                          "name": col if transform == "identity" else f"{col}_{transform}", "transform": transform})
-        yield {"name": name, "schema": {"type": "struct", "schema-id": 0, "fields": fields},
+        schema = {"type": "struct", "schema-id": 0, "fields": fields}
+        if name in KEYS:
+            schema["identifier-field-ids"] = [ids[c] for c in KEYS[name]]
+        yield {"name": name, "schema": schema,
                "partition-spec": {"spec-id": 0, "fields": spec}, "properties": {"write.format.default": "parquet"}}
 
 

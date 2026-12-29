@@ -1458,7 +1458,9 @@ dataproducts_submit_flink_jobs() {
     if [ ${#targets[@]} -eq 0 ]; then
         case "${DATAPRODUCTS_SITE:-csite}" in
             asite) targets=("${DATAPRODUCTS_ASITE_ORDER[@]}") ;;
-            bsite) targets=("${DATAPRODUCTS_BSITE_ORDER[@]}") ;;
+            bsite) targets=("${DATAPRODUCTS_BSITE_ORDER[@]}")
+                   # delivery-performance は Argo CD で反映する作り。1 クラスタ構成は automation を飛ばすので、ここで投入する
+                   [ "${TOPOLOGY:-multi}" != single ] || targets+=("dataproduct-delivery-performance") ;;
             csite) targets=("${DATAPRODUCTS_CSITE_ORDER[@]}") ;;
         esac
     fi
@@ -1592,6 +1594,9 @@ dataproducts_submit_flink_jobs() {
         fi
         if [ "$product" = "dataproduct-inventory-analytics" ]; then
             oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-inventory-analytics-topic.yaml")" -n "$NAMESPACE"
+        fi
+        if [ "$product" = "dataproduct-delivery-performance" ]; then
+            oc apply -f "$(ns_file "$DATAPRODUCTS_DIR/dataproduct/$product/deploy/topics.yaml")" -n "$NAMESPACE"
         fi
         if [ "$product" = "dataproduct-customer-360" ]; then
             oc apply -f "$(ns_file "$REPO_ROOT/openshift/dataproducts/dataproduct-customer-360-topic.yaml")" -n "$NAMESPACE"
