@@ -57,6 +57,9 @@ def call(path, data=None, token=None):
 password = base64.b64encode(os.environ.get("OM_ADMIN_PASSWORD", "admin").encode()).decode()
 token = call("/api/v1/users/login", {"email": os.environ.get("OM_ADMIN_EMAIL", "admin@open-metadata.org"),
                                      "password": password})["accessToken"]
+if os.environ.get("OM_TOKEN_KIND") == "admin":
+    print(token)
+    raise SystemExit
 bot = call("/api/v1/bots/name/ingestion-bot", token=token)
 print(call("/api/v1/users/auth-mechanism/" + bot["botUser"]["id"], token=token)["config"]["JWTToken"])
 PY
@@ -84,6 +87,20 @@ run register-git-products "$DATAPRODUCTS_DIR"
 run register-factory-glossary
 run register-git-glossary
 run import-contracts "$DATAPRODUCTS_DIR/metadata"
+
+# 画面の一覧 (ドメイン、データプロダクトなど) は検索の索引から出る。DB を戻しただけでは索引が空のままなので、作り直す。
+# 起動は管理者のトークンが要る (ingestion-bot ではできない)。失敗しても、登録の結果は変えない
+reindex() {
+    local admin code
+    admin="$(OM_TOKEN_KIND=admin fetch_token 2>/dev/null)" && [ -n "$admin" ] || return 1
+    code="$(printf 'Authorization: Bearer %s\n' "$admin" | curl -sk --max-time 60 -o /dev/null -w '%{http_code}' \
+        -X POST -H @- "${OM_HOST%/}/api/v1/apps/trigger/SearchIndexingApplication")" || return 1
+    case "$code" in 2??) ;; *) echo "HTTP $code" >&2; return 1 ;; esac
+}
+if [ "${#apply[@]}" -gt 0 ]; then
+    if reindex; then echo "検索の索引の作り直しを開始しました (数分かかります)"
+    else echo "検索の索引を作り直せませんでした。画面の Settings → Applications → Search Indexing で Run Now してください" >&2; fi
+fi
 
 [ "${#failed[@]}" -eq 0 ] || { echo "失敗した登録: ${failed[*]}" >&2; exit 1; }
 echo "完了"
