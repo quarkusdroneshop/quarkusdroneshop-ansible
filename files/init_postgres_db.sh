@@ -1,7 +1,7 @@
 #!/bin/bash
 
 ### droneshopadminで実行する
-export PGHOSTNAME="droneshopdb-primary.${DEMO_NS:-quarkusdroneshop-demo}.svc"
+export PGHOSTNAME="${PGHOSTNAME:-droneshopdb-primary.${DEMO_NS:-quarkusdroneshop-demo}.svc}"
 export PGPASSWORD="${PGPASSWORD}"
 export PGPORT="5432"
 export PGUSER="droneshopadmin"
@@ -9,7 +9,10 @@ export PGDATABASE="droneshopdb"
 
 echo "Waiting for PostgreSQL to become available..."
 
+tries=0
 until pg_isready -h "$PGHOSTNAME" -p "$PGPORT" -U "$PGUSER"; do
+  tries=$((tries+1))
+  if [ "$tries" -ge 150 ]; then echo "PostgreSQL ($PGHOSTNAME) に接続できません" >&2; exit 1; fi
   sleep 2
 done
 

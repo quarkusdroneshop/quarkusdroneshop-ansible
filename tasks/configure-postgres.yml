@@ -93,6 +93,7 @@
     - postgres
 
 - name: Get droneshopadmin password (robust)
+  no_log: true
   command: >
     {{ oc_location }} get secret droneshopdb-pguser-droneshopadmin
     -n {{ project_namespace }}
@@ -104,6 +105,7 @@
     - postgres
 
 - name: Extract password safely
+  no_log: true
   set_fact:
     pg_password_raw: >-
       {{
@@ -117,16 +119,18 @@
     - postgres
 
 - name: Init Postgres DB
+  no_log: true
   command: >
     {{ oc_location }} exec {{ postgres_utils_pod }}
     -n {{ project_namespace }}
-    -- env PGPASSWORD={{ pg_password_raw }}
+    -- env DEMO_NS={{ project_namespace }} PGPASSWORD={{ pg_password_raw }}
     /bin/init_postgres_db.sh
   when: pg_password_raw | default('') | length > 0
   tags: 
     - postgres
 
 - name: Get postgres password (robust)
+  no_log: true
   command: >
     {{ oc_location }} get secret droneshopdb-pguser-postgres
     -n {{ project_namespace }}
@@ -138,6 +142,7 @@
     - postgres
 
 - name: Extract password safely
+  no_log: true
   set_fact:
     pg_password_raw: >-
       {{
@@ -151,10 +156,11 @@
     - postgres
 
 - name: Init Custom DB
+  no_log: true
   command: >
     {{ oc_location }} exec {{ postgres_utils_pod }}
     -n {{ project_namespace }}
-    -- env PGPASSWORD={{ pg_password_raw }}
+    -- env DEMO_NS={{ project_namespace }} PGPASSWORD={{ pg_password_raw }}
     /bin/init_postgres_custom.sh
   when: pg_password_raw | default('') | length > 0
   tags: 
