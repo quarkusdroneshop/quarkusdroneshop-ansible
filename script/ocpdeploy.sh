@@ -416,6 +416,32 @@ pipeline_deploy() {
         fi
     }
 
+    # 1 クラスタ構成 (TOPOLOGY=single) はノードが複数の AZ にまたがる。作業用の PVC と共有の maven-cache-pvc が
+    # 別の AZ にできると、両方を使うテストの Pod をどのノードにも置けないので、PVC を同じノードの AZ に作らせる。
+    _pin_pvc_zone() {
+        local pv zone="" node selector=node-role.kubernetes.io/worker
+        [ "${TOPOLOGY:-multi}" = single ] || { cat; return; }
+        pv="$(oc get pvc maven-cache-pvc -n "$CICD_NAMESPACE" -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)"
+        [ -z "$pv" ] || zone="$(oc get pv "$pv" -o jsonpath='{.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}' 2>/dev/null || true)"
+        [ -z "$zone" ] || selector="$selector,topology.kubernetes.io/zone=$zone"
+        node="$(oc get nodes -l "$selector" -o name 2>/dev/null | sort | head -1)"
+        node="${node#node/}"
+        [ -n "$node" ] || { cat; return; }
+        awk -v node="$node" '
+            function flush(   i, has) {
+                for (i = 1; i <= n; i++) if (d[i] == "  annotations:") has = 1
+                for (i = 1; i <= n; i++) {
+                    print d[i]
+                    if (pvc && !has && d[i] == "metadata:") { print "  annotations:"; print "    volume.kubernetes.io/selected-node: " node }
+                    if (pvc && has && d[i] == "  annotations:") print "    volume.kubernetes.io/selected-node: " node
+                }
+                n = 0; pvc = 0
+            }
+            /^---/ { flush(); print; next }
+            { d[++n] = $0; if ($0 == "kind: PersistentVolumeClaim") pvc = 1 }
+            END { flush() }'
+    }
+
     # 1アプリ分の PipelineRun 再作成 + kustomize 適用
     _pipeline_apply_app() {
         local app="$1"
@@ -426,14 +452,14 @@ pipeline_deploy() {
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
         oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
         oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
-        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | oc apply -f -
+        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _pin_pvc_zone | oc apply -f -
         # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
         # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
         sleep 8
         if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
             echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
             oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
-            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | oc apply -f -
+            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _pin_pvc_zone | oc apply -f -
         fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン
@@ -1816,6 +1842,15 @@ dataproducts_deploy() {
     echo -e "${BLUE}Apicurio へスキーマを登録中...${RESET}"
     # args で絞り込まれたプロダクトのみ登録 (未指定時は全プロダクト)。
     dataproducts_schemas "${args[@]}"
+
+    # 1 クラスタ構成は automation ステージ (テーブルをそろえて Argo CD で反映する) を飛ばすので、ここでテーブルを作る。
+    # テーブルが無いと、Iceberg に書くジョブが失敗する。バックアップからは戻さない (RESTORE_DATA=y で戻す)
+    if [ "${TOPOLOGY:-multi}" = single ]; then
+        local letter
+        letter="$(printf '%s' "${DATAPRODUCTS_SITE%site}" | tr 'a-c' 'A-C')"
+        DEMO_NS="$NAMESPACE" RESTORE_DATA="${RESTORE_DATA:-n}" bash "$REPO_ROOT/script/dataproducts-seed.sh" "$letter" \
+            || echo -e "${YELLOW}テーブルをそろえられませんでした。Iceberg に書くジョブは失敗します${RESET}" >&2
+    fi
 
     echo -e "${BLUE}依存順(OrderEvents → 後続プロダクト)でジョブを投入中...${RESET}"
     # 引数で対象プロダクトを絞り込める (例: dataproducts deploy dataproduct-customer-360)。
