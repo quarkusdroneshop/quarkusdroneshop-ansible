@@ -723,6 +723,24 @@ open(yaml_file, "w", encoding="utf-8").write(content)
 PYEOF
 }
 
+# バイナリビルドで送るディレクトリを作り、そのパスを出力する。
+# oc start-build --from-dir は .dockerignore を読まず、node_modules なども全部送る (数 GB)。
+# 送信の途中で切れて失敗するため、Dockerfile と、Dockerfile が COPY するものだけを集める。
+#   _make_build_context <developerhub ディレクトリ> <Dockerfile 名>
+_make_build_context() {
+    local src="$1" dockerfile="$2" ctx path
+    ctx=$(mktemp -d "${TMPDIR:-/tmp}/rhdh-build.XXXXXX") || return 1
+    cp "$src/$dockerfile" "$ctx/$dockerfile" || { rm -rf "$ctx"; return 1; }
+    # COPY の最後の引数はコピー先。--from などのオプション付きは、ビルドコンテキストを使わない
+    while IFS= read -r path; do
+        mkdir -p "$ctx/$(dirname "$path")" && cp -R "$src/$path" "$ctx/$path" || {
+            echo -e "${RED}エラー: $dockerfile が使う $path がありません${RESET}" >&2
+            rm -rf "$ctx"; return 1
+        }
+    done < <(awk '$1 == "COPY" && $2 !~ /^--/ { for (i = 2; i < NF; i++) print $i }' "$src/$dockerfile")
+    echo "$ctx"
+}
+
 customimage() {
 
     oc project "$RHDH_NAMESPACE"
@@ -737,8 +755,14 @@ customimage() {
     oc delete pod -A --field-selector=status.phase=Succeeded --ignore-not-found
 
     echo -e "${BLUE}ビルドディレクトリ: $build_dir${RESET}"
-    oc start-build rhdh-hub-custom --from-dir="$build_dir" --follow
+    local ctx
+    ctx=$(_make_build_context "$build_dir" dockerfile-rhdh) || return 1
+    echo -e "${BLUE}送る内容: $(du -sh "$ctx" | cut -f1)${RESET}"
+    oc start-build rhdh-hub-custom --from-dir="$ctx" --follow
+    local rc=$?
+    rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
+    [ $rc -eq 0 ] || return $rc
 
     echo -e "${GREEN}カスタムイメージのビルド完了${RESET}"
 }
@@ -825,8 +849,12 @@ customimage_21() {
     oc delete pod -A --field-selector=status.phase=Succeeded --ignore-not-found
 
     echo -e "${BLUE}ビルドディレクトリ: $build_dir${RESET}"
-    oc start-build rhdh-hub-custom-21 --from-dir="$build_dir" --follow
+    local ctx
+    ctx=$(_make_build_context "$build_dir" dockerfile-rhdh-2.1) || return 1
+    echo -e "${BLUE}送る内容: $(du -sh "$ctx" | cut -f1)${RESET}"
+    oc start-build rhdh-hub-custom-21 --from-dir="$ctx" --follow
     local rc=$?
+    rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
 
     if [ $rc -ne 0 ]; then
@@ -859,8 +887,14 @@ resetcustombuild() {
     oc delete pod -A --field-selector=status.phase=Succeeded --ignore-not-found
 
     echo -e "${BLUE}ビルドディレクトリ: $build_dir${RESET}"
-    oc start-build rhdh-hub-custom --from-dir="$build_dir" --follow
+    local ctx
+    ctx=$(_make_build_context "$build_dir" dockerfile-rhdh) || return 1
+    echo -e "${BLUE}送る内容: $(du -sh "$ctx" | cut -f1)${RESET}"
+    oc start-build rhdh-hub-custom --from-dir="$ctx" --follow
+    local rc=$?
+    rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
+    [ $rc -eq 0 ] || return $rc
 
     echo -e "${GREEN}リセットビルド完了${RESET}"
 }
@@ -1686,8 +1720,10 @@ update_plugin() {
     build_dir="$(cd "$REPO_ROOT/../developerhub-skeleton/developerhub" && pwd)"
     _stage_tarballs "$build_dir"
     oc delete pod -A --field-selector=status.phase=Succeeded --ignore-not-found 2>/dev/null || true
-    local build_name
-    build_name=$(oc start-build rhdh-hub-custom --from-dir="$build_dir" -o name)
+    local build_name ctx
+    ctx=$(_make_build_context "$build_dir" dockerfile-rhdh) || exit 1
+    build_name=$(oc start-build rhdh-hub-custom --from-dir="$ctx" -o name)
+    rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
     echo -e "${GREEN}  → ビルド開始: ${build_name}${RESET}"
     oc wait --for=condition=complete "$build_name" -n "$RHDH_NAMESPACE" --timeout=1800s || \
