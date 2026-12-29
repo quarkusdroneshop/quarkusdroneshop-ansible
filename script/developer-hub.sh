@@ -172,6 +172,36 @@ _check_db_password_match() {
     echo -e "${GREEN}  → DBパスワードの自動修正が完了しました${RESET}"
 }
 
+# Backstage のマイグレーションのロック表は 1 行のはず。2 行以上あると、ロックを取れず、
+# "MigrationLocked: Migration table is already locked" で、何度再起動しても起動しない。
+# 余分な行 (ロックされていないもの) を消す。消したら 0、消すものが無ければ 1 を返す
+_fix_migration_locks() {
+    local script out
+    # $( ) の中のヒアドキュメントは、macOS の bash 3.2 が読み誤るので、read で受ける
+    read -r -d '' script <<'SH' || true
+export PGPASSWORD="$POSTGRES_PASSWORD"
+q() { psql -U "${PGUSER:-postgres}" -h 127.0.0.1 -Atc "$2" -d "$1" </dev/null; }
+q postgres "select datname from pg_database where datname like 'backstage_plugin_%'" | while read -r d; do
+    q "$d" "select tablename from pg_tables where schemaname='public' and tablename like '%migrations_lock'" | while read -r t; do
+        r=$(q "$d" "delete from public.\"$t\" where is_locked=0 and index > (select min(index) from public.\"$t\")")
+        if [ -n "$r" ] && [ "$r" != "DELETE 0" ]; then echo "$d $t: $r"; fi
+    done
+done
+SH
+    out=$(oc exec -n "$RHDH_NAMESPACE" backstage-psql-developer-hub-0 -- sh -c "$script") || return 1
+    [ -n "$out" ] || return 1
+    echo -e "${YELLOW}  → マイグレーションのロック表の余分な行を削除しました:${RESET}"
+    echo "$out"
+}
+
+# ロールアウトを待つ。失敗したとき、原因がロック表の余分な行なら、消して再起動し、もう一度だけ待つ
+_wait_rhdh_rollout() {
+    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=900s && return 0
+    _fix_migration_locks || return 1
+    oc rollout restart deployment/backstage-developer-hub -n "$RHDH_NAMESPACE"
+    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=900s
+}
+
 # 2.1 の設定を 1.10 の Operator に適用すると、install-dynamic-plugins が CrashLoopBackOff になる。何も変える前に止める
 _check_rhdh21_prereq() {
     local csv db_image
@@ -413,9 +443,7 @@ deploy() {
 
     # ロールアウト完了を待機（imagePullPolicy: Always は developer-hub.yaml で設定済み）
     echo -e "${BLUE}Deploymentのロールアウトを待機中...${RESET}"
-    oc rollout status deployment/backstage-developer-hub \
-        -n "$RHDH_NAMESPACE" \
-        --timeout=900s
+    _wait_rhdh_rollout
 
     # デプロイ後にルートを取得して表示
     ROUTE_HOST=$(oc get route backstage-developer-hub \
