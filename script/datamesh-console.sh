@@ -296,6 +296,9 @@ EOF
             - {name: ${k}, value: \"${!k}\"}"; fi
     done
     # Console が Skupper の Site を読む権限 (SKUPPER_NAMESPACE の namespace が無ければ、飛ばす)
+    # oc apply は、前の配備で入った環境変数を消さないので、1 クラスタ構成では Skupper の値を外す
+    [ "${TOPOLOGY:-multi}" != single ] || ! oc get deploy "$APP" -n "$NS" >/dev/null 2>&1 \
+        || oc set env deploy/"$APP" -n "$NS" SKUPPER_NAMESPACE- SKUPPER_SITE- SKUPPER_UI_URL- >/dev/null
     if [ -n "${SKUPPER_NAMESPACE:-}" ] && oc get ns "$SKUPPER_NAMESPACE" >/dev/null 2>&1; then
         oc apply -n "$SKUPPER_NAMESPACE" -f - <<EOF >/dev/null
 apiVersion: rbac.authorization.k8s.io/v1
