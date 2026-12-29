@@ -37,7 +37,9 @@ o="$(run up -n --site A,B,C)"; rc=$?
 check "single の up の dry-run" test "$rc" = 0
 check "Skupper は使わない" bash -c '! grep -q "skupper deploy" <<<"$1"' _ "$o"
 check "MirrorMaker2 は site-link" grep -q '(B) env SKUPPER_SITE=B .*ocpdeploy.sh site-link' <<<"$o"
-check "AI Agent は飛ばす" grep -q 'aiagent は飛ばします' <<<"$(run up -n --site DH)"
+check "負荷テストツールは実行する" bash -c '! grep -q "gangi は飛ばします" <<<"$1"' _ "$o"
+dh="$(run up -n --site DH)"
+check "AI Agent・GitOps・Gateway も実行する" bash -c '! grep -qE "(aiagent|gitops|gateway|gangi) は飛ばします" <<<"$1"' _ "$dh"
 check "Console は実行する" bash -c '! grep -q "console は飛ばします" <<<"$1"' _ "$o"
 check "データプロダクトは実行する" bash -c '! grep -q "dataproducts は飛ばします" <<<"$1"' _ "$o"
 check "CI/CD は実行する" bash -c '! grep -q "cicd は飛ばします" <<<"$1"' _ "$o"

@@ -98,7 +98,9 @@ apply() {
         if oc get application.argoproj.io "$name" -n "$GITOPS_NS" >/dev/null 2>&1; then
             echo -e "${GREEN}  → Application $name は既にあります (変更しません)${RESET}"
         else
-            oc apply -f "$f" >/dev/null && echo -e "${GREEN}  → Application $name を登録しました${RESET}"
+            # 1 クラスタ構成は、AI Agent の Application が single の overlay を見る
+            local overlay=dev; [ "${TOPOLOGY:-multi}" != single ] || overlay=single
+            sed "s|overlays/dev$|overlays/$overlay|" "$f" | oc apply -f - >/dev/null && echo -e "${GREEN}  → Application $name を登録しました${RESET}"
         fi
     done
 }

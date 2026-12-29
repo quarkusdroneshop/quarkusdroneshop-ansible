@@ -156,7 +156,7 @@ class ServerTest(unittest.TestCase):
             self.assertIn("skupper-link", steps)
             self.assertIn("cicd", steps)
             self.assertIn("console", steps)
-            self.assertNotIn("aiagent", steps)
+            self.assertIn("aiagent", steps)
             self.assertEqual(estimate.parallel_stages(conf), set())
             with self.assertRaises(ValueError):
                 server.write_config({"TOPOLOGY": "bogus"}, path=conf)

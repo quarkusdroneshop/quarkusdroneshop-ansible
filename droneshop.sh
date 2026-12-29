@@ -180,7 +180,7 @@ site_kc()    {
 }
 site_ns() { demo_ns_of "$1"; }   # サイトのアプリの Namespace (script/lib/demo-ns.sh)
 # single でまだ対応していないステージ。アプリとデータプロダクトのリポジトリが Namespace を固定しているもの、DH の機能でサイトに接続するもの
-SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down automation gitops gangi aiagent gateway"
+SINGLE_SKIP_STAGES="skupper-issue skupper-dh skupper-down automation"
 # single の構築と撤去の前提: A・B・C が同じクラスタを指し、工場クラスタ F を使わない
 check_single_config() {
     [ -n "$(site_cfg A API)" ] || die "TOPOLOGY=single では SITE_A_API が必要です (B・C・DH も、この接続先を使います)"
@@ -1026,7 +1026,7 @@ stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 run_plan() {
     if [ "$TOPOLOGY" = single ]; then
         case "$CMD" in up|down|redeploy) check_single_config ;; esac
-        [ "$CMD" != up ] || warn "TOPOLOGY=single は実機で未検証です。AI Agent・負荷テストツールと、Console の受け入れ検査の定義は配備しません"
+        [ "$CMD" != up ] || warn "TOPOLOGY=single は実機で未検証です。Console の受け入れ検査の定義は配備しません"
     fi
     local plan="$1" entry stage spec sites site rc log started=0 ts n_run=0 n_skip=0 done_list=""
     local total=0 idx=0 t0 t1 run_t0 dur limit lock_list="" timings=""

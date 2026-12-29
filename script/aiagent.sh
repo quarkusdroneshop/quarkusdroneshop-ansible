@@ -543,6 +543,10 @@ _mm2_login_and_provision() {
 # secrets.sh に任せる (パスワード入力なし。足りないときだけ作る。作り直しは droneshop.sh secrets apply --rotate)。
 # kubeconfig が無い、またはログインが切れているサイトだけ、従来どおり対話入力にする。
 mm2_tokens() {
+    if [ "${TOPOLOGY:-multi}" = single ]; then
+        echo "1 クラスタ構成は MirrorMaker2 を使わないため、MM2 のトークンは設定しません"
+        return 0
+    fi
     local state="${DRONESHOP_STATE_DIR:-$SCRIPT_DIR/../.droneshop}" letter var kc names="" manual=0 lower
     _mm2_skip=""
     for letter in A B C; do
@@ -1027,6 +1031,8 @@ deploy() {
     local OVERLAY="${1:-dev}"
     _require git oc
 
+    # 1 クラスタ構成は、Namespace と接続先が違う overlay を使う
+    if [ "${TOPOLOGY:-multi}" = single ] && [ "$OVERLAY" = dev ]; then OVERLAY=single; fi
     echo -e "${BLUE}=== AI Agent Platform デプロイ (overlay: ${OVERLAY}) ===${RESET}"
 
     _sync_repo
@@ -1166,7 +1172,7 @@ deploy() {
     # A/B/C の Kafka (AWS ELB) への 9094 の許可 (NetworkPolicy ai-agent-kafka-egress) は、ELB の IP が数日で変わるため
     # git に書かず、script/refresh-kafka-egress.sh が管理する。今の IP を反映し、定期更新の CronJob も入れる。
     # サイトの kubeconfig が無いなど、失敗しても、デプロイは止めない (後で単独で実行できる)。
-    if [ -x "${SCRIPT_DIR}/refresh-kafka-egress.sh" ]; then
+    if [ "${TOPOLOGY:-multi}" != single ] && [ -x "${SCRIPT_DIR}/refresh-kafka-egress.sh" ]; then
         if INSTALL_CRON=1 AI_AGENT_NAMESPACE="${AI_AGENT_NAMESPACE}" "${SCRIPT_DIR}/refresh-kafka-egress.sh" >/dev/null 2>&1; then
             echo -e "${GREEN}  → Kafka (9094) の送信許可を更新し、定期更新 (kafka-egress-refresh) を入れました${RESET}"
         else

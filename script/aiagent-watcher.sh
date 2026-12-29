@@ -94,7 +94,7 @@ d = json.load(sys.stdin)
 c = d["spec"]["template"]["spec"]["containers"][0]
 # NOTE: orchestrator の VLLM_BASE_URL / VLLM_MODEL / VLLM_API_KEY は、Chat 用 LLM (qwen3 等) の接続先なので引き継がない。
 # watcher は解析用の大型モデル (VLLM_DEPLOYMENT) の Service を既定の URL で使う。
-env = [e for e in c.get("env", []) if e["name"].startswith(("ASITE_K8S", "BSITE_K8S", "CSITE_K8S", "DATAMESH_CONSOLE"))]
+env = [e for e in c.get("env", []) if e["name"].startswith(("ASITE_K8S", "BSITE_K8S", "CSITE_K8S", "DATAMESH_CONSOLE")) or e["name"] in ("ASITE_NAMESPACE", "BSITE_NAMESPACE", "CSITE_NAMESPACE")]
 env += [{"name": "WATCHER_USE_LLM", "value": os.environ["USE_LLM"]},
         {"name": "VLLM_NAMESPACE", "value": os.environ["MODEL_NS"]},
         {"name": "VLLM_DEPLOYMENT", "value": os.environ["MODEL_DEPLOY"]},

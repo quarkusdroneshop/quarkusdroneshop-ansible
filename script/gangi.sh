@@ -29,6 +29,7 @@ KC_NS="${KEYCLOAK_NAMESPACE:-keycloak}"
 REALM="${GANGI_REALM:-rhdh}"
 
 source "${SCRIPT_DIR}/lib/colors.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/demo-ns.sh"   # 1 クラスタ構成は、A の Namespace が違う
 
 case "${1:-}" in deploy|status|cleanup) ;; *) echo "使用方法: $0 {deploy|status|cleanup}"; exit 1 ;; esac
 
@@ -39,7 +40,7 @@ source "${SCRIPT_DIR}/lib/cluster-guard.sh"; cluster_guard
 allowed_hosts() {
     local h="${GANGI_ALLOWED_HOSTS:-}"
     if [ -z "$h" ] && [ -n "${SITE_KUBECONFIG_A:-}" ] && [ -f "${SITE_KUBECONFIG_A}" ]; then
-        h="$(KUBECONFIG="$SITE_KUBECONFIG_A" oc get route web -n "${DEMO_NS:-quarkusdroneshop-demo}" -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+        h="$(KUBECONFIG="$SITE_KUBECONFIG_A" oc get route web -n "$(demo_ns_of A)" -o jsonpath='{.spec.host}' 2>/dev/null || true)"
     fi
     [ -n "$h" ] || h="$(oc get configmap "$APP" -n "$NS" -o jsonpath='{.data.GANGI_ALLOWED_HOSTS}' 2>/dev/null || true)"
     echo "${h:--}"
