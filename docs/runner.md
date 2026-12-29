@@ -132,6 +132,41 @@ A・B・C と DH を、1 つの OpenShift クラスタに作る手順です。�
 | 工場クラスタ F | 使えない (`SITE_F_API` は空にする。模擬工場は B の Namespace で動く) |
 | Console の受け入れ検査 | 定義を配備しない |
 
+**使う Namespace**
+
+構築の途中で、次の Namespace を使います。該当するステージを実行すると作られます。
+
+| Namespace | 内容 |
+|---|---|
+| `quarkusdroneshop-demo-a` | 受注 (web、counter)、Kafka などの基盤 |
+| `quarkusdroneshop-demo-b` | 生産管理、製造、在庫、模擬工場 |
+| `quarkusdroneshop-demo-c` | 本部 (homeoffice、homecustomer-ui) |
+| `quarkusdroneshop-cicd` | アプリの Pipeline |
+| `quarkusdroneshop-rhdh` | Developer Hub |
+| `openmetadata` | OpenMetadata |
+| `datamesh-console` | Datamesh Console |
+| `ai-agent-platform`、`ai-agent-cicd` | AI Agent と、その Pipeline |
+| `keycloak` | 認証 |
+| `openshift-operators` | クラスタ全体の Operator (AMQ Streams、Crunchy Postgres など) |
+| `openshift-gitops`、`openshift-pipelines` | Argo CD、Tekton |
+| `openshift-serverless`、`knative-serving`、`knative-serving-ingress`、`knative-eventing` | Serverless |
+| `openshift-user-workload-monitoring` | 監視 |
+| `openshift-nfd`、`nvidia-gpu-operator` | GPU の Operator |
+| `redhat-ods-operator`、`redhat-ods-applications`、`redhat-ods-monitoring` | OpenShift AI |
+| `rhdh-operator` | Developer Hub の Operator |
+| `cert-manager`、`cert-manager-operator` | 証明書 |
+| `open-cluster-management` | ACM |
+
+任意の機能を使うときは、次も使います。
+
+| Namespace | 使うとき |
+|---|---|
+| `ai-model-serving` | GPU でモデルを動かす |
+| `connectivitylink` | MCP の Gateway を作る |
+| `gangi` | Gangi (負荷テスト) を配備する |
+
+OpenShift が最初から持つ Namespace は、含めていません。Operator が自動で作る Namespace が、ほかに増えることがあります。
+
 **クラスタを作り直したとき:** 「接続先」の API URL を新しいものに変えて、ログインし直します。B・C・DH の接続情報は、次に実行したときに、新しいもので上書きします。
 
 **端末で実行する場合:** `clusters.env` に `TOPOLOGY=single` と `SITE_A_API` を書いて、次を実行します。
