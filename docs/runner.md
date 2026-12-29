@@ -70,7 +70,7 @@ python3 webui/server.py
 
 ### 3.1 他のリポジトリを取得する
 
-構築では、`quarkusdroneshop-ansible` の隣 (同じ親フォルダ) にある次のリポジトリも使います。
+構築では、`quarkusdroneshop-ansible` の他のプロジェクトを同じディレクトリ (同じ親フォルダ) にある次のリポジトリも使います。
 
 | フォルダ | 使う処理 |
 |---|---|
@@ -87,7 +87,7 @@ Runner の画面で設定と「構築 (up)」を実行するだけでは、取�
 ./runner.sh host repos
 ```
 
-- 隣に無いものだけを、確認してから clone します。確認を省くときは `./runner.sh host repos --yes` です。
+- 無いものだけを、確認してから clone します。確認を省くときは `./runner.sh host repos --yes` です。
 - すでにあるフォルダは変えません (`pull` もブランチの切り替えもしません)。更新は、各フォルダで行ってください。
 - fork を使う場合は、`clusters.env` の `REPO_URL_<フォルダ名を大文字にし、- を _ にした名前>` で URL を変えます (例: `REPO_URL_DATAMESH_CONSOLE`)。
 - `./droneshop.sh init` を使う場合は、最後に同じ取得を行います。
