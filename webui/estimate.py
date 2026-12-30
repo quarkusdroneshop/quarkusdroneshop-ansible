@@ -69,7 +69,10 @@ def parallel_stages(config):
         conf = Path(config).read_text(encoding="utf-8")
     except OSError:
         return set()
-    if _setting(conf, "PARALLEL") != "1" or _setting(conf, "TOPOLOGY") == "single":  # single は並行しない
+    if _setting(conf, "PARALLEL") != "1":
+        return set()
+    # single で並行する platform と cicd は、最初のサイトを先に済ませるので、順番として数える
+    if _setting(conf, "TOPOLOGY") == "single":
         return set()
     # 最初のサイトを先に済ませるステージ (platform) は、順番として数える (目安は、長めに出る)
     stages = set((_setting(conf, "PARALLEL_STAGES") or "monitoring operators disk platform skupper-issue cicd factory-prepare").split())

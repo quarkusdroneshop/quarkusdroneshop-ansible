@@ -128,7 +128,7 @@ A・B・C と DH を、1 つの OpenShift クラスタに作る手順です。�
 | サイト間の接続 | Skupper は使わず、クラスタ内の Service でつなぐ |
 | 飛ばすステージ | `skupper-issue`、`skupper-dh`、`automation` (ステージの一覧に取り消し線が付く) |
 | `skupper-link` | MirrorMaker2 の設定だけを行う |
-| 並行実行 | しない (「サイトの並行実行」は無効) |
+| 並行実行 | 「サイトの並行実行」を 1 にすると、`platform` と `cicd` だけ、A のあとに B と C を並行して実行する |
 | Operator | AMQ Streams と Crunchy Postgres は、クラスタ全体に 1 組 |
 | 工場クラスタ F | 使えない (`SITE_F_API` は空にする。模擬工場は B の Namespace で動く) |
 | Console の受け入れ検査 | 定義を配備しない |
@@ -258,7 +258,7 @@ multi に戻すときは、「⚙ 設定」の「構成」で、クラスタ構�
 
 ### サイトの並行実行と、時間の調べ方
 
-- 「設定」の「サイトの並行実行」を 1 にする (`clusters.env` の `PARALLEL=1`) と、`monitoring` と `operators` は、サイトを並行して実行します。画面の行の先頭に `[A]` のようにサイトが付きます。失敗があっても、ほかのサイトの終了を待ってから止まります。
+- 「設定」の「サイトの並行実行」を 1 にする (`clusters.env` の `PARALLEL=1`) と、`monitoring` と `operators` などは、サイトを並行して実行します (1 クラスタ構成は `platform` と `cicd` だけ)。画面の行の先頭に `[A]` のようにサイトが付きます。失敗があっても、ほかのサイトの終了を待ってから止まります。
 - 各ステージのログと同じ場所に、行の先頭に時刻を付けた `<時刻>-<ステージ>-<サイト>.timed.log` が残ります。時間のかかる処理を調べるときに使います。
 
 ![ステージの一覧](images/runner/08-stages.png)

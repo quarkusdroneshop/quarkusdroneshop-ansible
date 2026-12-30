@@ -147,8 +147,12 @@ fi
 : "${PARALLEL_STAGES:=monitoring operators disk platform skupper-issue cicd factory-prepare}"
 # 並行するステージのうち、最初のサイトを先に済ませるもの (platform は、B と C が、A の作る仮名化の鍵を読む)
 : "${PARALLEL_FIRST_STAGES:=platform}"
-# single は、サイトが同じクラスタを使うので、並行実行しない
-[ "${TOPOLOGY:-multi}" != single ] || PARALLEL=0
+# single は、サイトが同じクラスタを使うので、並行するステージを絞り、共有するもの (CICD の Namespace、Operator の設定) は
+# 最初のサイト (A) が先に作る。効果が無い、または確かめていないステージは、順番のまま
+if [ "${TOPOLOGY:-multi}" = single ]; then
+    PARALLEL_STAGES="${SINGLE_PARALLEL_STAGES-platform cicd}"
+    PARALLEL_FIRST_STAGES="platform cicd"
+fi
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
 : "${ENABLE_GPU:=0}"     # 1 で、up の gpu ステージが、Qwen4 の GPU を確保する (米国 → APAC。課金が始まる)
