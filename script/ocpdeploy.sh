@@ -337,6 +337,34 @@ _drop_droneshop_config() {
     '
 }
 
+# 1 クラスタ構成は、全アプリの Pipeline が同じクラスタで同時に動く。RWO の maven-cache-pvc を共有すると、
+# キャッシュと作業用の PVC が別のノードに付き、タスクがどのノードでも動けないまま時間切れになるので、アプリごとに分ける。
+_split_maven_cache() { # <app>  (標準入力の manifest を、書き換えて出力する)
+    [ "${TOPOLOGY:-multi}" = single ] || { cat; return; }
+    local manifest
+    manifest="$(cat)"
+    if ! printf '%s\n' "$manifest" | grep -q 'claimName: maven-cache-pvc'; then
+        printf '%s\n' "$manifest"; return
+    fi
+    printf '%s\n' "$manifest" | sed "s/claimName: maven-cache-pvc[[:space:]]*$/claimName: maven-cache-$1-pvc/"
+    cat <<PVC
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: maven-cache-$1-pvc
+  namespace: ${CICD_NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: quarkusdroneshop
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+PVC
+}
+
 _wait_pipeline_sa() {
     local i
     for i in $(seq 1 "${PIPELINE_SA_TRIES:-60}"); do
@@ -452,14 +480,14 @@ pipeline_deploy() {
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
         oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
         oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
-        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _pin_pvc_zone | oc apply -f -
+        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _split_maven_cache "$app" | _pin_pvc_zone | oc apply -f -
         # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
         # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
         sleep 8
         if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
             echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
             oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
-            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _pin_pvc_zone | oc apply -f -
+            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _split_maven_cache "$app" | _pin_pvc_zone | oc apply -f -
         fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン

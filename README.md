@@ -589,6 +589,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_operators_provision.sh` | Operator の導入 (`operators` ステージ) |
 | `test_disk_stage.sh` | ディスク拡張 (`disk` ステージ) |
 | `test_single_parallel.sh` | 1 クラスタ構成で並行するステージと、DH の Operator をまとめて入れること |
+| `test_split_maven_cache.sh` | 1 クラスタ構成で、Maven のキャッシュ PVC をアプリごとに分けること (共有すると、同時に動く Pipeline が待ち合って時間切れになる) |
 | `test_skip_redundant.sh` | 不要な Pod 上限の引き上げと、single の重複するディスク確認を飛ばすこと |
 | `test_volume_slots.sh` | 1 クラスタ構成の、ボリュームの接続枠の確認 |
 | `test_single_kubeconfig_share.sh` | 1 クラスタ構成の kubeconfig の写し (現在の Namespace を変えない) |
