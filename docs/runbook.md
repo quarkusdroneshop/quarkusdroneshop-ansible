@@ -316,8 +316,8 @@ Pipeline は `quarkusdroneshop-cicd` プロジェクトに投入されます。�
 - **`platform` は直列実行**: `source.env` と podman イメージ名を共有するため、サイトの並列実行はできません。
 - **トークンの扱い**: `oc login --token` のトークンは実行中のプロセス引数に現れます (既存スクリプトと同じ)。
   `source.env` には生のトークンが書き込まれます (`.gitignore` 済み)。
-- **Ansible**: ルート直下の `tasks/` `defaults/` は Role として `ansible-galaxy install git+...` から使われるため、
-  構成は変更していません。Skupper・データプロダクト・RHDH は Mac のローカルツール前提のためシェルのままです。
+- **Ansible**: `platform` ステージは、手元の `tasks/` `templates/` などを Role として使います (push していない修正も効きます)。
+  GitHub の版を使うときは `ROLE_SOURCE=git` を指定します。ルート直下の構成は、Role のままにしています。Skupper・データプロダクト・RHDH は Mac のローカルツール前提のためシェルのままです。
 
 ## 8. 個別スクリプトの直接実行
 

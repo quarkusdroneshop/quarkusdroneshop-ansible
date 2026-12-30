@@ -29,6 +29,26 @@ function usage() {
 # 一時ファイルの置き場所。サイトを並行して動かすときは、PLATFORM_TMP でサイトごとに分ける
 TMPD="${PLATFORM_TMP:-/tmp}"
 
+# ロールを入れる。このスクリプトがあるリポジトリ (tasks/ など) を、そのまま使う。
+# GitHub から取り直すと、手元の修正が push するまで効かず、playbooks/ やシェルと版が混ざる。
+# ROLE_SOURCE=git で、GitHub から取る (DEVELOPMENT=true は dev ブランチ)。手元にロールが無いときも、GitHub から取る
+function install_role(){
+  local src url="git+https://github.com/quarkusdroneshop/quarkusdroneshop-ansible.git" dest d
+  src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  if [ "${ROLE_SOURCE:-local}" = git ] || [ ! -f "$src/tasks/main.yml" ]; then
+    [ "${DEVELOPMENT:-}" != true ] || url="$url,dev"
+    echo "ロールを GitHub から取得します"
+    ${USE_SUDO} ansible-galaxy install --force "$url"
+    return
+  fi
+  dest="$(${USE_SUDO} sh -c 'echo "$HOME"')/.ansible/roles/quarkusdroneshop-ansible"
+  echo "手元のロールを使います: $src"
+  ${USE_SUDO} rm -rf "$dest" && ${USE_SUDO} mkdir -p "$dest" || return 1
+  for d in defaults files handlers meta tasks templates vars; do
+    [ ! -d "$src/$d" ] || ${USE_SUDO} cp -R "$src/$d" "$dest/" || return 1
+  done
+}
+
 function configure-ansible-and-playbooks(){
   echo "Check if community.kubernetes exists"
   if [ ! -d ~/.ansible/collections/ansible_collections/community/kubernetes ] || [ ! -d /root/.ansible/collections/ansible_collections/community/kubernetes ];
@@ -55,23 +75,12 @@ function configure-ansible-and-playbooks(){
   fi 
   
 
-  if [[ $DEVELOPMENT == "false" ]] || [[ -z $DEVELOPMENT ]];
-  then
-    ${USE_SUDO} rm -rf ${ROLE_LOC}
-    ${USE_SUDO} ansible-galaxy install --force git+https://github.com/quarkusdroneshop/quarkusdroneshop-ansible.git
-    echo "****************"
-    echo "Start Deployment"
-    echo "****************"
-  elif  [ $DEVELOPMENT == "true" ];
-  then 
-    ${USE_SUDO} rm -rf ${ROLE_LOC}
-    ${USE_SUDO} ansible-galaxy install --force git+https://github.com/quarkusdroneshop/quarkusdroneshop-ansible.git,dev
-    echo "****************"
-    echo " Start Deployment "
-    echo " DEVELOPMENT MODE "
-    echo "****************"
-    DEVMOD="-vv"
-  fi 
+  ${USE_SUDO} rm -rf ${ROLE_LOC}
+  install_role || exit $?
+  if [[ $DEVELOPMENT == "true" ]]; then DEVMOD="-vv"; fi
+  echo "****************"
+  echo "Start Deployment"
+  echo "****************"
   
   checkpipmodules
   echo "${USE_SUDO} ansible-playbook  ${TMPD}/deploy-quarkus-shop.yml -t $(cat ${TMPD}/tags) --extra-vars delete_deployment=${DESTROY} ${DEVMOD}"
