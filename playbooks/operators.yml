@@ -46,6 +46,7 @@
       loop_control:
         loop_var: op
         label: "{{ op.name }}"
+      when: op.switch is not defined or lookup('env', op.switch) != '0'
 
     - name: 適用した Operator の完了を待つ
       ansible.builtin.include_tasks: operator-wait.yml

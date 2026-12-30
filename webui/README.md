@@ -65,7 +65,7 @@ python3 webui/server.py      # http://127.0.0.1:8765 (PORT で変更)
 
 ### プラットフォーム タブ (source.env)
 
-`source.env` は、`platform` ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。画面で変えられるのは、`ACM_WORKLOADS`・`AMQ_STREAMS`・`CONFIGURE_POSTGRES` (y/n)、`DELETE_DEPLOYMENT` (true/false)、`DEBUG` (`-v`〜`-vvvvv`) だけです。
+`source.env` は、`platform` ステージが、ロール (AMQ Streams・Crunchy PostgreSQL など) を podman で動かすときに渡すフラグです。画面で変えられるのは、`AMQ_STREAMS`・`CONFIGURE_POSTGRES` (y/n)、`DELETE_DEPLOYMENT` (true/false)、`DEBUG` (`-v`〜`-vvvvv`) だけです。
 
 - `CLUSTER_DOMAIN_NAME` と `TOKEN` は、`script/ocpdeploy.sh setup` が自動で書くので、画面では **読まず・返さず・書きません**。
 - 保存は、変えた行だけです。ほかの行はそのまま残し、変更前を `source.env.bak` に残します (権限 600)。引用符は付けません (`--env-file` が、そのまま読むため)。

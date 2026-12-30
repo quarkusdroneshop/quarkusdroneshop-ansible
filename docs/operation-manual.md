@@ -341,7 +341,6 @@ Kafka・Postgres・Operator は止めません。
 |---|---|
 | `AMQ_STREAMS` | Kafka (AMQ Streams) を入れる (y/n) |
 | `CONFIGURE_POSTGRES` | Postgres を設定する (y/n) |
-| `ACM_WORKLOADS` | ACM のワークロード (y/n) |
 | `DELETE_DEPLOYMENT` | `true` だと、削除モード |
 | `DEBUG` | Ansible の詳細度 (`-v` 〜 `-vvvvv`) |
 

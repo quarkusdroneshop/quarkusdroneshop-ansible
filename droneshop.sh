@@ -152,6 +152,15 @@ fi
 : "${ENABLE_AIAGENT:=1}"
 : "${ENABLE_VLLM:=0}"   # 使うときだけ ENABLE_VLLM=1
 : "${ENABLE_GPU:=0}"     # 1 で、up の gpu ステージが、Qwen4 の GPU を確保する (米国 → APAC。課金が始まる)
+# Operator の切り替え (vars/operators.yml の switch)。0 は入れない (入っているものは消さない)。
+# Serverless と ACM は、構築の中で使う処理が無いので、既定は入れない。ほかは、使う機能の設定に合わせる
+: "${ENABLE_SERVERLESS:=0}"
+: "${ENABLE_ACM:=0}"     # script/acmdeploy.sh を使うときだけ 1
+if [ -z "${ENABLE_GPU_OPERATORS:-}" ]; then
+    ENABLE_GPU_OPERATORS=0; { [ "$ENABLE_GPU" = 1 ] || [ "$ENABLE_VLLM" = 1 ]; } && ENABLE_GPU_OPERATORS=1
+fi
+: "${ENABLE_RHOAI:=$ENABLE_AIAGENT}"
+: "${ENABLE_CONNECTIVITY_LINK:=${ENABLE_MCP_GATEWAY:-0}}"
 
 # ----------------------------------------------------------------------------
 # サイト関連ヘルパー
@@ -611,7 +620,10 @@ do_stage() {
         # Operator の導入は、すべて Ansible (playbooks/operators.yml。一覧は vars/operators.yml)。シェルの各ステージは、入っているかを確かめるだけ
         operators)
             command -v ansible-playbook >/dev/null 2>&1 || die "ansible-playbook がありません。Ansible を入れてください (operators ステージは Ansible で Operator を入れます)"
-            in_site "$site" env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False ansible-playbook "$ROOT_DIR/playbooks/operators.yml" -e "site=$site" || return 1
+            in_site "$site" env ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False \
+                ENABLE_SERVERLESS="$ENABLE_SERVERLESS" ENABLE_ACM="$ENABLE_ACM" ENABLE_GPU_OPERATORS="$ENABLE_GPU_OPERATORS" \
+                ENABLE_RHOAI="$ENABLE_RHOAI" ENABLE_CONNECTIVITY_LINK="$ENABLE_CONNECTIVITY_LINK" \
+                ansible-playbook "$ROOT_DIR/playbooks/operators.yml" -e "site=$site" || return 1
             # Kafka Console の監視対象。1 クラスタ構成は、指定が無ければ 3 サイトの Namespace
             local watch="${CONSOLE_WATCH_NAMESPACES:-}"
             [ -n "$watch" ] || [ "${TOPOLOGY:-multi}" != single ] || watch="openshift-operators,$(site_ns A),$(site_ns B),$(site_ns C)"

@@ -56,6 +56,11 @@ CONFIG_VARS = {
     "ENABLE_VLLM": ("vLLM / GPU を構築する (1/0)", r"[01]"),
     "ENABLE_GPU": ("GPU を確保する (1/0。課金が始まる)", r"[01]"),
     "ENSURE_HOURS": ("GPU の自動終了までの時間", r"[0-9]{1,2}"),
+    "ENABLE_SERVERLESS": ("Serverless の Operator を入れる (1/0)", r"[01]|"),
+    "ENABLE_ACM": ("ACM の Operator を入れる (1/0)", r"[01]|"),
+    "ENABLE_GPU_OPERATORS": ("NFD と NVIDIA GPU の Operator を入れる (1/0)", r"[01]|"),
+    "ENABLE_RHOAI": ("OpenShift AI と前提の Operator を入れる (1/0)", r"[01]|"),
+    "ENABLE_CONNECTIVITY_LINK": ("Connectivity Link の Operator を入れる (1/0)", r"[01]|"),
     "BUILD_IMAGES": ("ローカルソースからイメージをビルドする (1/0)", r"[01]"),
     "APPS_A": ("A サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
     "APPS_B": ("B サイトのアプリ", r"[a-z0-9-]+( [a-z0-9-]+){0,9}"),
@@ -75,6 +80,11 @@ CONFIG_HINTS = {
     "CONSOLE_WATCH_NAMESPACES": ("", "自動", "Kafka Console の Operator が監視する Namespace。空なら、1 クラスタ構成は openshift-operators と 3 サイトの Namespace、複数クラスタ構成は変えません。operators ステージで反映します。"),
     "ENABLE_AIAGENT": ("1", "1", "1: up で AI Agent Platform もデプロイする。0: 飛ばす。"),
     "ENABLE_MCP_GATEWAY": ("0", "0", "1: up の gateway ステージが、MCP の入口を作ります。インターネットに公開され、デフォルトの証明書と秘密鍵をコピーします。"),
+    "ENABLE_SERVERLESS": ("0", "0", "構築の中では使っていません。Knative を試すときは 1。"),
+    "ENABLE_ACM": ("0", "0", "script/acmdeploy.sh で複数クラスタを管理するときは 1。"),
+    "ENABLE_GPU_OPERATORS": ("", "ENABLE_GPU か ENABLE_VLLM が 1 なら入れる", "DH に NFD と NVIDIA GPU Operator を入れます。"),
+    "ENABLE_RHOAI": ("", "ENABLE_AIAGENT と同じ", "DH に OpenShift AI、cert-manager、Service Mesh 3 を入れます。0 にすると aiagent ステージは失敗します。"),
+    "ENABLE_CONNECTIVITY_LINK": ("", "ENABLE_MCP_GATEWAY と同じ", "DH に Connectivity Link を入れます (gateway ステージが使います)。"),
     "ENABLE_VLLM": ("0", "0", "1: 旧来の vLLM (GPU ノードの Qwen3) をデプロイする。通常は 0 のままです (Qwen3 は廃止)。"),
     "ENABLE_GPU": ("0", "0", "1: up の gpu ステージが、Qwen4 用の GPU (EC2) を確保します。課金が始まるので、必要なときだけ 1 にします。"),
     "ENSURE_HOURS": ("4", "4", "確保した GPU が、自動で終了するまでの時間 (時間単位、整数)。ENABLE_GPU=1 のときだけ効きます。"),
@@ -431,14 +441,12 @@ def check_aws(site):
 # CLUSTER_DOMAIN_NAME と TOKEN は、script/ocpdeploy.sh setup が自動で書くので、画面では扱わない (読まない・返さない)
 SOURCE_ENV = Path(os.environ.get("DRONESHOP_SOURCE_ENV", ROOT / "source.env"))
 SOURCE_VARS = {
-    "ACM_WORKLOADS": ("ACM のワークロードを入れる", r"[yn]"),
     "AMQ_STREAMS": ("AMQ Streams (Kafka) を入れる", r"[yn]"),
     "CONFIGURE_POSTGRES": ("Crunchy PostgreSQL を設定する", r"[yn]"),
     "DELETE_DEPLOYMENT": ("デプロイを削除する (通常は false)", r"true|false"),
     "DEBUG": ("ansible-playbook の詳細表示", r"-v{1,5}"),
 }
 SOURCE_HINTS = {
-    "ACM_WORKLOADS": ("y", "(行が無ければ、ロールの既定)", "y: Advanced Cluster Management 向けのワークロードも入れる。n: 入れない。"),
     "AMQ_STREAMS": ("y", "y", "y: platform ステージが、AMQ Streams Operator を入れる。A・B・C は、y のままにします。"),
     "CONFIGURE_POSTGRES": ("y", "y", "y: Crunchy PostgreSQL Operator を入れて、設定する。"),
     "DELETE_DEPLOYMENT": ("false", "false", "true にすると、ロールが、デプロイしたものを削除します。通常は false のままです。"),

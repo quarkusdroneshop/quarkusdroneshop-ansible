@@ -150,7 +150,7 @@ SITE_A_TOKEN=sha256~...        # または SITE_A_USER / SITE_A_PASSWORD
 | 1 | `login` | 全サイト | `oc login` |
 | 2 | `disk` | 全サイト | `node-disk-expand.sh` (`DISK_SIZE_GB` を指定したとき、各ノードのルートディスク (EBS) を、その GiB まで広げる。足りていれば何もしない。未設定、または AWS の認証情報 (`SITE_<X>_AWS_PROFILE` / `AWS_PROFILE` / `AWS_ACCESS_KEY_ID`) が無いサイトは、警告して飛ばす。EBS は、拡張から約 6 時間は再変更できない) |
 | 3 | `monitoring` | 全サイト | `monitoring-retention.sh` (Prometheus の保持を 3 日・5GB に絞る。既存の `cluster-monitoring-config` は他の設定を残してマージ。冪等。Pod が作り直され、メトリクス履歴は消える) |
-| 4 | `operators` | 全サイト | `ansible-playbook playbooks/operators.yml -e site=<サイト>` (Operator の導入は、すべて Ansible。一覧は `vars/operators.yml`: GitOps・Skupper は A,B,C,DH / Pipelines・Flink・Serverless (Knative) は A,B,C / DH だけ: Pipelines (Subscription のみ)・Streams for Apache Kafka・同 Console・Crunchy Postgres・Keycloak (RHBK)・Developer Hub (RHDH)・Connectivity Link・ACM・NFD・NVIDIA GPU・RHOAI (ACM・NFD・GPU の channel は、カタログの既定)。A,B,C の AMQ Streams・Crunchy は、`platform` ステージが Ansible のロール (podman) で入れる。CRD と CSV が揃うまで待つ。導入済みなら何もしない。KnativeServing などの CR と、TektonConfig は作らない。`down` でも Operator は残す。ほかの Operator は、順に移す) |
+| 4 | `operators` | 全サイト | `ansible-playbook playbooks/operators.yml -e site=<サイト>` (Operator の導入は、すべて Ansible。一覧と切り替えの設定 (`ENABLE_ACM` など。README 参照) は `vars/operators.yml`: GitOps・Skupper は A,B,C,DH / Pipelines・Flink・Serverless (Knative) は A,B,C / DH だけ: Pipelines (Subscription のみ)・Streams for Apache Kafka・同 Console・Crunchy Postgres・Keycloak (RHBK)・Developer Hub (RHDH)・Connectivity Link・ACM・NFD・NVIDIA GPU・RHOAI (ACM・NFD・GPU の channel は、カタログの既定)。A,B,C の AMQ Streams・Crunchy は、`platform` ステージが Ansible のロール (podman) で入れる。CRD と CSV が揃うまで待つ。導入済みなら何もしない。KnativeServing などの CR と、TektonConfig は作らない。`down` でも Operator は残す。ほかの Operator は、順に移す) |
 | 5 | `rhdh-setup` | DH | `developer-hub.sh setup` |
 | 6 | `keycloak` | `KEYCLOAK_SITES` | `developer-hub.sh keycloak` (構築済みならスキップ) |
 | 7 | `platform` | A,B,C | `ocpdeploy.sh setup` (AMQ Streams / Crunchy Postgres / Tekton の設定 / Flink・MinIO・Trino。Skupper・Tekton・Flink の Operator は、`operators` ステージで入れ済みのものを使う) |
@@ -183,7 +183,7 @@ Application に反映します (通れば自動で Sync、通らなければ人�
 新しいクラスターでは、本番の Deployment は、最初の Sync で Git の定義から作られます (`oc new-app` で作った Deployment の引き継ぎは要りません)。
 最初の PipelineRun で品質ゲートが通らなかったときは、Application が OutOfSync のままなので、人が Argo CD の画面で Sync してください。
 DH の `gitops` ステージ (最後) は、DH の Application (`datamesh-console` など) 用で、そのまま残っています。
-Ansible だけで構築する場合は、`tasks/gitops-install.yml` (タグ `gitops`) が Operator とラベルまでを入れます。RBAC と Application は、シェル側です。
+Operator は `operators` ステージ、ラベル・RBAC・Application はシェル側が作ります。
 `down` では、`gitops-setup-down` がアプリの Application を消します (Operator は残します)。確認: `./tests/test_gitops_provision.sh`
 (偽の `oc` を使い、実クラスターには触れません。新規構築で通ることは、次回の構築まで確認できていません)。
 

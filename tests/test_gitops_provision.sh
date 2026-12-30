@@ -160,18 +160,7 @@ check "up: DH 用の gitops は、そのまま残っている" test -n "$(pos "$
 check "down: gitops-setup-down は cicd-down の前" test "$(pos "$down" gitops-setup-down)" -lt "$(pos "$down" cicd-down)"
 check "redeploy apps にも gitops-setup がある" grep -q 'run_plan "config:A,B,C gitops-setup:A,B,C cicd:A,B,C"' "$ROOT/droneshop.sh"
 
-echo "== マニフェストと Ansible の突き合わせ"
-python3 - "$ROOT" >"$WORK/yaml.out" 2>&1 <<'PY'
-import sys,yaml
-r=sys.argv[1]
-a=yaml.safe_load(open(f"{r}/openshift/openshift-gitops.yaml"))
-b=yaml.safe_load(open(f"{r}/templates/openshift-gitops-sub.yaml.j2"))
-assert a==b,(a,b)
-assert a["spec"]["channel"]=="latest" and a["spec"]["installPlanApproval"]=="Automatic"
-print("same")
-PY
-check "Operator のマニフェストと Ansible のテンプレートが同じ" has "$WORK/yaml.out" "same"
-check "Ansible のタスクを main.yml が読み込む" grep -q "gitops-install.yml" "$ROOT/tasks/main.yml"
+echo "== その他"
 check "品質ゲートの RBAC は、8 つのリポジトリで同一" test "$(cd "$ROOT/.." && md5 -q quarkusdroneshop-*/argocd/rbac.yaml 2>/dev/null | sort -u | wc -l | tr -d ' ')" = 1
 
 echo

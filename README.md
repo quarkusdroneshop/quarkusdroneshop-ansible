@@ -270,6 +270,16 @@ ansible-playbook playbooks/operators.yml -e site=DH     # A / B / C / DH
 | A・B・C | GitOps・Pipelines・Skupper・Flink・Serverless (Knative) |
 | DH | GitOps・Skupper・Pipelines (Subscription のみ)・AMQ Streams・同 Console・Crunchy・Keycloak (RHBK)・Developer Hub (RHDH)・Connectivity Link・ACM・NFD・NVIDIA GPU・RHOAI |
 
+次の Operator は、環境変数 (`clusters.env` か Runner の設定) で切り替えます。`0` は入れないだけで、入っているものは消しません。
+
+| 設定 | Operator | 既定 |
+|---|---|---|
+| `ENABLE_SERVERLESS` | Serverless (Knative) | 入れない |
+| `ENABLE_ACM` | ACM | 入れない |
+| `ENABLE_GPU_OPERATORS` | NFD・NVIDIA GPU | `ENABLE_GPU` か `ENABLE_VLLM` が 1 なら入れる |
+| `ENABLE_RHOAI` | RHOAI・cert-manager・Service Mesh 3 | `ENABLE_AIAGENT` と同じ |
+| `ENABLE_CONNECTIVITY_LINK` | Connectivity Link | `ENABLE_MCP_GATEWAY` と同じ |
+
 channel は、マニフェストの値のほか、`channel_from_catalog` を書くと、PackageManifest の既定を使います (ACM・NFD・GPU)。Kafka や DataScienceCluster などの CR は、各シェルが作ります。
 
 ### `tasks/main.yml` — ロールのタスクフロー (`platform` ステージ)
@@ -277,11 +287,10 @@ channel は、マニフェストの値のほか、`channel_from_catalog` を書�
 ```
 1. クラスタログイン
 2. プロジェクト作成 (quarkusdroneshop-demo)
-3. OpenShift GitOps / Serverless のインストール (タグ gitops / serverless)
-4. AMQ Streams インストール (Kafka・Topic・Console・Apicurio Registry)
-5. Crunchy Postgres Operator インストール
-6. PostgreSQL データベース設定
-7. DB ウォッチドッグ CronJob デプロイ
+3. AMQ Streams インストール (Kafka・Topic・Console・Apicurio Registry)
+4. Crunchy Postgres Operator インストール
+5. PostgreSQL データベース設定
+6. DB ウォッチドッグ CronJob デプロイ
 ```
 
 ---

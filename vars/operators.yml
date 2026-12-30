@@ -13,6 +13,7 @@
 #                 空 (書かない) のときは、subscription があれば、導入済みとする
 #   channel_from_catalog  PackageManifest の名前。書くと、その defaultChannel を、Subscription の channel にする (マニフェストの channel は、仮の値)
 #   sites         入れるサイト (A / B / C / DH)
+#   switch        書くと、この環境変数が 0 のときは入れない (droneshop.sh が 0/1 を渡す。未設定なら入れる)。入っているものは消さない
 operators:
   - name: OpenShift GitOps (Argo CD)
     manifest: openshift/openshift-gitops.yaml
@@ -45,6 +46,7 @@ operators:
     sites: [A, B, C]
 
   - name: OpenShift Serverless (Knative)
+    switch: ENABLE_SERVERLESS
     manifest: openshift/openshift-serverless.yaml
     csv_namespace: openshift-serverless
     csv_prefix: serverless-operator
@@ -104,6 +106,7 @@ operators:
     sites: [DH]
 
   - name: Red Hat Connectivity Link (rhcl)
+    switch: ENABLE_CONNECTIVITY_LINK
     manifest: openshift/connectivitylink-operator.yaml
     csv_namespace: openshift-operators
     subscription: rhcl-operator
@@ -112,6 +115,7 @@ operators:
 
   # ---- DH (段階 2c: ACM・GPU・RHOAI)。channel_from_catalog: PackageManifest の defaultChannel を、Subscription の channel にする ----
   - name: Red Hat Advanced Cluster Management (ACM)
+    switch: ENABLE_ACM
     manifest: openshift/acm-operator.yaml
     namespaces: [open-cluster-management]
     csv_namespace: open-cluster-management
@@ -121,6 +125,7 @@ operators:
     sites: [DH]
 
   - name: Node Feature Discovery (NFD)
+    switch: ENABLE_GPU_OPERATORS
     manifest: openshift/nfd-operator.yaml
     namespaces: [openshift-nfd]
     csv_namespace: openshift-nfd
@@ -130,6 +135,7 @@ operators:
     sites: [DH]
 
   - name: NVIDIA GPU Operator
+    switch: ENABLE_GPU_OPERATORS
     manifest: openshift/nvidia-gpu-operator.yaml
     namespaces: [nvidia-gpu-operator]
     csv_namespace: nvidia-gpu-operator
@@ -139,6 +145,7 @@ operators:
     sites: [DH]
 
   - name: cert-manager (RHOAI 3 の KServe の前提)
+    switch: ENABLE_RHOAI
     manifest: openshift/cert-manager-operator.yaml
     namespaces: [cert-manager-operator]
     csv_namespace: cert-manager-operator
@@ -147,6 +154,7 @@ operators:
     sites: [DH]
 
   - name: OpenShift Service Mesh 3 (RHOAI 3 の KServe の前提)
+    switch: ENABLE_RHOAI
     manifest: openshift/servicemesh3-operator.yaml
     csv_namespace: openshift-operators
     subscription: servicemeshoperator3
@@ -154,6 +162,7 @@ operators:
     sites: [DH]
 
   - name: Red Hat OpenShift AI (RHOAI)
+    switch: ENABLE_RHOAI
     manifest: openshift/rhoai-operator.yaml
     namespaces: [redhat-ods-operator]
     csv_namespace: redhat-ods-operator
