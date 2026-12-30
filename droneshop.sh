@@ -188,8 +188,10 @@ check_single_config() {
 }
 # single: A の接続情報を、B・C・DH の kubeconfig に写す。A が、いまの SITE_A_API にログインしているときだけ。
 # 前のクラスタの接続情報が残っていると、そちらに命令を送るため、毎回、上書きする
+# kubeconfig の接続先と認証 (比較にだけ使う。表示しない)
+kc_identity() { KUBECONFIG="$1" oc config view --raw --minify -o 'jsonpath={.clusters[0].cluster.server} {.users[0].user}' 2>/dev/null; }
 share_single_login() {
-    local src server api s dst
+    local src server api s dst ns
     [ "$TOPOLOGY" = single ] && [ "$DRY_RUN" != 1 ] || return 0
     src="$(site_kc A)"; [ -s "$src" ] || return 0
     api="$(site_cfg A API)"
@@ -197,7 +199,14 @@ share_single_login() {
     [ -n "$api" ] && [ "${server%/}" = "${api%/}" ] || return 0
     for s in B C DH; do
         dst="$(site_kc "$s")"
+        # 接続先と認証が同じなら、上書きしない。構築中に status などを実行しても、そのサイトの現在の Namespace が変わらないように
+        ns=""
+        if [ -s "$dst" ]; then
+            [ "$(kc_identity "$dst")" != "$(kc_identity "$src")" ] || continue
+            ns="$(KUBECONFIG="$dst" oc config view --minify -o 'jsonpath={..namespace}' 2>/dev/null)"
+        fi
         ( umask 077; mkdir -p "$(dirname "$dst")" && command cp -f "$src" "$dst" ) || return 1
+        [ -z "$ns" ] || KUBECONFIG="$dst" oc config set-context --current --namespace="$ns" >/dev/null 2>&1 || true
         chmod 600 "$dst"; cluster_guard_set "$dst" "$server"
     done
 }
@@ -1647,7 +1656,7 @@ ensure_logins() {
     done
 }
 
-case "$CMD" in help|-h|--help|""|keychain|init|history) ;; *) share_single_login || die "A の接続情報を B・C・DH に写せません" ;; esac
+case "$CMD" in help|-h|--help|""|keychain|init|history|stages) ;; *) share_single_login || die "A の接続情報を B・C・DH に写せません" ;; esac
 
 case "$CMD" in
     up)

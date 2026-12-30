@@ -585,10 +585,11 @@ _setup_build() {
     fi
 
     # BuildConfigが存在しない場合のみ新規作成（キャッシュ保持のため削除しない）
-    if ! oc get buildconfig rhdh-hub-custom >/dev/null 2>&1; then
+    if ! oc get buildconfig rhdh-hub-custom -n "$RHDH_NAMESPACE" >/dev/null 2>&1; then
         echo -e "${BLUE}BuildConfig を新規作成します...${RESET}"
         oc new-build \
             --name=rhdh-hub-custom \
+            -n "$RHDH_NAMESPACE" \
             --binary \
             --strategy=docker \
             --to=rhdh-hub-custom:latest
@@ -786,7 +787,7 @@ customimage() {
     local ctx
     ctx=$(_make_build_context "$build_dir" dockerfile-rhdh) || return 1
     echo -e "${BLUE}送る内容: $(du -sh "$ctx" | cut -f1)${RESET}"
-    oc start-build rhdh-hub-custom --from-dir="$ctx" --follow
+    oc start-build rhdh-hub-custom -n "$RHDH_NAMESPACE" --from-dir="$ctx" --follow
     local rc=$?
     rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
@@ -808,10 +809,11 @@ _setup_build_21() {
         echo "ImageStreamTag rhdh-hub-rhel10:2.1 already exists. Skipping import."
     fi
 
-    if ! oc get buildconfig rhdh-hub-custom-21 >/dev/null 2>&1; then
+    if ! oc get buildconfig rhdh-hub-custom-21 -n "$RHDH_NAMESPACE" >/dev/null 2>&1; then
         echo -e "${BLUE}BuildConfig rhdh-hub-custom-21 を新規作成します...${RESET}"
         oc new-build \
             --name=rhdh-hub-custom-21 \
+            -n "$RHDH_NAMESPACE" \
             --binary \
             --strategy=docker \
             --to=rhdh-hub-custom:2.1
@@ -880,7 +882,7 @@ customimage_21() {
     local ctx
     ctx=$(_make_build_context "$build_dir" dockerfile-rhdh-2.1) || return 1
     echo -e "${BLUE}送る内容: $(du -sh "$ctx" | cut -f1)${RESET}"
-    oc start-build rhdh-hub-custom-21 --from-dir="$ctx" --follow
+    oc start-build rhdh-hub-custom-21 -n "$RHDH_NAMESPACE" --from-dir="$ctx" --follow
     local rc=$?
     rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
@@ -918,7 +920,7 @@ resetcustombuild() {
     local ctx
     ctx=$(_make_build_context "$build_dir" dockerfile-rhdh) || return 1
     echo -e "${BLUE}送る内容: $(du -sh "$ctx" | cut -f1)${RESET}"
-    oc start-build rhdh-hub-custom --from-dir="$ctx" --follow
+    oc start-build rhdh-hub-custom -n "$RHDH_NAMESPACE" --from-dir="$ctx" --follow
     local rc=$?
     rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
@@ -1750,7 +1752,7 @@ update_plugin() {
     oc delete pod -A --field-selector=status.phase=Succeeded --ignore-not-found 2>/dev/null || true
     local build_name ctx
     ctx=$(_make_build_context "$build_dir" dockerfile-rhdh) || exit 1
-    build_name=$(oc start-build rhdh-hub-custom --from-dir="$ctx" -o name)
+    build_name=$(oc start-build rhdh-hub-custom -n "$RHDH_NAMESPACE" --from-dir="$ctx" -o name)
     rm -rf "$ctx"
     _cleanup_tarballs "$build_dir"
     echo -e "${GREEN}  → ビルド開始: ${build_name}${RESET}"

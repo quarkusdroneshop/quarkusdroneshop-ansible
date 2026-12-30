@@ -580,6 +580,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_operators_provision.sh` | Operator の導入 (`operators` ステージ) |
 | `test_disk_stage.sh` | ディスク拡張 (`disk` ステージ) |
 | `test_volume_slots.sh` | 1 クラスタ構成の、ボリュームの接続枠の確認 |
+| `test_single_kubeconfig_share.sh` | 1 クラスタ構成の kubeconfig の写し (現在の Namespace を変えない) |
 | `test_platform_role_source.sh` | `platform` ステージが手元のロールを使うこと |
 | `test_init_aws.sh` | `init` の AWS キーと GitHub 認証の確認 |
 | `test_site_detect.sh` | サイトの自動判定 |
