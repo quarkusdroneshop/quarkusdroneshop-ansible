@@ -439,16 +439,17 @@ AI Agent が使う、外部 LLM の接続先 (URL とモデル名) です。**AP
 | 15 | `gitops-setup` | A・B・C | OpenShift GitOps、品質ゲート (`cicd` の前に必須) |
 | 16 | `cicd` | A・B・C | Pipeline と、アプリのデプロイ |
 | 17 | `dataproducts` | A・B・C | Flink・Lakekeeper・スキーマ・ジョブ |
-| 18 | `factory-prepare` | 工場デモ用 | 準備 |
-| 19 | `rhdh-deploy` | DH | Developer Hub のデプロイ |
-| 20 | `openmetadata` | DH | OpenMetadata |
-| 21 | `console` | DH | Data Mesh Console (ビルドと配備) |
-| 22 | `gpu` | DH | `ENABLE_GPU=1` のときだけ (課金が始まります) |
-| 23 | `aiagent` | DH | `ENABLE_AIAGENT=1` のとき |
+| 18 | `cicd-web` | A | `counter`、`qdca10`、`qdca10pro`、`inventory` が動くのを待ってから、`web` の Pipeline を作る (`web` のテストが注文を処理させるため) |
+| 19 | `factory-prepare` | 工場デモ用 | 準備 |
+| 20 | `rhdh-deploy` | DH | Developer Hub のデプロイ |
+| 21 | `openmetadata` | DH | OpenMetadata |
+| 22 | `console` | DH | Data Mesh Console (ビルドと配備) |
+| 23 | `gpu` | DH | `ENABLE_GPU=1` のときだけ (課金が始まります) |
+| 24 | `aiagent` | DH | `ENABLE_AIAGENT=1` のとき |
 | 23b | `gateway` | DH | `ENABLE_MCP_GATEWAY=1` のときだけ (インターネットに公開されます) |
-| 24 | `secrets` | (ステージの中で決まる) | 必要な Secret の確認と、足りないものの作成 |
-| 25 | `automation` | A・B・C | データプロダクトのリリース (検査・Argo CD の Sync) |
-| 26 | `gitops` | DH | DH のアプリ (Console など) の Argo CD |
+| 25 | `secrets` | (ステージの中で決まる) | 必要な Secret の確認と、足りないものの作成 |
+| 26 | `automation` | A・B・C | データプロダクトのリリース (検査・Argo CD の Sync) |
+| 27 | `gitops` | DH | DH のアプリ (Console など) の Argo CD |
 
 **順番の依存:** `config` と `gitops-setup` は `cicd` の前に必須です。`secrets` は、`console` などが使う Secret を用意します。
 

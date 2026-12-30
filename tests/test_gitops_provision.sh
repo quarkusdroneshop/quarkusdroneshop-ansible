@@ -158,7 +158,7 @@ check "up: gitops-setup は config の後" test "$(pos "$up" gitops-setup)" -gt 
 check "up: gitops-setup は cicd の前 (Application が先に要る)" test "$(pos "$up" gitops-setup)" -lt "$(pos "$up" cicd)"
 check "up: DH 用の gitops は、そのまま残っている" test -n "$(pos "$up" gitops)"
 check "down: gitops-setup-down は cicd-down の前" test "$(pos "$down" gitops-setup-down)" -lt "$(pos "$down" cicd-down)"
-check "redeploy apps にも gitops-setup がある" grep -q 'run_plan "config:A,B,C gitops-setup:A,B,C cicd:A,B,C"' "$ROOT/droneshop.sh"
+check "redeploy apps にも gitops-setup がある" grep -q 'run_plan "config:A,B,C gitops-setup:A,B,C cicd:A,B,C cicd-web:A"' "$ROOT/droneshop.sh"
 
 echo "== その他"
 check "品質ゲートの RBAC は、8 つのリポジトリで同一" test "$(cd "$ROOT/.." && md5 -q quarkusdroneshop-*/argocd/rbac.yaml 2>/dev/null | sort -u | wc -l | tr -d ' ')" = 1

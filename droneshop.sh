@@ -670,7 +670,13 @@ do_stage() {
             if [ "$FACTORY_DEMO" = 1 ] && [ "$site" = B ] && in_list production-control "$apps"; then
                 in_site "$site" env ASSUME_YES=1 "$SCRIPTS/factory-demo.sh" db --site B --apply || return 1
             fi
-            in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1
+            # web のテストは、他のサービスに注文を処理させる。この実行に cicd-web があれば、web は、そこで作る
+            if [ "${DEFER_WEB:-0}" = 1 ] && in_list web "$apps"; then
+                apps="$(printf '%s\n' $apps | grep -vx web | tr '\n' ' ')"; apps="${apps% }"
+                say "  web は、他のアプリの配備を待ってから、cicd-web で作ります"
+            fi
+            # 空の PIPELINE_APPS は、対話の選択になるので、呼ばない
+            if [ -n "$apps" ]; then in_site "$site" env PIPELINE_APPS="$apps" "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1; fi
             # pipeline deploy は droneshop-config をテンプレートで適用し直し、config ステージが
             # 書いたキーを消す。push-oc-apps が ConfigMap を読むのはテスト完了後なので、
             # ここで書き直せば間に合う。
@@ -682,6 +688,11 @@ do_stage() {
             fi
             [ "$site" = C ] && heal_homeoffice_env "$site"
             return 0 ;;
+        cicd-web)
+            in_list web "$(site_apps "$site")" || { say "  web は、site=$site の対象ではないので、飛ばします"; return 0; }
+            wait_web_dependencies
+            in_site "$site" env PIPELINE_APPS=web "$SCRIPTS/ocpdeploy.sh" pipeline deploy || return 1
+            sync_site_config "$site" || return 1 ;;
         dataproducts)
             export_cross_site_env
             ( load_pseudonym_secret "$site"; in_site "$site" "$SCRIPTS/ocpdeploy.sh" dataproducts deploy --site "$lower" ) ;;
@@ -873,6 +884,26 @@ rhdh_system_token() {
 }
 
 # アプリ名 → Deployment 名
+# web の E2E テストが注文を処理させるアプリ (A の counter、B の qdca10 など) が動くまで待つ。
+# 上限を超えたら、警告して進む (テストが失敗しても、品質ゲートが自動リリースを止めるだけ)
+wait_web_dependencies() {
+    [ "$DRY_RUN" != 1 ] || { cmd "  [dry-run] counter、qdca10、qdca10pro、inventory の配備を待ちます"; return 0; }
+    local limit="${WEB_WAIT_SECONDS:-1800}" every="${WEB_WAIT_INTERVAL:-15}" waited=0 s app n left
+    while :; do
+        left=""
+        for s in A B; do
+            for app in $(site_apps "$s"); do
+                case "$app" in counter|qdca10|qdca10pro|inventory) ;; *) continue ;; esac
+                n="$(oc_site "$s" get deployment "$(deploy_name_of "$app")" -n "$(site_ns "$s")" -o 'jsonpath={.status.availableReplicas}' 2>/dev/null)"
+                [ "${n:-0}" -ge 1 ] 2>/dev/null || left="$left $app($s)"
+            done
+        done
+        [ -n "$left" ] || return 0
+        if [ "$waited" -ge "$limit" ]; then warn "  ${limit} 秒たっても動かないアプリがあります:$left。web はこのまま作ります (テストが失敗するかもしれません)"; return 0; fi
+        say "  web の前に、配備を待っています:$left (${waited} 秒)"
+        sleep "$every"; waited=$((waited+every))
+    done
+}
 deploy_name_of() { case "$1" in homeofficebackend) echo homeoffice-backend ;; *) echo "$1" ;; esac; }
 
 scale_apps() {
@@ -919,7 +950,7 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH openmetadata-register:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C cicd-web:A factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH openmetadata-register:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH gangi-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
@@ -1093,6 +1124,11 @@ run_plan() {
         trap 'kill_parallel; record_run stopped 130; unlock_sites; cleanup_keychain; exit 130' INT TERM
     fi
     run_t0=$(date +%s)
+
+    # cicd-web が、この実行で走るときだけ、cicd は web を後に回す (--only cicd などでは、cicd が web も作る)
+    DEFER_WEB=0
+    if in_list cicd-web "$(stage_names "$plan")" \
+        && { [ -z "$OPT_ONLY" ] || in_list cicd-web "$OPT_ONLY"; } && ! in_list cicd-web "$OPT_SKIP"; then DEFER_WEB=1; fi
 
     for entry in $plan; do
         stage="${entry%%:*}"; spec="${entry#*:}"
@@ -1701,11 +1737,11 @@ case "$CMD" in
     redeploy)
         ensure_logins
         case "${POSITIONAL:-apps}" in
-            apps)         run_plan "config:A,B,C gitops-setup:A,B,C cicd:A,B,C" ;;
+            apps)         run_plan "config:A,B,C gitops-setup:A,B,C cicd:A,B,C cicd-web:A" ;;
             dataproducts) run_plan "dataproducts:A,B,C" ;;
             skupper)      run_plan "skupper-retoken:A,B,C,DH" ;;
             rhdh)         run_plan "rhdh-update:DH" ;;
-            all)          run_plan "skupper-retoken:A,B,C,DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C dataproducts:A,B,C rhdh-update:DH" ;;
+            all)          run_plan "skupper-retoken:A,B,C,DH config:A,B,C gitops-setup:A,B,C cicd:A,B,C cicd-web:A dataproducts:A,B,C rhdh-update:DH" ;;
             *) die "redeploy の対象は apps|dataproducts|skupper|rhdh|all です" ;;
         esac ;;
     status)  ensure_logins; cmd_status ;;
