@@ -638,6 +638,24 @@ _mm2_tokens_interactive() {
 
 # KubeletConfig を当てると、ノードが再起動する (1 ノードなら API も止まる)。全 master の Pod 上限が変わり、
 # MachineConfigPool の更新が終わるまで待つ。当て済みなら、すぐに戻る。
+# Pod 上限の引き上げ (KubeletConfig) は、control-plane を順に再起動するので、十数分かかる。
+# worker ノードがあり、Pod の空きが足りるクラスタでは要らない。RAISE_MAX_PODS=1 で必ず引き上げ、0 で引き上げない。
+# 適用済み (KubeletConfig がある)、worker が無い、状態を読めない場合は、これまでどおり引き上げる
+_need_max_pods() {
+    case "${RAISE_MAX_PODS:-}" in 1) return 0 ;; 0) return 1 ;; esac
+    ! oc get kubeletconfig increase-max-pods >/dev/null 2>&1 || return 0
+    local nodes pods free need="${MIN_FREE_PODS:-150}"
+    nodes="$(oc get nodes -l 'node-role.kubernetes.io/worker,!node-role.kubernetes.io/master' \
+        -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.allocatable.pods}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null)" || return 0
+    [ -n "$nodes" ] || return 0
+    pods="$(oc get pods -A --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        -o custom-columns=NODE:.spec.nodeName --no-headers 2>/dev/null)" || return 0
+    [ -n "$pods" ] || return 0
+    free="$(awk 'NR==FNR { if ($3 == "True") cap[$1] = $2; next } ($1 in cap) { cap[$1]-- } END { s = 0; for (n in cap) s += cap[n]; print s }' \
+        <(printf '%s\n' "$nodes") <(printf '%s\n' "$pods"))"
+    [ "${free:-0}" -lt "$need" ] || { echo "  worker ノードの Pod の空きは ${free} 個 (${need} 個以上) です"; return 1; }
+}
+
 _wait_max_pods() {
     local want=500 end pods updated
     end=$(( SECONDS + ${MCP_WAIT_SECONDS:-1800} ))
@@ -693,6 +711,7 @@ setup() {
     # ため、worker プールを対象にしても実ノードに反映されない）。
     # MachineConfig の再展開が走り、対象ノードが再起動する点に注意。
     # 既に適用済みなら oc apply は無変更で完了する。
+    if _need_max_pods; then
     cat <<'KUBELETCFG' | oc apply -f -
 apiVersion: machineconfiguration.openshift.io/v1
 kind: KubeletConfig
@@ -707,6 +726,9 @@ spec:
     podsPerCore: 0
 KUBELETCFG
     _wait_max_pods || return 1
+    else
+        echo -e "${GREEN}  → Pod 上限は変えません (ノードの再起動はしません)${RESET}"
+    fi
 
     echo -e "${BLUE}=== [2/9] Skupper 接続確認 ===${RESET}"
     # NOTE: `oc get csv ... | grep -q ...` は pipefail 環境下で誤判定を起こす (SIGPIPE)。

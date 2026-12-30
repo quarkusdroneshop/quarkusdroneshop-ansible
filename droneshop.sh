@@ -595,6 +595,11 @@ do_stage() {
         # ビルドや Operator で、他より先にディスクを使うため、monitoring や operators の前に置く
         disk)
             if [ -z "${DISK_SIZE_GB:-}" ]; then say "  DISK_SIZE_GB が未設定のため、ディスクの拡張は飛ばします"; return 0; fi
+            # 1 クラスタ構成は、どのサイトも同じノードなので、最初のサイトで 1 回だけ行う
+            if [ "$TOPOLOGY" = single ]; then
+                local _first; _first="$(selected_sites)"
+                if [ "$site" != "${_first%% *}" ]; then say "  TOPOLOGY=single: ディスクは site=${_first%% *} で確認するので、飛ばします"; return 0; fi
+            fi
             local _prof; _prof="$(site_cfg "$site" AWS_PROFILE)"
             if [ -z "$_prof" ] && [ -z "${AWS_PROFILE:-}" ] && [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
                 warn "  $site: AWS の認証情報 (SITE_${site}_AWS_PROFILE など) が無いため、ディスクの拡張は飛ばします"; return 0
