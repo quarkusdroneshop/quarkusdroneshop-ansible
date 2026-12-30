@@ -203,6 +203,7 @@ check_single_config() {
 # 前のクラスタの接続情報が残っていると、そちらに命令を送るため、毎回、上書きする
 # kubeconfig の接続先と認証 (比較にだけ使う。表示しない)
 kc_identity() { KUBECONFIG="$1" oc config view --raw --minify -o 'jsonpath={.clusters[0].cluster.server} {.users[0].user}' 2>/dev/null; }
+kc_server() { KUBECONFIG="$1" oc config view --minify -o 'jsonpath={.clusters[0].cluster.server}' 2>/dev/null; }
 share_single_login() {
     local src server api s dst ns
     [ "$TOPOLOGY" = single ] && [ "$DRY_RUN" != 1 ] || return 0
@@ -216,7 +217,9 @@ share_single_login() {
         ns=""
         if [ -s "$dst" ]; then
             [ "$(kc_identity "$dst")" != "$(kc_identity "$src")" ] || continue
-            ns="$(KUBECONFIG="$dst" oc config view --minify -o 'jsonpath={..namespace}' 2>/dev/null)"
+            # 引き継ぐのは、同じクラスタのときだけ。作り直す前の Namespace は、新しいクラスタに無く、oc status が失敗する
+            [ "$(kc_server "$dst")" != "$(kc_server "$src")" ] \
+                || ns="$(KUBECONFIG="$dst" oc config view --minify -o 'jsonpath={..namespace}' 2>/dev/null)"
         fi
         ( umask 077; mkdir -p "$(dirname "$dst")" && command cp -f "$src" "$dst" ) || return 1
         [ -z "$ns" ] || KUBECONFIG="$dst" oc config set-context --current --namespace="$ns" >/dev/null 2>&1 || true
