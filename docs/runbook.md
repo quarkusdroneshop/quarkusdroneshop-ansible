@@ -416,7 +416,7 @@ A/B/C/DH の `keycloak` namespace では、素の PostgreSQL (`openshift/keycloa
 | `./droneshop.sh keychain set <名前>` | 認証情報を macOS のキーチェーンに入れる (入力は画面に出ない)。`clusters.env` には `SITE_A_TOKEN=keychain:<名前>` と書く。`check` / `delete` / `list` もある |
 | `./droneshop.sh history` | 実行の記録 (`.droneshop/runs/`)。`list [N]` / `show <id>` / `compare [<id> <id>]` / `delete <id>...` / `prune <残す件数>` / `clear [--yes]`。削除は、同じ実行のログも消す |
 | `./droneshop.sh overview` | 4 サイトの一覧 (接続・OpenShift の版・稼働アプリ数・最後の実行の Git の版と結果・verify)。未ログインでも動く |
-| `./droneshop.sh preflight` | 実行前の確認 (API・ログイン・版・権限・既定の StorageClass・Operator・ノード)。読み取りだけ。NG があれば exit 1 |
+| `./droneshop.sh preflight` | 実行前の確認 (API・ログイン・版・権限・既定の StorageClass・Operator・ノード。1 クラスタ構成では、ボリュームの接続枠)。読み取りだけ。NG があれば exit 1 |
 
 - ログ・画面・履歴には、キーチェーンから取り出した値と `sha256~…` を出さない (`********` に置き換える)。実行の記録には、変数の値 (秘密でないもの) と、秘密の **名前だけ** を残す。
 - 実行の記録には、`quarkusdroneshop-ansible` ほかのリポジトリの Git の版 (未コミットの変更があれば `*`) が入る。「前回と違うのは何か」を `history compare` で見られる。

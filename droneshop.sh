@@ -1266,10 +1266,44 @@ cmd_overview() {
 }
 
 # ----------------------------------------------------------------------------
+# 1 クラスタに集約するとき、ノードが接続できるボリュームの数が足りるかを、構築の前に確かめる (読み取りだけ)。
+# AWS の EBS は 1 ノード 25〜26 個が上限で、1 ノードのクラスタでは、途中の platform ステージで Pod が Pending のまま止まる。
+# 数えるのは、Pod を置けるノードの上限の合計 (使用中の分は引かないので、途中からの再開でも同じ結果になる)。
+# MIN_VOLUME_SLOTS: 必要な数 (既定 40。0 で確認しない)。上限を読めないとき (AWS 以外など) は、止めない
+volume_slots() { # site -> 上限の合計。読めなければ、何も出さない
+    { oc_site "$1" get nodes -o json 2>/dev/null; oc_site "$1" get csinode -o json 2>/dev/null; } | python3 -I -c '
+import json, sys
+d, t, i, docs = json.JSONDecoder(), sys.stdin.read().strip(), 0, []
+while i < len(t):
+    o, i = d.raw_decode(t, i); docs.append(o)
+    while i < len(t) and t[i].isspace(): i += 1
+if len(docs) != 2: sys.exit()
+ok = {n["metadata"]["name"] for n in docs[0]["items"]
+      if not n.get("spec", {}).get("unschedulable")
+      and not any(x.get("effect") in ("NoSchedule", "NoExecute") for x in n.get("spec", {}).get("taints", []))}
+c = [v["allocatable"]["count"] for n in docs[1]["items"] if n["metadata"]["name"] in ok
+     for v in n.get("spec", {}).get("drivers") or []
+     if v["name"] == "ebs.csi.aws.com" and v.get("allocatable", {}).get("count")]
+if c: print(sum(c))
+' 2>/dev/null
+}
+check_volume_slots() { # site
+    local need="${MIN_VOLUME_SLOTS:-40}" have
+    [ "$TOPOLOGY" = single ] && [ "$need" != 0 ] || return 0
+    have="$(volume_slots "$1")"
+    [ -n "$have" ] || { warn "  ボリュームの接続上限を読めないため、確認を飛ばします"; return 0; }
+    if [ "$have" -lt "$need" ]; then
+        err "ボリュームの接続枠が足りません: ノードの上限の合計は ${have} 個、1 クラスタ構成には ${need} 個以上が必要です"
+        err "  worker ノードを増やすか、ノードの多いクラスタで作り直してください (MIN_VOLUME_SLOTS=0 で、この確認を省く)"
+        return 1
+    fi
+    ok "  ボリュームの接続枠: ${have} 個 (必要: ${need} 個以上)"
+}
+
 # preflight: 実行の前に、接続と前提を確かめる (読み取りだけ。何も変更しない)。NG があれば exit 1
 # ----------------------------------------------------------------------------
 cmd_preflight() {
-    local site api bad=0 v n sc
+    local site api bad=0 v n sc first_site=""
     pf() { # ok|ng 説明
         if [ "$1" = ok ]; then ok "  ✓ $2"; else err "  ✗ $2"; bad=1; fi
     }
@@ -1288,6 +1322,7 @@ cmd_preflight() {
         if [ "${n:-0}" = 0 ]; then pf ok "Operator はすべて Succeeded"; else pf ng "Succeeded でない Operator が ${n} 個あります (oc get csv -A)"; fi
         n="$(oc_site "$site" get nodes --no-headers 2>/dev/null | awk '$2!="Ready"' | wc -l | tr -d ' ')"
         if [ "${n:-0}" = 0 ]; then pf ok "ノードはすべて Ready"; else pf ng "Ready でないノードが ${n} 個あります"; fi
+        if [ "$TOPOLOGY" = single ] && [ "$site" = "${first_site:=$site}" ]; then check_volume_slots "$site" || bad=1; fi
     done
     echo
     if [ "$bad" = 0 ]; then ok "preflight: すべて OK"; else err "preflight: NG があります。直してから実行してください"; exit 1; fi
@@ -1620,6 +1655,10 @@ case "$CMD" in
         _skip=""; for _s in $ALL_SITES; do in_list "$_s" "$SITES" && [ -z "$(site_cfg "$_s" API)" ] && _skip="$_skip $_s"; done
         [ -n "$_skip" ] && any_site_api && say "  (API が未設定のため、対象外:${_skip})"
         ensure_logins
+        # ボリュームを使う platform を動かすときだけ、先に接続枠を確かめる
+        if [ "$DRY_RUN" != 1 ] && [ -z "${DRONESHOP_TEST_PLAN:-}" ] && { [ -z "$OPT_ONLY" ] || in_list platform "$OPT_ONLY"; } && ! in_list platform "$OPT_SKIP"; then
+            _first="$(selected_sites)"; check_volume_slots "${_first%% *}" || exit 1
+        fi
         run_plan "$PLAN_UP" ;;
     down)
         confirm_down; ensure_logins
