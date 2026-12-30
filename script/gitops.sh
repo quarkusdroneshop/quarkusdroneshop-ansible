@@ -88,10 +88,28 @@ print(json.dumps({"spec":{"rbac":{"policy":"\n".join(lines)+"\n","scopes":"[grou
     echo -e "${GREEN}  → Argo CD の管理者に $ARGOCD_ADMIN_USER を足しました (画面は、入り直すと見えます)${RESET}"
 }
 
+# managed-by を付けた Namespace に、GitOps の Operator が権限を作るまで待つ。上限を超えたら、警告して進む
+wait_argocd_rbac() { # <namespace>
+    local limit="${ARGOCD_RBAC_WAIT:-60}" waited=0
+    until oc auth can-i patch imagestreams.image.openshift.io -n "$1" \
+            --as="system:serviceaccount:$GITOPS_NS:$ARGOCD_CR-argocd-application-controller" >/dev/null 2>&1; do
+        if [ "$waited" -ge "$limit" ]; then
+            echo -e "${YELLOW}  ⚠ $1 の Argo CD の権限が、${limit} 秒たっても確認できません。そのまま進みます${RESET}"; return 0
+        fi
+        sleep 3; waited=$((waited+3))
+    done
+}
+
 apply() {
     install_operator || return 1
     ensure_argocd_admin || return 1
     local f name
+    # Console の Namespace の権限は、Application の登録より先に用意する (後にすると、最初の比較が権限不足で失敗する)
+    if oc get ns datamesh-console >/dev/null 2>&1; then
+        oc label ns datamesh-console "argocd.argoproj.io/managed-by=$GITOPS_NS" --overwrite >/dev/null || return 1
+        echo -e "${GREEN}  → datamesh-console に managed-by=$GITOPS_NS を付けました${RESET}"
+        wait_argocd_rbac datamesh-console
+    fi
     for f in "${APPS[@]}"; do
         if [ ! -f "$f" ]; then echo -e "${YELLOW}  ⚠ $f がありません。スキップ (WORKSPACE_DIR=$WORKSPACE)${RESET}"; continue; fi
         name="$(awk '/^  name:/{print $2; exit}' "$f")"
@@ -103,11 +121,6 @@ apply() {
             sed "s|overlays/dev$|overlays/$overlay|" "$f" | oc apply -f - >/dev/null && echo -e "${GREEN}  → Application $name を登録しました${RESET}"
         fi
     done
-    # Console の Namespace にも、Argo CD の権限が要る (無いと、Application が Unknown になる)
-    if oc get ns datamesh-console >/dev/null 2>&1; then
-        oc label ns datamesh-console "argocd.argoproj.io/managed-by=$GITOPS_NS" --overwrite >/dev/null || return 1
-        echo -e "${GREEN}  → datamesh-console に managed-by=$GITOPS_NS を付けました${RESET}"
-    fi
 }
 
 # 品質ゲート用の RBAC。8 つのアプリのリポジトリに、同じ内容がある。最初に見つかったものを使う
