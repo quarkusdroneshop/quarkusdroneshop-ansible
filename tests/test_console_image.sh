@@ -12,7 +12,7 @@ check "タグを digest にする" test "$(console_image_ref)" = quay.io/x/conso
 oc() { return 1; }
 o="$(console_image_ref 2>&1)"; rc=$?
 check "取得できなければ、失敗する" test "$rc" != 0
-check "公開の方法を出す" grep -q 'push-image.sh' <<<"$o"
+check "公開の方法を出す" grep -q 'push-images.sh' <<<"$o"
 check "クラスタでビルドしない" bash -c "! grep -qE 'start-build|kind: BuildConfig|kind: ImageStream' '$S'"
 check "Deployment は、そのイメージを使う" grep -q 'image: ${image}' "$S"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

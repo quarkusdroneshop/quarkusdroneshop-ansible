@@ -244,7 +244,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `script/sqldump.sh` | OpenMetadata の MySQL をポートフォワード経由でダンプ (`openmetadata_backup.sql`) |
 | `script/sqlimport.sh` | ダンプファイルを OpenMetadata MySQL へインポート |
 | `script/get-rhtoken.sh <refresh_token>` | Red Hat SSO のリフレッシュトークンからアクセストークンを取得 |
-| `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにデプロイ (イメージは `quay.io/nmushino/datamesh-console` から取得。クラスタではビルドしない。画面を直したら、先に `datamesh-console` の `tools/push-image.sh` で公開する)。環境変数は、デプロイ前後で保たれているか確かめる |
+| `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにデプロイ (イメージは `quay.io/nmushino/datamesh-console` から取得。クラスタではビルドしない。画面を直したら、先に `datamesh-console` の `deploy/push-images.sh latest` などで公開する)。環境変数は、デプロイ前後で保たれているか確かめる |
 | `script/backup-for-rebuild.sh` | クラスター再構築の前に、OpenMetadata (MySQL)・Developer Hub (Postgres)・Console の `/data`・Keycloak と、A/B/C の Postgres・MinIO・YAML をローカルへ保存する (読み取りのみ。既定の出力先は `../../backup-dh-export`。**Secret を含むので Git に入れない**) |
 | `script/restore-from-backup.sh` | 再構築後に、上のバックアップを戻す。既定はドライラン。`--apply` で実行、`--only` で段階を、`--sites` でサイトを絞る |
 | `script/delete-reward.sh` | reward アプリと、関連するトピックの削除 (MirrorMaker2 を止めてから消す) |

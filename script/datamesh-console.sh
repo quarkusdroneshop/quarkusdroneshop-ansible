@@ -4,7 +4,7 @@
 # Description: Datamesh Console / OpsManager (datamesh-console/) を OpenShift にデプロイする。
 #   - Python の HTTP サーバー (app.py)。イメージは quay.io から取得し (クラスタではビルドしない)、
 #     Deployment + Service + Route (edge TLS) を作成する。
-#     イメージは、datamesh-console の tools/push-image.sh で公開する。画面を直したら、公開してから配備する。
+#     イメージは、datamesh-console の deploy/push-images.sh で公開する。画面を直したら、公開してから配備する。
 #   - 設定 (OpenMetadata URL / トークン / リンク) は画面の設定ダイアログから変更でき、
 #     Pod 内の /tmp に保存される (ローカルの settings.json は イメージに含めない = トークン流出防止)。
 #
@@ -48,7 +48,7 @@ console_image_ref() {
         | python3 -c 'import json,sys; print(json.load(sys.stdin).get("digest",""))' 2>/dev/null)" || digest=""
     case "$digest" in
         sha256:*) echo "$IMAGE_REPO@$digest" ;;
-        *) echo -e "${RED}イメージを取得できません: $IMAGE_REPO:$IMAGE_TAG (datamesh-console の tools/push-image.sh で公開してください)${RESET}" >&2; return 1 ;;
+        *) echo -e "${RED}イメージを取得できません: $IMAGE_REPO:$IMAGE_TAG (datamesh-console の deploy/push-images.sh latest で公開してください)${RESET}" >&2; return 1 ;;
     esac
 }
 
