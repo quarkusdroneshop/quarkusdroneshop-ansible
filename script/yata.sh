@@ -141,6 +141,8 @@ deploy() {
         --set-string "existingSecret=yata-secrets" \
         --set postgres.enabled=true \
         | oc apply -n "$NS" -f - >/dev/null
+    # 同じタグを公開し直した場合も、新しいイメージに入れ替える (gangi.sh と同じ)
+    oc rollout restart "deploy/$APP" -n "$NS" >/dev/null
     oc rollout status "deploy/$APP-postgres" -n "$NS" --timeout=600s
     oc rollout status "deploy/$APP" -n "$NS" --timeout=600s
     show_url

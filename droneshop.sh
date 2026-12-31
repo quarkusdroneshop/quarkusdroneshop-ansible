@@ -110,6 +110,11 @@ if [ -f "$CONFIG_FILE" ]; then
     . "$CONFIG_FILE"
     set +a
 fi
+# playbooks/update-apps.yml で指定したタグは、clusters.env より優先する
+for _a in CONSOLE:DATAMESH_CONSOLE_VERSION GANGI:GANGI_VERSION YATA:YATA_VERSION; do
+    _v="UPDATE_${_a%%:*}_VERSION"
+    if [ -n "${!_v:-}" ]; then export "${_a#*:}=${!_v}"; fi
+done
 # 値が keychain:<名前> の変数は、キーチェーンから取り出す (keychain コマンド自体と、--help は、解決しない)
 trap 'cleanup_keychain' EXIT
 case "$CMD" in keychain|-h|--help|help|"") ;; *) resolve_keychain_vars || exit 1 ;; esac
@@ -731,8 +736,10 @@ do_stage() {
         # セキュリティ診断 (Yata Security Insight)。デモの本体ではないので、失敗しても構築は続ける。ENABLE_YATA=0 で飛ばす
         yata)
             if [ "${ENABLE_YATA:-1}" != 1 ]; then warn "  ENABLE_YATA!=1 のためスキップ"; return 0; fi
-            in_site "$site" "$SCRIPTS/yata.sh" deploy \
-                || warn "  Yata の配備ができませんでした。./droneshop.sh up --only yata で、やり直せます" ;;
+            if ! in_site "$site" "$SCRIPTS/yata.sh" deploy; then
+                [ "${YATA_REQUIRED:-0}" != 1 ] || return 1
+                warn "  Yata の配備ができませんでした。./droneshop.sh up --only yata で、やり直せます"
+            fi ;;
         # 負荷テストツール (Gangi Performance Suite)。負荷をかける対象 (A/B/C) とは別の DH に置く。ENABLE_GANGI=0 で飛ばす
         gangi)
             if [ "${ENABLE_GANGI:-1}" != 1 ]; then warn "  ENABLE_GANGI!=1 のためスキップ"; return 0; fi

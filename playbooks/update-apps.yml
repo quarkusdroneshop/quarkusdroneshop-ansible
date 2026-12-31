@@ -1,0 +1,55 @@
+---
+# Console、Gangi、Yata を、quay.io のイメージで更新する (ビルドはしない)。中身は droneshop.sh up の console / gangi / yata ステージ。
+#
+#   ansible-playbook playbooks/update-apps.yml                              # 3 つとも (タグは既定)
+#   ansible-playbook playbooks/update-apps.yml -e console_tag=0.3.0 -e gangi_tag=0.4.0 -e yata_tag=33cceca
+#   ansible-playbook playbooks/update-apps.yml -e apps=console,yata         # 一部だけ
+#   ansible-playbook playbooks/update-apps.yml --check                      # 何も変えずに、計画だけ確かめる
+#
+#   タグの既定: console と gangi は latest。yata は latest、無ければ最後に公開されたもの (clusters.env の *_VERSION があれば、それ)。
+#   指定するタグは、先に各リポジトリの deploy/push-images.sh で公開しておく。クラスタには、ログイン済みであること。
+- name: Update Console, Gangi and Yata
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    apps: console,gangi,yata
+    console_tag: ""
+    gangi_tag: ""
+    yata_tag: ""
+    repo_root: "{{ playbook_dir }}/.."
+    app_list: "{{ apps.split(',') | map('trim') | reject('equalto', '') | list }}"
+  tasks:
+    - name: 指定を確かめる
+      ansible.builtin.assert:
+        that:
+          - app_list | length > 0
+          - app_list | difference(['console', 'gangi', 'yata']) | length == 0
+          - (console_tag ~ '') is match('^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$')
+          - (gangi_tag ~ '') is match('^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$')
+          - (yata_tag ~ '') is match('^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$')
+        fail_msg: "apps は console,gangi,yata から選び、タグは英数字と . _ - で指定してください"
+        quiet: true
+
+    - name: 更新する
+      ansible.builtin.command:
+        argv: "{{ ['./droneshop.sh', 'up', '--only', app_list | join(',')] + (['--dry-run'] if ansible_check_mode else []) }}"
+        chdir: "{{ repo_root }}"
+      environment:
+        UPDATE_CONSOLE_VERSION: "{{ console_tag }}"
+        UPDATE_GANGI_VERSION: "{{ gangi_tag }}"
+        UPDATE_YATA_VERSION: "{{ yata_tag }}"
+        # 更新では、Yata の失敗も、失敗にする (構築のときは、警告だけで続ける)
+        YATA_REQUIRED: "1"
+      check_mode: false
+      register: update
+      failed_when: false
+
+    - name: 結果を表示する
+      ansible.builtin.debug:
+        msg: "{{ (update.stdout_lines + update.stderr_lines) }}"
+
+    - name: 失敗を知らせる
+      ansible.builtin.fail:
+        msg: "更新に失敗しました (終了コード {{ update.rc }})。上の結果と .droneshop/logs を確認してください"
+      when: update.rc != 0
