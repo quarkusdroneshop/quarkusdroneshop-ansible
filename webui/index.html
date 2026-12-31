@@ -71,7 +71,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
   <div id="upOnly"><div id="stagePart"><h2>ステージ (上から順に実行)</h2><details id="stageBox"><summary id="stageSum">全部</summary><div id="stages"></div></details></div>
     <h2>実行方法</h2><label title="チェックしたステージから、最後のステージまで順に実行します"><input type="checkbox" id="fromHere"> チェックしたステージから最後まで (--from)</label><br><label><input type="checkbox" id="dry" checked> 確認だけ (--dry-run)</label></div>
   <p><button id="run">実行</button> <button id="stop" disabled>停止</button></p>
-  <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button></p>
+  <p><button id="again" disabled title="選んだ履歴と同じ条件 (操作・サイト・ステージ・入力項目) で、もう一度実行します">同じ条件で実行</button> <button id="cmp" title="直近 2 回の実行を比べます (Git の版・変数・結果・時間)">前回と比較</button> <button id="reset" title="画面の選択と表示を、開いたときの状態に戻します (履歴と設定は消しません)">リセット</button></p>
   <div class="note" id="est"></div>
   <div class="note" id="msg"></div>
   <div class="hh"><h2>履歴</h2><button id="prune" title="新しい 10 件を残して消す">古いものを消す</button></div><ul id="runs"></ul>
@@ -173,7 +173,7 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 async function loadResult(){const r=runs.find(x=>x.id===selected),box=$("result");
   if(!r||r.status==="running"||r.args[0]!=="up"||r.args.includes("--dry-run")){box.hidden=true;resKey="";return;}
   const key=r.id+r.status;if(key===resKey)return;resKey=key;
-  try{const j=await api(`/api/runs/${r.id}/result`);if(!j.available){box.hidden=true;return;}renderResult(j);}catch(e){box.hidden=true;}}
+  try{const j=await api(`/api/runs/${r.id}/result`);if(selected!==r.id)return;if(!j.available){box.hidden=true;return;}renderResult(j);}catch(e){box.hidden=true;}}
 function renderResult(j){const box=$("result");box.replaceChildren();box.hidden=false;
   const okAll=j.result==="ok",v=j.verify||{};let dOk=0,dAll=0,rOk=0,rAll=0;
   for(const s of Object.values(v)){dOk+=s.deploy_ok;dAll+=s.deploy_total;for(const x of s.routes){rAll++;rOk+=x.state==="ok";}}
@@ -217,7 +217,7 @@ function render(){
     if(r.status!=="running"){const x=document.createElement("button");x.className="x";x.textContent="✕";x.title="この履歴を削除";
       x.onclick=async e=>{e.stopPropagation();if(!confirm("この履歴とログを削除します。")) return;try{await api(`/api/runs/${r.id}/delete`,{});if(selected===r.id){selected=null;$("log").textContent="";prog=null;drawProgress();}refresh();}catch(err){$("msg").textContent=err.message;}};li.append(x);}
     li.className=r.id===selected?"sel":"";li.onclick=()=>show(r.id);return li;}));
-  const busy=runs.some(r=>r.status==="running");$("run").disabled=busy;$("stop").disabled=!busy;
+  const busy=runs.some(r=>r.status==="running");$("run").disabled=busy;$("reset").disabled=busy;$("stop").disabled=!busy;
   const r=runs.find(r=>r.id===selected); if(r)$("title").textContent="droneshop.sh "+r.args.join(" ")+" — "+STATUS[r.status];
 }
 let tailing=false;
@@ -445,6 +445,12 @@ $("again").onclick=async()=>{const r=runs.find(x=>x.id===selected);if(!r||!r.req
   if(r.req.command==="up"&&r.req.dryRun===false&&!confirm("選んだ履歴と同じ条件で、実際に構築します。よろしいですか？"))return;
   try{$("msg").textContent="";const m=await api("/api/runs",r.req);runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
 $("cmp").onclick=async()=>{try{$("msg").textContent="";const m=await api("/api/runs",{command:"history-compare"});runs.unshift(m);show(m.id);}catch(e){$("msg").textContent=e.message;}};
+// 画面を、開いたときの状態に戻す (読み込み直さない)。サーバーの履歴と設定は、変えない
+$("reset").onclick=async()=>{selected=null;offset=0;color="";prog=null;resKey="";
+  $("tpl").value="";$("tpl").onchange();$("command").selectedIndex=0;$("command").onchange();
+  document.querySelectorAll("#stages input").forEach(i=>{i.checked=false;});$("fromHere").checked=false;$("dry").checked=true;$("stageBox").open=false;$("stages").onchange();
+  $("log").textContent="";$("result").hidden=true;$("result").replaceChildren();drawProgress();$("title").textContent="実行するか、履歴を選んでください";$("msg").textContent="";
+  render();scrollTo(0,0);try{await defaultSites();}catch(e){$("msg").textContent=e.message;}};
 $("prune").onclick=async()=>{if(confirm("新しい 10 件を残して、古い履歴とログを削除します。")){try{const j=await api("/api/runs/prune",{keep:10});$("msg").textContent=j.deleted+" 件を削除しました";refresh();}catch(e){$("msg").textContent=e.message;}}};
 $("stop").onclick=async()=>{if(confirm("実行中の処理を停止します。途中の状態が残ることがあります。")){await api("/api/stop",{});refresh();}};
 (async()=>{const m=await api("/api/meta");
