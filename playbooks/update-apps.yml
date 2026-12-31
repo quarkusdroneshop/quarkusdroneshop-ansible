@@ -1,5 +1,5 @@
 ---
-# Console、Gangi、Yata を、quay.io のイメージで更新する (ビルドはしない)。中身は droneshop.sh up の console / gangi / yata ステージ。
+# Console、Gangi、Yata を、quay.io のイメージで更新する (ビルドはしない)。中身は droneshop.sh update-apps。
 #
 #   ansible-playbook playbooks/update-apps.yml                              # 3 つとも (タグは既定)
 #   ansible-playbook playbooks/update-apps.yml -e console_tag=0.3.0 -e gangi_tag=0.4.0 -e yata_tag=33cceca
@@ -33,14 +33,12 @@
 
     - name: 更新する
       ansible.builtin.command:
-        argv: "{{ ['./droneshop.sh', 'up', '--only', app_list | join(',')] + (['--dry-run'] if ansible_check_mode else []) }}"
+        argv: "{{ ['./droneshop.sh', 'update-apps', '--only', app_list | join(',')] + (['--dry-run'] if ansible_check_mode else []) }}"
         chdir: "{{ repo_root }}"
       environment:
         UPDATE_CONSOLE_VERSION: "{{ console_tag }}"
         UPDATE_GANGI_VERSION: "{{ gangi_tag }}"
         UPDATE_YATA_VERSION: "{{ yata_tag }}"
-        # 更新では、Yata の失敗も、失敗にする (構築のときは、警告だけで続ける)
-        YATA_REQUIRED: "1"
       check_mode: false
       register: update
       failed_when: false

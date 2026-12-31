@@ -92,7 +92,7 @@ dialog{border:1px solid var(--line);border-radius:10px;max-width:880px;width:94v
 </form></dialog>
 <script>
 const $=id=>document.getElementById(id);
-const NAMES={overview:"4 サイトの一覧 (overview)",preflight:"実行前の確認 (preflight)","history-compare":"前回との比較 (history)",up:"構築 (up)",status:"状態確認 (status)",verify:"起動確認 (verify)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
+const NAMES={overview:"4 サイトの一覧 (overview)",preflight:"実行前の確認 (preflight)","history-compare":"前回との比較 (history)",up:"構築 (up)","update-apps":"アプリの更新 (Console・Gangi・Yata)",status:"状態確認 (status)",verify:"起動確認 (verify)",doctor:"点検 (doctor)","secrets-check":"Secret の確認",login:"ログイン (ブラウザ)"};
 const STATUS={ok:"成功",failed:"失敗",stopped:"停止",running:"実行中",unknown:"不明"};
 let selected=null, offset=0, runs=[];
 // 所要時間: 1 分未満は「N秒」、それ以上は「N分」(端数の秒があれば「N分M秒」)

@@ -7,6 +7,7 @@
 #   ./droneshop.sh up         [opts]      構築 (ミドルウェア → Skupper → CI/CD → データプロダクト → RHDH …)
 #   ./droneshop.sh down       [opts]      撤去 (up の逆順。破壊的: --yes か確認入力が必要)
 #   ./droneshop.sh redeploy   [target]    再デプロイ (apps | dataproducts | skupper | rhdh | all)
+#   ./droneshop.sh update-apps [opts]     Console・Gangi・Yata を quay.io のイメージで更新する (--only console,yata で一部だけ)
 #   ./droneshop.sh stop       [opts]      アプリを replicas=0 に (クラスタ/オペレーターは残す)
 #   ./droneshop.sh start      [opts]      stop したアプリを元の replicas に戻す
 #   ./droneshop.sh status     [opts]      各クラスタの状態確認
@@ -968,6 +969,7 @@ PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
 PLAN_DOWN="gpu-down:DH aiagent-down:DH yata-down:DH gangi-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
 PLAN_STOP="stop:ALL"
+PLAN_UPDATE_APPS="console:DH gangi:DH yata:DH"   # quay.io のイメージのアプリだけを配備し直す
 PLAN_START="start:ALL"
 
 # ----------------------------------------------------------------------------
@@ -1749,6 +1751,10 @@ case "$CMD" in
     down)
         confirm_down; ensure_logins
         CMD=down; run_plan "$PLAN_DOWN" ;;
+    update-apps)
+        ensure_logins
+        export YATA_REQUIRED=1   # 更新では、Yata の失敗も失敗にする
+        run_plan "$PLAN_UPDATE_APPS" ;;
     stop)    ensure_logins; run_plan "$PLAN_STOP" ;;
     start)   ensure_logins; run_plan "$PLAN_START" ;;
     redeploy)

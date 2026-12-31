@@ -29,6 +29,7 @@ PAGE = Path(__file__).resolve().parent / "index.html"
 SITES = ("A", "B", "C", "DH", "F")
 COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "up": ["up"],
+    "update-apps": ["update-apps"],
     "status": ["status"],
     "verify": ["verify"],
     "overview": ["overview"],

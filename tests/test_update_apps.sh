@@ -8,15 +8,15 @@ check() { if "${@:2}"; then ok=$((ok+1)); echo "  OK   $1"; else ng=$((ng+1)); e
 mkdir -p "$T/playbooks"; cp "$ROOT/playbooks/update-apps.yml" "$T/playbooks/"
 cat > "$T/droneshop.sh" <<'FAKE'
 #!/bin/sh
-echo "$* c=$UPDATE_CONSOLE_VERSION g=$UPDATE_GANGI_VERSION y=$UPDATE_YATA_VERSION req=$YATA_REQUIRED" > "$(dirname "$0")/log"
+echo "$* c=$UPDATE_CONSOLE_VERSION g=$UPDATE_GANGI_VERSION y=$UPDATE_YATA_VERSION" > "$(dirname "$0")/log"
 exit ${FAKE_RC:-0}
 FAKE
 chmod +x "$T/droneshop.sh"
 run() { ansible-playbook -i localhost, "$T/playbooks/update-apps.yml" "$@" >"$T/out" 2>&1; }
 
-run; check "既定は 3 つ" grep -qx 'up --only console,gangi,yata c= g= y= req=1' "$T/log"
+run; check "既定は 3 つ" grep -qx 'update-apps --only console,gangi,yata c= g= y=' "$T/log"
 run -e apps=console,yata -e console_tag=0.3.0 -e yata_tag=33cceca
-check "一部と、タグを指定できる" grep -qx 'up --only console,yata c=0.3.0 g= y=33cceca req=1' "$T/log"
+check "一部と、タグを指定できる" grep -qx 'update-apps --only console,yata c=0.3.0 g= y=33cceca' "$T/log"
 run --check; check "--check は、dry-run になる" grep -q -- '--dry-run' "$T/log"
 rm "$T/log"; run -e apps=rhdh; check "知らない対象は、止める" test $? != 0 -a ! -f "$T/log"
 run -e 'gangi_tag=a;b'; check "不正なタグは、止める" test $? != 0 -a ! -f "$T/log"
