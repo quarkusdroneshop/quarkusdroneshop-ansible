@@ -2,18 +2,21 @@
 # =============================================================================
 # Script Name: datamesh-console.sh
 # Description: Datamesh Console / OpsManager (datamesh-console/) を OpenShift にデプロイする。
-#   - Python 標準ライブラリのみの HTTP サーバー (app.py)。OpenShift の Python S2I イメージで
-#     バイナリビルドし、Deployment + Service + Route (edge TLS) を作成する。
+#   - Python の HTTP サーバー (app.py)。イメージは quay.io から取得し (クラスタではビルドしない)、
+#     Deployment + Service + Route (edge TLS) を作成する。
+#     イメージは、datamesh-console の tools/push-image.sh で公開する。画面を直したら、公開してから配備する。
 #   - 設定 (OpenMetadata URL / トークン / リンク) は画面の設定ダイアログから変更でき、
-#     Pod 内の /tmp に保存される (ローカルの settings.json は ビルドに含めない = トークン流出防止)。
+#     Pod 内の /tmp に保存される (ローカルの settings.json は イメージに含めない = トークン流出防止)。
 #
 # Usage:
-#   ./script/datamesh-console.sh deploy    - ビルドして (再) デプロイ
+#   ./script/datamesh-console.sh deploy    - (再) デプロイ
 #   ./script/datamesh-console.sh status    - 状態と URL を表示
 #   ./script/datamesh-console.sh cleanup   - 削除
 #
 # 環境変数 (任意):
 #   DATAMESH_CONSOLE_NS      namespace (既定: datamesh-console)
+#   DATAMESH_CONSOLE_IMAGE   イメージの置き場所 (既定: quay.io/nmushino/datamesh-console)
+#   DATAMESH_CONSOLE_VERSION 配備するイメージのタグ (既定: latest。例: コミットの短い ID)
 #   OPENMETADATA_URL         OpenMetadata の URL (既定: 同クラスタの openmetadata Route)
 #   FLINK_URL / APICURIO_URL / LAKEKEEPER_URL / TRINO_URL / KAFKA_BOOTSTRAP
 #                            ライブデータ取得先 (FLINK_URL / APICURIO_URL はカンマ区切りで複数可)。
@@ -34,6 +37,20 @@ APP="datamesh-console"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/colors.sh"
 source "${SCRIPT_DIR}/lib/console-restore.sh"
 source "${SCRIPT_DIR}/lib/demo-ns.sh"
+
+IMAGE_REPO="${DATAMESH_CONSOLE_IMAGE:-quay.io/nmushino/datamesh-console}"
+IMAGE_TAG="${DATAMESH_CONSOLE_VERSION:-latest}"
+
+# タグを digest にして返す。同じタグに新しいイメージが公開されたときも、Pod が入れ替わる
+console_image_ref() {
+    local digest
+    digest="$(oc image info "$IMAGE_REPO:$IMAGE_TAG" --filter-by-os=linux/amd64 -o json 2>/dev/null \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("digest",""))' 2>/dev/null)" || digest=""
+    case "$digest" in
+        sha256:*) echo "$IMAGE_REPO@$digest" ;;
+        *) echo -e "${RED}イメージを取得できません: $IMAGE_REPO:$IMAGE_TAG (datamesh-console の tools/push-image.sh で公開してください)${RESET}" >&2; return 1 ;;
+    esac
+}
 
 usage() {
     echo "使用方法: $0 {deploy|status|cleanup}"
@@ -231,43 +248,12 @@ deploy() {
     source "${SCRIPT_DIR}/lib/node-disk-guard.sh"; node_disk_guard || exit 1   # ビルドで DiskPressure にならないか、先に確認する
     oc get project "$NS" &>/dev/null || oc new-project "$NS" >/dev/null
 
-    local apps_domain om_url py_tag
+    local apps_domain om_url image
     apps_domain="$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')"
     om_url="${OPENMETADATA_URL:-https://openmetadata-openmetadata.${apps_domain}}"
+    image="$(console_image_ref)" || exit 1
+    echo -e "${BLUE}イメージ: ${image} (タグ: ${IMAGE_TAG})${RESET}"
 
-    # Python S2I ビルダーイメージ (openshift namespace の python ImageStream の ubi9 系で最新のタグ)
-    py_tag="${PYTHON_IMAGE_TAG:-$(oc get is python -n openshift -o json 2>/dev/null \
-        | python3 -c 'import json,sys
-d=json.load(sys.stdin)
-t=[x["name"] for x in d["spec"]["tags"] if "ubi9" in x["name"] and "minimal" not in x["name"] and x["name"][0].isdigit()]
-t.sort(key=lambda n:[int(p) if p.isdigit() else 0 for p in n.split("-")[0].split(".")])
-print(t[-1] if t else "")' 2>/dev/null)}"
-    [ -n "$py_tag" ] || { echo -e "${RED}openshift/python の ubi9 タグが見つかりません (PYTHON_IMAGE_TAG で指定可)${RESET}" >&2; exit 1; }
-    echo -e "${BLUE}ビルダー: openshift/python:${py_tag}${RESET}"
-
-    # BuildConfig (binary) と ImageStream
-    oc apply -n "$NS" -f - <<EOF
-apiVersion: image.openshift.io/v1
-kind: ImageStream
-metadata: {name: ${APP}}
----
-apiVersion: build.openshift.io/v1
-kind: BuildConfig
-metadata: {name: ${APP}}
-spec:
-  source: {type: Binary}
-  strategy:
-    type: Source
-    sourceStrategy:
-      from: {kind: ImageStreamTag, name: "python:${py_tag}", namespace: openshift}
-      env:
-        - {name: APP_FILE, value: app.py}
-        - {name: DISABLE_MIGRATE, value: "1"}
-  output:
-    to: {kind: ImageStreamTag, name: "${APP}:latest"}
-EOF
-
-    # ビルド用ディレクトリ (ローカルの settings.json / __pycache__ は含めない)
     # アプリ登録 API (POST /api/apps) のトークン。無ければ生成し、チャットボット側 (ai-agent-platform) にも配る
     if ! oc get secret datamesh-console-apps -n "$NS" >/dev/null 2>&1; then
         oc create secret generic datamesh-console-apps -n "$NS" --from-literal=token="$(openssl rand -hex 24)" >/dev/null
@@ -277,12 +263,6 @@ EOF
             --from-literal=token="$(oc get secret datamesh-console-apps -n "$NS" -o jsonpath='{.data.token}' | base64 -d)" \
             --dry-run=client -o yaml | oc apply -f - >/dev/null
     fi
-    local stage; stage="$(mktemp -d -t datamesh-console.XXXXXX)"
-    rsync -a --exclude settings.json --exclude __pycache__ --exclude '*.pyc' --exclude README.md "$CONSOLE_DIR"/ "$stage"/
-    echo '{"om_url": "", "om_token": "", "links": {}}' > "$stage/settings.json"
-    oc start-build "$APP" -n "$NS" --from-dir="$stage" --follow
-    rm -rf "$stage"
-
     # ── ライブデータ取得先と設定の自動検出 (Route 情報から初期設定) ──
     discover_live_env "$NS"
     preserve_live_env "$NS"
@@ -334,8 +314,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ${APP}
-  annotations:
-    image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"${APP}:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"${APP}\")].image"}]'
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -345,7 +323,7 @@ spec:
     spec:
       containers:
         - name: ${APP}
-          image: image-registry.openshift-image-registry.svc:5000/${NS}/${APP}:latest
+          image: ${image}
           ports: [{containerPort: 8080}]
           env:
             - {name: HOST, value: "0.0.0.0"}
@@ -391,6 +369,8 @@ spec:
   port: {targetPort: http}
   tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
 EOF
+    # クラスタ内ビルドのときの、ImageStream のトリガーが残っていると、古いイメージに戻されるので外す
+    oc annotate deployment/"$APP" -n "$NS" image.openshift.io/triggers- >/dev/null 2>&1 || true
     oc rollout status deployment/"$APP" -n "$NS" --timeout=180s
     console_auto_restore "$NS" "${APP}-data"
     status

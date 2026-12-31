@@ -443,7 +443,7 @@ AI Agent が使う、外部 LLM の接続先 (URL とモデル名) です。**AP
 | 19 | `factory-prepare` | 工場デモ用 | 準備 |
 | 20 | `rhdh-deploy` | DH | Developer Hub のデプロイ |
 | 21 | `openmetadata` | DH | OpenMetadata |
-| 22 | `console` | DH | Data Mesh Console (ビルドと配備) |
+| 22 | `console` | DH | Data Mesh Console (`quay.io` のイメージを配備) |
 | 23 | `gpu` | DH | `ENABLE_GPU=1` のときだけ (課金が始まります) |
 | 24 | `aiagent` | DH | `ENABLE_AIAGENT=1` のとき |
 | 23b | `gateway` | DH | `ENABLE_MCP_GATEWAY=1` のときだけ (インターネットに公開されます) |

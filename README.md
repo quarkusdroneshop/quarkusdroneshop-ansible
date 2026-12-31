@@ -244,7 +244,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `script/sqldump.sh` | OpenMetadata の MySQL をポートフォワード経由でダンプ (`openmetadata_backup.sql`) |
 | `script/sqlimport.sh` | ダンプファイルを OpenMetadata MySQL へインポート |
 | `script/get-rhtoken.sh <refresh_token>` | Red Hat SSO のリフレッシュトークンからアクセストークンを取得 |
-| `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにビルド・デプロイ (`DATAMESH_CONSOLE_DIR` で取り込むソースを指定)。環境変数は、デプロイ前後で保たれているか確かめる |
+| `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにデプロイ (イメージは `quay.io/nmushino/datamesh-console` から取得。クラスタではビルドしない。画面を直したら、先に `datamesh-console` の `tools/push-image.sh` で公開する)。環境変数は、デプロイ前後で保たれているか確かめる |
 | `script/backup-for-rebuild.sh` | クラスター再構築の前に、OpenMetadata (MySQL)・Developer Hub (Postgres)・Console の `/data`・Keycloak と、A/B/C の Postgres・MinIO・YAML をローカルへ保存する (読み取りのみ。既定の出力先は `../../backup-dh-export`。**Secret を含むので Git に入れない**) |
 | `script/restore-from-backup.sh` | 再構築後に、上のバックアップを戻す。既定はドライラン。`--apply` で実行、`--only` で段階を、`--sites` でサイトを絞る |
 | `script/delete-reward.sh` | reward アプリと、関連するトピックの削除 (MirrorMaker2 を止めてから消す) |
@@ -593,6 +593,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_gitops_console_rbac.sh` | `datamesh-console` の権限を用意してから、Argo CD の Application を登録すること |
 | `test_colocate_pipeline.sh` | 1 クラスタ構成で、同じ PipelineRun の Pod を同じノードに置くこと (別のノードだと、ディスクを持ち合って止まる) |
 | `test_clock_check.sh` | 時計がずれていたら、AWS を使う前に止めて、直し方を出すこと |
+| `test_console_image.sh` | Console をクラスタでビルドせず、`quay.io` のイメージを digest 指定で配備すること |
 | `test_split_maven_cache.sh` | 1 クラスタ構成で、Maven のキャッシュ PVC をアプリごとに分けること (共有すると、同時に動く Pipeline が待ち合って時間切れになる) |
 | `test_skip_redundant.sh` | 不要な Pod 上限の引き上げと、single の重複するディスク確認を飛ばすこと |
 | `test_volume_slots.sh` | 1 クラスタ構成の、ボリュームの接続枠の確認 |
