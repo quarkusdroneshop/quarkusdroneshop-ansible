@@ -2,16 +2,19 @@
 # =============================================================================
 # Script Name: gangi.sh
 # Description: Gangi Performance Suite (負荷テストツール。datamesh-gangiperformancesuite/) を
-#   OpenShift にデプロイする。本体と記録用ブラウザをバイナリビルドし、deploy/openshift.yaml を適用する。
+#   OpenShift にデプロイする。本体と記録用ブラウザのイメージは quay.io から取得し、deploy/openshift.yaml を適用する。
+#   イメージは、datamesh-gangiperformancesuite の GitHub Actions が公開する (ここではビルドしない)。
 #   リソース名と namespace は gangi。
 #
 # Usage:
-#   ./script/gangi.sh deploy    - ビルドして (再) デプロイ
+#   ./script/gangi.sh deploy    - (再) デプロイ
 #   ./script/gangi.sh status    - 状態と URL を表示
 #   ./script/gangi.sh cleanup   - 削除 (レポートを保存した PVC と Secret は残す。GANGI_PURGE=1 で namespace ごと削除)
 #
 # 環境変数 (任意):
 #   GANGI_DIR             ソースの場所 (既定: ../datamesh-gangiperformancesuite)
+#   GANGI_VERSION         配備するイメージのタグ (既定: latest。例: 0.3.0、dev)
+#   GANGI_IMAGE_REGISTRY  イメージの置き場所 (既定: quay.io/nmushino)
 #   GANGI_ALLOWED_HOSTS   負荷をかけてよいホスト (カンマ区切り)。未指定なら A サイトの web の Route
 #   GANGI_REALM           ログインに使う Keycloak の realm (既定: rhdh)
 #   GANGI_ROLE            指定すると、この realm ロールを持つ人だけが使える (未指定ならログインできた人)
@@ -27,6 +30,8 @@ NS="gangi"
 APP="gangi"
 KC_NS="${KEYCLOAK_NAMESPACE:-keycloak}"
 REALM="${GANGI_REALM:-rhdh}"
+VERSION="${GANGI_VERSION:-latest}"
+REGISTRY="${GANGI_IMAGE_REGISTRY:-quay.io/nmushino}"
 
 source "${SCRIPT_DIR}/lib/colors.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/demo-ns.sh"   # 1 クラスタ構成は、A の Namespace が違う
@@ -106,25 +111,28 @@ show_url() {
 
 deploy() {
     [ -f "$SRC/deploy/openshift.yaml" ] || { echo -e "${RED}${SRC}/deploy/openshift.yaml が見つかりません (git clone https://github.com/nmushino/datamesh-gangiperformancesuite)${RESET}" >&2; exit 1; }
-    local hosts tmp
+    local hosts image
+    # Recreate なので、イメージが取得できないまま適用すると止まったままになる。先に確かめる
+    for image in "$REGISTRY/gangi:$VERSION" "$REGISTRY/gangi-recorder:$VERSION"; do
+        oc image info "$image" --filter-by-os=linux/amd64 >/dev/null || { echo -e "${RED}イメージを取得できません: ${image}${RESET}" >&2; exit 1; }
+    done
     oc get project "$NS" &>/dev/null || oc new-project "$NS" >/dev/null
     hosts="$(allowed_hosts)"
     echo -e "${BLUE}# 負荷をかけてよいホスト: ${hosts}${RESET}"
-    sed "s|^\( *GANGI_ALLOWED_HOSTS:\).*|\1 \"${hosts}\"|" "$SRC/deploy/openshift.yaml" | oc apply -n "$NS" -f - >/dev/null
+    echo -e "${BLUE}# イメージ: ${REGISTRY}/gangi:${VERSION}${RESET}"
+    sed -e "s|^\( *GANGI_ALLOWED_HOSTS:\).*|\1 \"${hosts}\"|" \
+        -e "s|quay.io/nmushino/\(gangi[a-z-]*\):latest|${REGISTRY}/\1:${VERSION}|" \
+        "$SRC/deploy/openshift.yaml" | oc apply -n "$NS" -f - >/dev/null
     ensure_oidc
 
-    # Dockerfile をルートに置いた一時コピーから流す
-    tmp="$(mktemp -d)"
-    # tmp は local なので、終了時 (関数を抜けた後) には無い。いまのパスを埋め込む
-    trap "command rm -rf '$tmp'" EXIT
-    cp -R "$SRC/pom.xml" "$SRC/src" "$tmp/"
-    command cp -f "$SRC/deploy/Dockerfile" "$tmp/Dockerfile"
-    echo -e "${BLUE}# 本体をビルドします${RESET}"
-    oc start-build "$APP" -n "$NS" --from-dir="$tmp" --follow --wait
-    echo -e "${BLUE}# 記録用ブラウザをビルドします (イメージが約 3GB あり、時間がかかります)${RESET}"
-    oc start-build gangi-recorder -n "$NS" --from-dir="$SRC/recorder" --follow --wait
-
-    # ConfigMap だけが変わった場合も反映する
+    # 負荷エージェントがある場合は、本体と同じイメージにそろえる
+    if oc get deploy gangi-worker -n "$NS" &>/dev/null; then
+        oc annotate deploy/gangi-worker -n "$NS" image.openshift.io/triggers- >/dev/null
+        oc set image deploy/gangi-worker -n "$NS" "gangi=$REGISTRY/gangi:$VERSION" >/dev/null
+        oc rollout restart deploy/gangi-worker -n "$NS" >/dev/null
+        oc rollout status deploy/gangi-worker -n "$NS" --timeout=600s
+    fi
+    # 同じタグを取り直す場合と、ConfigMap だけが変わった場合も反映する
     oc rollout restart "deploy/$APP" -n "$NS" >/dev/null
     oc rollout status "deploy/$APP" -n "$NS" --timeout=600s
     show_url
