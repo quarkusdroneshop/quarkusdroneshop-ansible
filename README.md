@@ -49,7 +49,7 @@ cd quarkusdroneshop-ansible
 ./droneshop.sh up              # 構築
 ```
 
-`init` の最後に、デプロイで使う別リポジトリ (`tekton-pipelines`、`datamesh-dataproducts`、`developerhub-skeleton`、`datamesh-ai-agent-platform`、`datamesh-console`、`datamesh-gangiperformancesuite`) のうち、隣に無いものを確認してから clone します。すでにあるフォルダは変えません。あとから実行するときは `./droneshop.sh repos`、確認を省くときは `./droneshop.sh repos --yes` です。
+`init` の最後に、デプロイで使う別リポジトリ (`tekton-pipelines`、`datamesh-dataproducts`、`developerhub-skeleton`、`datamesh-ai-agent-platform`、`datamesh-console`、`datamesh-gangiperformancesuite`、`datamesh-yatasecurityinsight`) のうち、隣に無いものを確認してから clone します。すでにあるフォルダは変えません。あとから実行するときは `./droneshop.sh repos`、確認を省くときは `./droneshop.sh repos --yes` です。
 
 `up` のステージ順: `login` → `disk` → `monitoring` → `operators` → `rhdh-setup` → `keycloak` → `platform` → … (一覧は `./droneshop.sh stages`)。
 
@@ -593,6 +593,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_gitops_console_rbac.sh` | `datamesh-console` の権限を用意してから、Argo CD の Application を登録すること |
 | `test_colocate_pipeline.sh` | 1 クラスタ構成で、同じ PipelineRun の Pod を同じノードに置くこと (別のノードだと、ディスクを持ち合って止まる) |
 | `test_clock_check.sh` | 時計がずれていたら、AWS を使う前に止めて、直し方を出すこと |
+| `test_yata.sh` | Yata の配備で、公開済みのイメージのタグを選び、データベースのパスワードを保ち、チャートが展開できること |
 | `test_console_image.sh` | Console をクラスタでビルドせず、`quay.io` のイメージを digest 指定で配備すること |
 | `test_split_maven_cache.sh` | 1 クラスタ構成で、Maven のキャッシュ PVC をアプリごとに分けること (共有すると、同時に動く Pipeline が待ち合って時間切れになる) |
 | `test_skip_redundant.sh` | 不要な Pod 上限の引き上げと、single の重複するディスク確認を飛ばすこと |

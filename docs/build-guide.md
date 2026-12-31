@@ -77,7 +77,7 @@ quarkusdroneshop/
 ./droneshop.sh init
 ```
 
-`init` の最後に、デプロイで使う別リポジトリ (`tekton-pipelines`、`datamesh-dataproducts`、`developerhub-skeleton`、`datamesh-ai-agent-platform`、`datamesh-console`、`datamesh-gangiperformancesuite`) のうち、隣に無いものを確認してから clone します。すでにあるフォルダは変えません。あとから実行するときは `./droneshop.sh repos`、確認を省くときは `./droneshop.sh repos --yes` です。
+`init` の最後に、デプロイで使う別リポジトリ (`tekton-pipelines`、`datamesh-dataproducts`、`developerhub-skeleton`、`datamesh-ai-agent-platform`、`datamesh-console`、`datamesh-gangiperformancesuite`、`datamesh-yatasecurityinsight`) のうち、隣に無いものを確認してから clone します。すでにあるフォルダは変えません。あとから実行するときは `./droneshop.sh repos`、確認を省くときは `./droneshop.sh repos --yes` です。
 
 各サイトの API URL を入れて、ログインします。`clusters.env` に残るのは、API URL と kubeconfig のパスです。パスワードは保存しません。
 

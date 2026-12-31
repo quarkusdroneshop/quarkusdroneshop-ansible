@@ -8,7 +8,7 @@ check() { if eval "$2" >/dev/null 2>&1; then echo "  OK   $1"; OK=$((OK+1)); els
 
 git init -q "$T/src" && git -C "$T/src" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
 : > "$T/clusters.env"
-for n in TEKTON_PIPELINES DATAMESH_DATAPRODUCTS DEVELOPERHUB_SKELETON DATAMESH_AI_AGENT_PLATFORM DATAMESH_CONSOLE DATAMESH_GANGIPERFORMANCESUITE; do
+for n in TEKTON_PIPELINES DATAMESH_DATAPRODUCTS DEVELOPERHUB_SKELETON DATAMESH_AI_AGENT_PLATFORM DATAMESH_CONSOLE DATAMESH_GANGIPERFORMANCESUITE DATAMESH_YATASECURITYINSIGHT; do
     echo "REPO_URL_$n=file://$T/src" >> "$T/clusters.env"
 done
 mkdir -p "$T/ws/datamesh-console" && echo keep > "$T/ws/datamesh-console/mine.txt"

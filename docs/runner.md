@@ -80,6 +80,7 @@ python3 webui/server.py
 | `datamesh-ai-agent-platform` | AI Agent |
 | `datamesh-console` | Console |
 | `datamesh-gangiperformancesuite` | Gangi |
+| `datamesh-yatasecurityinsight` | Yata |
 
 Runner の画面で設定と「構築 (up)」を実行するだけでは、取得されません。最初に、端末で次を実行してください。
 
@@ -165,6 +166,7 @@ A・B・C と DH を、1 つの OpenShift クラスタに作る手順です。�
 | `ai-model-serving` | GPU でモデルを動かす |
 | `connectivitylink` | MCP の Gateway を作る |
 | `gangi` | Gangi (負荷テスト) を配備する |
+| `yata` | Yata Security Insight (セキュリティ診断) を配備する |
 
 OpenShift が最初から持つ Namespace は、含めていません。Operator が自動で作る Namespace が、ほかに増えることがあります。
 

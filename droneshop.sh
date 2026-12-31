@@ -728,6 +728,11 @@ do_stage() {
             done
             # shellcheck disable=SC2086
             in_site "$site" env $_x "$SCRIPTS/datamesh-console.sh" deploy ;;
+        # セキュリティ診断 (Yata Security Insight)。デモの本体ではないので、失敗しても構築は続ける。ENABLE_YATA=0 で飛ばす
+        yata)
+            if [ "${ENABLE_YATA:-1}" != 1 ]; then warn "  ENABLE_YATA!=1 のためスキップ"; return 0; fi
+            in_site "$site" "$SCRIPTS/yata.sh" deploy \
+                || warn "  Yata の配備ができませんでした。./droneshop.sh up --only yata で、やり直せます" ;;
         # 負荷テストツール (Gangi Performance Suite)。負荷をかける対象 (A/B/C) とは別の DH に置く。ENABLE_GANGI=0 で飛ばす
         gangi)
             if [ "${ENABLE_GANGI:-1}" != 1 ]; then warn "  ENABLE_GANGI!=1 のためスキップ"; return 0; fi
@@ -825,6 +830,7 @@ do_stage() {
             fi
             in_site "$site" env APPLY=1 STATE_DIR="$STATE_DIR" ${AWS_PROFILE:+AWS_PROFILE="$AWS_PROFILE"} \
                 $( p="$(site_cfg DH AWS_PROFILE)"; [ -n "$p" ] && echo "AWS_PROFILE=$p" ) "$SCRIPTS/gpu-ec2-vllm.sh" down ;;
+        yata-down)          in_site "$site" "$SCRIPTS/yata.sh" cleanup ;;
         gangi-down)         in_site "$site" "$SCRIPTS/gangi.sh" cleanup ;;
         console-down)       in_site "$site" "$SCRIPTS/datamesh-console.sh" cleanup ;;
         aiagent-down)       in_site "$site" "$SCRIPTS/aiagent.sh" cleanup ;;
@@ -950,10 +956,10 @@ run_secrets() {
 
 # 実行計画: "stage:サイト指定" の並び。ALL=対象全サイト / KC=KEYCLOAK_SITES
 # ----------------------------------------------------------------------------
-PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C cicd-web:A factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH openmetadata-register:DH console:DH gangi:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
+PLAN_UP="login:ALL disk:ALL monitoring:ALL operators:ALL rhdh-setup:DH keycloak:KC platform:A,B,C factory-platform:F registry-rules:A,B,C,F skupper-issue:A,B,C skupper-link:A,B,C skupper-dh:DH config:A,B,C factory-link:F,B,A gitops-setup:A,B,C,F cicd:A,B,C,F dataproducts:A,B,C cicd-web:A factory-prepare:B,A,F,C rhdh-deploy:DH openmetadata:DH openmetadata-register:DH console:DH gangi:DH yata:DH gpu:DH aiagent:DH gateway:DH secrets:DH automation:A,B,C,DH factory-enable:B,A gitops:DH"
 # テスト用: 計画を差し替える (Runner が PLAN_UP の行を読むので、PLAN_UP の定義自体は、書き換えない)
 [ -n "${DRONESHOP_TEST_PLAN:-}" ] && PLAN_UP="$DRONESHOP_TEST_PLAN"
-PLAN_DOWN="gpu-down:DH aiagent-down:DH gangi-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
+PLAN_DOWN="gpu-down:DH aiagent-down:DH yata-down:DH gangi-down:DH console-down:DH openmetadata-down:DH rhdh-down:DH dataproducts-down:A,B,C gitops-setup-down:A,B,C,F cicd-down:A,B,C,F skupper-down:DH,A,B,C,F platform-down:A,B,C,F"
 PLAN_STOP="stop:ALL"
 PLAN_START="start:ALL"
 

@@ -9,7 +9,8 @@ datamesh-dataproducts|https://github.com/nmushino/datamesh-dataproducts.git|デ�
 developerhub-skeleton|https://github.com/quarkusdroneshop/developerhub-skeleton.git|Developer Hub
 datamesh-ai-agent-platform|https://github.com/nmushino/enterprise-ai-agent-platform.git|AI Agent
 datamesh-console|https://github.com/nmushino/datamesh-console.git|Console
-datamesh-gangiperformancesuite|https://github.com/nmushino/datamesh-gangiperformancesuite.git|Gangi'
+datamesh-gangiperformancesuite|https://github.com/nmushino/datamesh-gangiperformancesuite.git|Gangi
+datamesh-yatasecurityinsight|https://github.com/nmushino/datamesh-yatasecurityinsight.git|Yata'
 
 repo_url() { # <フォルダ名> <既定の URL>
     local var="REPO_URL_$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"
