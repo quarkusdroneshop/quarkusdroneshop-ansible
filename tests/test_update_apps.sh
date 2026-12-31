@@ -25,4 +25,16 @@ FAKE_RC=1 run; check "失敗は、失敗として返す" test $? != 0
 snippet="$(sed -n '/^for _a in CONSOLE:/,/^done/p' "$ROOT/droneshop.sh")"
 v="$(GANGI_VERSION=fromfile UPDATE_GANGI_VERSION=0.4.0 UPDATE_CONSOLE_VERSION= bash -c "$snippet"'; echo "$GANGI_VERSION ${DATAMESH_CONSOLE_VERSION:-none}"')"
 check "指定したタグが優先" test "$v" = "0.4.0 none"
+# API に届かないときは、接続情報を消さずに、理由を出す
+eval "$(sed -n '/^site_login_one() {/,/^}/p' "$ROOT/droneshop.sh")"
+site_cfg() { [ "$2" = API ] && echo https://api.gone.example:6443; }
+site_kc() { echo "$T/kc"; }
+ok_() { :; }; DRY_RUN=0; STATE_DIR="$T/state"; OPT_WEB=0; CONFIG_FILE=x
+oc() { echo 'Unable to connect to the server: dial tcp: lookup api.gone.example: no such host'; return 1; }
+echo keep > "$T/kc"
+o="$(site_login_one A 2>&1)"; rc=$?
+check "届かないときは、失敗する" test "$rc" != 0
+check "接続できないことを知らせる" grep -q '接続できません' <<<"$o"
+check "接続情報は残る" grep -qx keep "$T/kc"
+check "update-apps は、DH だけにログインする" bash -c "sed -n '/^    update-apps)/,/;;/p' '$ROOT/droneshop.sh' | grep -q 'OPT_SITES=DH'"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

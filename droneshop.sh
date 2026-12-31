@@ -340,6 +340,12 @@ site_login_one() {
         return 0
     fi
 
+    # API に届かないときは、ログインの問題ではない。いまの接続情報は消さずに、終わる
+    if [ -s "$kc" ] && KUBECONFIG="$kc" oc whoami --request-timeout=10s 2>&1 | grep -qE 'no such host|connection refused|i/o timeout|no route to host|context deadline exceeded'; then
+        echo "${site}: ${api} に接続できません。クラスタが停止しているか削除されています。クラスタを起動するか、SITE_${site}_API を今のクラスタに直してください" >&2
+        return 1
+    fi
+
     token="$(site_cfg "$site" TOKEN)"; user="$(site_cfg "$site" USER)"; pass="$(site_cfg "$site" PASSWORD)"
     ( umask 077; : > "$kc" )
     # ブラウザでログイン: --web (LOGIN_WEB=1) なら、常に。既定 (auto) は、トークンもユーザー/パスワードも未設定のとき。LOGIN_WEB=0 で使わない
@@ -1752,6 +1758,7 @@ case "$CMD" in
         confirm_down; ensure_logins
         CMD=down; run_plan "$PLAN_DOWN" ;;
     update-apps)
+        OPT_SITES=DH   # 3 つのアプリは DH にあるので、ログインは DH だけ (1 クラスタ構成は、A の接続情報を使う)
         ensure_logins
         export YATA_REQUIRED=1   # 更新では、Yata の失敗も失敗にする
         run_plan "$PLAN_UPDATE_APPS" ;;
