@@ -71,6 +71,10 @@ CONFIG_VARS = {
     "LLM_API_BASE_URL": ("外部 LLM API の URL", URL + "|"),
     "LLM_MODEL": ("外部 LLM のモデル名", r"[A-Za-z0-9._:/-]{0,60}"),
 }
+# quay.io から取得するアプリのタグ。空は既定に戻す
+for _n, _label in (("DATAMESH_CONSOLE_VERSION", "Console のイメージのタグ"), ("GANGI_VERSION", "Gangi のイメージのタグ"), ("YATA_VERSION", "Yata のイメージのタグ")):
+    CONFIG_VARS[_n] = (_label, r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?")
+
 # 入力のヒント: 名前 → (例, 未設定のときの既定, 説明)。画面に、例と説明を出す
 CONFIG_HINTS = {
     "TOPOLOGY": ("multi", "multi", "multi: サイトごとに別のクラスタ。single: A・B・C を 1 つのクラスタに集約します。接続先と AWS は 1 つだけ入力します。"),
@@ -89,6 +93,9 @@ CONFIG_HINTS = {
     "ENABLE_GPU": ("0", "0", "1: up の gpu ステージが、Qwen4 用の GPU (EC2) を確保します。課金が始まるので、必要なときだけ 1 にします。"),
     "ENSURE_HOURS": ("4", "4", "確保した GPU が、自動で終了するまでの時間 (時間単位、整数)。ENABLE_GPU=1 のときだけ効きます。"),
     "BUILD_IMAGES": ("1", "1", "1: ローカルのソースからイメージをビルドする。0: ビルドを飛ばす (ビルド済みのイメージを使う)。"),
+    "DATAMESH_CONSOLE_VERSION": ("0.3.0", "latest", "console ステージが配備する quay.io/nmushino/datamesh-console のタグ。公開は datamesh-console の deploy/push-images.sh。"),
+    "GANGI_VERSION": ("0.3.0", "latest", "gangi ステージが配備する quay.io/nmushino/gangi と gangi-recorder のタグ (両方に同じタグが必要)。"),
+    "YATA_VERSION": ("33cceca", "latest。無ければ最後に公開されたタグ", "yata ステージが配備する quay.io/nmushino/yata のタグ。"),
     "APPS_A": ("web counter", "web counter", "A サイトで確認・起動の対象にするアプリ名 (空白区切り)。"),
     "APPS_B": ("qdca10 qdca10pro inventory", "qdca10 qdca10pro inventory", "B サイトのアプリ名 (空白区切り)。"),
     "APPS_C": ("homeofficebackend homeoffice-ui homecustomer-ui", "homeofficebackend homeoffice-ui homecustomer-ui", "C サイトのアプリ名 (空白区切り)。"),
