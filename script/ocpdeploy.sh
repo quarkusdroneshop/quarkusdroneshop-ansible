@@ -365,6 +365,40 @@ spec:
 PVC
 }
 
+# 1 クラスタ構成はワーカーが複数ある。同じ Pipeline のタスクが別のノードに置かれると、作業用とキャッシュの
+# RWO の PVC を 1 個ずつ持ち合って進まなくなるので、同じ PipelineRun の Pod を同じノードに置く。
+_colocate_pipeline_run() { # (標準入力の manifest の PipelineRun に podTemplate を足して、出力する)
+    [ "${TOPOLOGY:-multi}" = single ] || { cat; return; }
+    awk '
+        function flush(   i, name, run, meta) {
+            for (i = 1; i <= n; i++) {
+                if (d[i] == "kind: PipelineRun") run = 1
+                if (d[i] == "metadata:") meta = 1
+                else if (d[i] ~ /^[^ ]/) meta = 0
+                if (meta && d[i] ~ /^  name: /) { name = d[i]; sub(/^  name: */, "", name) }
+                if (d[i] == "  taskRunTemplate:") run = 0
+            }
+            for (i = 1; i <= n; i++) {
+                print d[i]
+                if (run && name != "" && d[i] == "spec:") {
+                    print "  taskRunTemplate:"
+                    print "    podTemplate:"
+                    print "      affinity:"
+                    print "        podAffinity:"
+                    print "          requiredDuringSchedulingIgnoredDuringExecution:"
+                    print "            - topologyKey: kubernetes.io/hostname"
+                    print "              labelSelector:"
+                    print "                matchLabels:"
+                    print "                  tekton.dev/pipelineRun: " name
+                }
+            }
+            n = 0
+        }
+        /^---/ { flush(); print; next }
+        { d[++n] = $0 }
+        END { flush() }'
+}
+
 _wait_pipeline_sa() {
     local i
     for i in $(seq 1 "${PIPELINE_SA_TRIES:-60}"); do
@@ -480,14 +514,14 @@ pipeline_deploy() {
         # "invalid list of done tasks" で永久に進まなくなるため、一緒に消して消滅を待つ
         oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
         oc delete taskrun -n "$CICD_NAMESPACE" -l "tekton.dev/pipelineRun=$prname" --ignore-not-found=true --wait=true 2>/dev/null || true
-        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _split_maven_cache "$app" | _pin_pvc_zone | oc apply -f -
+        _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _colocate_pipeline_run | _split_maven_cache "$app" | _pin_pvc_zone | oc apply -f -
         # 初回は PipelineRun が Task より先に評価され CouldntGetTask で失敗することがある
         # (Task を含む同一 apply の競合)。その場合は Task が揃った状態で作り直す。
         sleep 8
         if [ "$(oc get pipelinerun "$prname" -n "$CICD_NAMESPACE" -o jsonpath='{.status.conditions[0].reason}' 2>/dev/null)" = "CouldntGetTask" ]; then
             echo "  $app: CouldntGetTask を検出。PipelineRun を作り直します"
             oc delete pipelinerun "$prname" -n "$CICD_NAMESPACE" --ignore-not-found=true --wait=true 2>/dev/null || true
-            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _split_maven_cache "$app" | _pin_pvc_zone | oc apply -f -
+            _pipeline_manifest "$app" | _drop_droneshop_config | render_app_ns | _colocate_pipeline_run | _split_maven_cache "$app" | _pin_pvc_zone | oc apply -f -
         fi
         # inventory の Debezium Outbox (droneshop.outboxevent → inventory-out)
         # は専用の Kafka Connect 基盤が別途必要なため、inventory パイプライン
