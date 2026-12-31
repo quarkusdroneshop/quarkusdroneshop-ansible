@@ -1123,6 +1123,10 @@ run_plan() {
         trap 'unlock_sites; cleanup_keychain' EXIT
         trap 'kill_parallel; record_run stopped 130; unlock_sites; cleanup_keychain; exit 130' INT TERM
     fi
+    # AWS を使う構築 (ディスク拡張、GPU) は、時計がずれていると途中で認証に失敗するので、始める前に確かめる
+    if [ "$CMD" = up ] && [ "$DRY_RUN" != 1 ] && [ -z "${DRONESHOP_TEST_PLAN:-}" ] && { [ -n "${DISK_SIZE_GB:-}" ] || [ "$ENABLE_GPU" = 1 ]; }; then
+        . "$SCRIPTS/lib/clock-check.sh"; clock_skew_check || die "時計を合わせてから、実行してください"
+    fi
     run_t0=$(date +%s)
 
     # cicd-web が、この実行で走るときだけ、cicd は web を後に回す (--only cicd などでは、cicd が web も作る)

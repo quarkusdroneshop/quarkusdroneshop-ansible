@@ -592,6 +592,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_web_after_deps.sh` | `web` の Pipeline を、依存するアプリの配備後に作ること |
 | `test_gitops_console_rbac.sh` | `datamesh-console` の権限を用意してから、Argo CD の Application を登録すること |
 | `test_colocate_pipeline.sh` | 1 クラスタ構成で、同じ PipelineRun の Pod を同じノードに置くこと (別のノードだと、ディスクを持ち合って止まる) |
+| `test_clock_check.sh` | 時計がずれていたら、AWS を使う前に止めて、直し方を出すこと |
 | `test_split_maven_cache.sh` | 1 クラスタ構成で、Maven のキャッシュ PVC をアプリごとに分けること (共有すると、同時に動く Pipeline が待ち合って時間切れになる) |
 | `test_skip_redundant.sh` | 不要な Pod 上限の引き上げと、single の重複するディスク確認を飛ばすこと |
 | `test_volume_slots.sh` | 1 クラスタ構成の、ボリュームの接続枠の確認 |

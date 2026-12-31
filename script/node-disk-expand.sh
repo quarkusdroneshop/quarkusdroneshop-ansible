@@ -73,6 +73,8 @@ AWS=(aws --region "$REGION")
 echo "接続先: $(oc whoami --show-server)"
 echo "ノード: ${NODE}  インスタンス: ${INSTANCE_ID}  リージョン: ${REGION}"
 if [ -n "${AWS_PROFILE:-}" ]; then echo "AWS 認証: プロファイル ${AWS_PROFILE}"; else echo "AWS 認証: 環境変数のキー"; fi
+. "$(dirname "${BASH_SOURCE[0]}")/lib/clock-check.sh"
+clock_skew_check || exit 1
 CALLER="$("${AWS[@]}" sts get-caller-identity --query Account --output text 2>&1)" \
     || { echo "エラー: AWS に接続できません: ${CALLER}" >&2; exit 1; }
 echo "AWS アカウント: ${CALLER}"
