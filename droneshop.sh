@@ -218,6 +218,8 @@ share_single_login() {
     api="$(site_cfg A API)"
     server="$(KUBECONFIG="$src" oc whoami --show-server 2>/dev/null)" || return 0
     [ -n "$api" ] && [ "${server%/}" = "${api%/}" ] || return 0
+    # 設定した接続先にログインしているので、A の記録も合わせる (合わせないと、クラスタを作り直すたびに A だけ止まる)
+    cluster_guard_set "$src" "$server"
     for s in B C DH; do
         dst="$(site_kc "$s")"
         # 接続先と認証が同じなら、上書きしない。構築中に status などを実行しても、そのサイトの現在の Namespace が変わらないように
