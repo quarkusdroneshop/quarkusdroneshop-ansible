@@ -203,6 +203,36 @@ _wait_rhdh_rollout() {
 }
 
 # 2.1 の設定を 1.10 の Operator に適用すると、install-dynamic-plugins が CrashLoopBackOff になる。何も変える前に止める
+# ── 作りたてのときは、起動を1回にする ──
+# 起動した後でデータの復元やトークンの設定をすると、そのたびに再起動 (4〜5分) になる。
+# 作りたてのときは、レプリカ 0 で作り、すべて入れてから、1回だけ起動する
+_apply_backstage_held() {
+    sed 's/^    replicas: 1$/    replicas: 0/' "$REPO_ROOT/openshift/developer-hub.yaml" | oc apply -f - -n "$RHDH_NAMESPACE"
+}
+
+_start_backstage() {
+    local i
+    oc patch backstage developer-hub -n "$RHDH_NAMESPACE" --type=merge -p '{"spec":{"application":{"replicas":1}}}'
+    for i in $(seq 1 60); do
+        [ "$(oc get deployment backstage-developer-hub -n "$RHDH_NAMESPACE" -o jsonpath='{.spec.replicas}')" = 1 ] && return 0
+        sleep 5
+    done
+    oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=1
+}
+
+# secrets-rhdh の内容の目印 (値は出さない)。起動したときの目印を残しておき、同じなら再起動しない
+_secrets_hash() { oc get secret secrets-rhdh -n "$RHDH_NAMESPACE" -o jsonpath='{.data}' 2>/dev/null | cksum | tr -d ' '; }
+_booted_hash() { oc get secret secrets-rhdh -n "$RHDH_NAMESPACE" -o jsonpath='{.metadata.annotations.rhdh-booted-hash}' 2>/dev/null || true; }
+_mark_booted() { oc annotate secret secrets-rhdh -n "$RHDH_NAMESPACE" --overwrite "rhdh-booted-hash=$(_secrets_hash)" >/dev/null || true; }
+
+_restart_unless_booted() {
+    if [ "$(_booted_hash)" = "$(_secrets_hash)" ]; then
+        echo -e "${GREEN}設定は起動したときから変わっていないので、再起動しません${RESET}"
+        return 0
+    fi
+    oc rollout restart deployment/backstage-developer-hub -n "$RHDH_NAMESPACE"
+}
+
 _check_rhdh21_prereq() {
     local csv db_image
     csv=$(oc get csv -n rhdh-operator --no-headers -o custom-columns=NAME:.metadata.name,PHASE:.status.phase 2>/dev/null \
@@ -393,10 +423,12 @@ deploy() {
     # 必ず失敗するため、deploy 実行時に毎回設定済みか確認し、無ければここで設定する。
     _ensure_github_token
 
+    local hold=0
     if oc get backstage developer-hub -n "$RHDH_NAMESPACE" &>/dev/null; then
         oc replace -f "$REPO_ROOT/openshift/developer-hub.yaml" -n "$RHDH_NAMESPACE"
     else
-        oc apply -f "$REPO_ROOT/openshift/developer-hub.yaml" -n "$RHDH_NAMESPACE"
+        hold=1
+        _apply_backstage_held
     fi
 
     # Backstage CR (developer-hub.yaml) の apply は非同期。RHDH Operator が
@@ -441,9 +473,22 @@ deploy() {
     # DBパスワードの整合性確認（不一致の場合は警告のみ、デプロイは継続する）
     _check_db_password_match
 
+    if [ "$hold" = 1 ]; then
+        # 起動の前に、バックアップの復元と A/B/C のトークンの設定を済ませる
+        if [ "${RESTORE_DATA:-y}" != "n" ]; then
+            RHDH_HOLD=1 _auto_restore_data || echo -e "${YELLOW}警告: データ復元に失敗しました。後で '$0 restore' を再実行できます。${RESET}"
+        fi
+        if [ -n "${SITE_KUBECONFIG_A:-}${SITE_KUBECONFIG_B:-}${SITE_KUBECONFIG_C:-}" ]; then
+            RHDH_HOLD=1 system_token
+        fi
+        echo -e "${BLUE}準備ができたので、Developer Hub を起動します...${RESET}"
+        _start_backstage
+    fi
+
     # ロールアウト完了を待機（imagePullPolicy: Always は developer-hub.yaml で設定済み）
     echo -e "${BLUE}Deploymentのロールアウトを待機中...${RESET}"
     _wait_rhdh_rollout
+    [ "$hold" != 1 ] || _mark_booted
 
     # デプロイ後にルートを取得して表示
     ROUTE_HOST=$(oc get route backstage-developer-hub \
@@ -454,7 +499,7 @@ deploy() {
     fi
 
     # バックアップ (backup-dh-export/rhdh) を復元する (RESTORE_DATA=n でスキップ)
-    if [ "${RESTORE_DATA:-y}" != "n" ]; then
+    if [ "$hold" != 1 ] && [ "${RESTORE_DATA:-y}" != "n" ]; then
         _auto_restore_data || echo -e "${YELLOW}警告: データ復元に失敗しました。deploy 自体は完了しています。後で '$0 restore' を再実行できます。${RESET}"
     fi
 
@@ -496,7 +541,13 @@ restore_data() {
     fi
     pod="backstage-psql-developer-hub-0"
     echo -e "${BLUE}Developer Hub データ復元: $(basename "$dump") ($(du -h "$dump" | cut -f1))${RESET}"
-    oc wait --for=condition=Ready "pod/$pod" -n "$RHDH_NAMESPACE" --timeout=600s
+    # 作りたてのときは起動より前に呼ばれるので、DB の Pod ができるまで待つ
+    local i
+    for i in $(seq 1 60); do
+        oc get pod "$pod" -n "$RHDH_NAMESPACE" &>/dev/null && break
+        sleep 10
+    done
+    oc wait --for=condition=Ready "pod/$pod" -n "$RHDH_NAMESPACE" --timeout=600s || return 1
 
     filtered="$(mktemp -t rhdh_restore.XXXXXX)"
     # gzip -dcf は、圧縮されていないファイルもそのまま通す
@@ -517,8 +568,11 @@ restore_data() {
         'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$PGUSER" -h 127.0.0.1 -d postgres -q -f /tmp/rhdh_restore.sql >/tmp/rhdh_restore.log 2>&1; tail -3 /tmp/rhdh_restore.log; rm -f /tmp/rhdh_restore.sql'
     rm -f "$filtered"
 
-    oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=1
-    oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=900s
+    # 起動を待たせているときは、起動は呼び出し元で 1 回だけ行う
+    if [ "${RHDH_HOLD:-0}" != 1 ]; then
+        oc scale deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --replicas=1
+        oc rollout status deployment/backstage-developer-hub -n "$RHDH_NAMESPACE" --timeout=900s
+    fi
     oc annotate pvc data-backstage-psql-developer-hub-0 -n "$RHDH_NAMESPACE" --overwrite \
         "rhdh-data-restored=$(basename "$dump")" >/dev/null || true
     echo -e "${GREEN}Developer Hub データ復元が完了しました ($(basename "$dump"))${RESET}"
@@ -1676,8 +1730,8 @@ system_token() {
     # ため、適用直後に自動修正する。
     _check_db_password_match
 
-    oc rollout restart deployment/backstage-developer-hub -n "$RHDH_NAMESPACE"
-    echo -e "${GREEN}全クラスターのトークン設定完了。RHDH を再起動しました${RESET}"
+    [ "${RHDH_HOLD:-0}" = 1 ] || _restart_unless_booted
+    echo -e "${GREEN}全クラスターのトークン設定完了${RESET}"
 }
 
 update_plugin() {

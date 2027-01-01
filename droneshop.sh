@@ -727,7 +727,9 @@ do_stage() {
                 say "  カスタム RHDH イメージが無いためビルドします (時間がかかります)"
                 in_site "$site" "$SCRIPTS/developer-hub.sh" customimage-21 || return 1
             fi
-            in_site "$site" "$SCRIPTS/developer-hub.sh" deploy || return 1
+            # 作りたてのときは、deploy が起動の前にトークンを設定するので、A/B/C の接続先も渡す
+            # shellcheck disable=SC2046
+            in_site "$site" env $(rhdh_site_env) "$SCRIPTS/developer-hub.sh" deploy || return 1
             rhdh_system_token "$site" ;;
         openmetadata)
             in_site "$site" "$SCRIPTS/openmetadata.sh" deploy ;;
@@ -894,13 +896,18 @@ factory_stage() {
 }
 
 # RHDH が参照する A/B/C の SA トークンを更新 (developer-hub.sh system-token をサイト別 kubeconfig で実行)
-rhdh_system_token() {
-    local dh="$1" s extra=""
+rhdh_site_env() {
+    local s extra=""
     for s in A B C; do
         in_list "$s" "$(selected_sites)" || continue
         [ -n "$(site_cfg "$s" API)" ] || continue
         extra="$extra SITE_KUBECONFIG_$s=$(site_kc "$s") SITE_DOMAIN_$s=$(site_domain "$s")"
     done
+    echo "$extra"
+}
+rhdh_system_token() {
+    local dh="$1" extra
+    extra="$(rhdh_site_env)"
     if [ -z "$extra" ]; then warn "  A/B/C が対象外のため system-token をスキップ"; return 0; fi
     # shellcheck disable=SC2086
     in_site "$dh" env $extra "$SCRIPTS/developer-hub.sh" system-token

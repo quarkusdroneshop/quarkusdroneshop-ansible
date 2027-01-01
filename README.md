@@ -597,6 +597,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_gitops_console_rbac.sh` | `datamesh-console` の権限を用意してから、Argo CD の Application を登録すること |
 | `test_colocate_pipeline.sh` | 1 クラスタ構成で、同じ PipelineRun の Pod を同じノードに置くこと (別のノードだと、ディスクを持ち合って止まる) |
 | `test_clock_check.sh` | 時計がずれていたら、AWS を使う前に止めて、直し方を出すこと |
+| `test_rhdh_single_boot.sh` | 作りたての Developer Hub を、復元とトークンの設定の後に 1 回だけ起動すること |
 | `test_publish_agent.sh` | `Runner` からのアップロードの依頼を Mac 側が検査して実行し、ログと結果を返すこと |
 | `test_publish_apps.sh` | `publish-apps.yml` が、各リポジトリの公開スクリプトを、指定のタグで呼ぶこと |
 | `test_update_apps.sh` | `update-apps.yml` で、対象とタグが `droneshop.sh` に渡り、`clusters.env` より優先されること |
