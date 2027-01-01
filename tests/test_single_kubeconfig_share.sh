@@ -23,5 +23,5 @@ check "写しても、Namespace は保つ" test "$(ns kubeconfig-DH)" = rhdh
 make kubeconfig-DH old ai-agent-platform https://api.old.test:6443; share_single_login
 check "クラスタを作り直したら、認証を写す" test "$(tok kubeconfig-DH)" = t2
 check "作り直す前の Namespace は、引き継がない" test "$(ns kubeconfig-DH)" = demo-a
-check "stages では写さない" grep -q 'history|stages) ;;' "$ROOT/droneshop.sh"
+check "stages では写さない" grep -q 'history|stages|publish-apps) ;;' "$ROOT/droneshop.sh"
 echo "結果: $ok 件 OK / $ng 件 NG"; [ "$ng" = 0 ]

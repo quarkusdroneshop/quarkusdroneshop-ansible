@@ -29,7 +29,7 @@ PAGE = Path(__file__).resolve().parent / "index.html"
 SITES = ("A", "B", "C", "DH", "F")
 COMMANDS = {  # 画面の操作名 → droneshop.sh の引数
     "up": ["up"],
-    "update-apps": ["update-apps"],
+    "publish-apps": ["publish-apps"],
     "status": ["status"],
     "verify": ["verify"],
     "overview": ["overview"],
@@ -94,9 +94,9 @@ CONFIG_HINTS = {
     "ENABLE_GPU": ("0", "0", "1: up の gpu ステージが、Qwen4 用の GPU (EC2) を確保します。課金が始まるので、必要なときだけ 1 にします。"),
     "ENSURE_HOURS": ("4", "4", "確保した GPU が、自動で終了するまでの時間 (時間単位、整数)。ENABLE_GPU=1 のときだけ効きます。"),
     "BUILD_IMAGES": ("1", "1", "1: ローカルのソースからイメージをビルドする。0: ビルドを飛ばす (ビルド済みのイメージを使う)。"),
-    "DATAMESH_CONSOLE_VERSION": ("0.3.0", "latest", "console ステージが配備する quay.io/nmushino/datamesh-console のタグ。公開は datamesh-console の deploy/push-images.sh。"),
-    "GANGI_VERSION": ("0.3.0", "latest", "gangi ステージが配備する quay.io/nmushino/gangi と gangi-recorder のタグ (両方に同じタグが必要)。"),
-    "YATA_VERSION": ("33cceca", "latest。無ければ最後に公開されたタグ", "yata ステージが配備する quay.io/nmushino/yata のタグ。"),
+    "DATAMESH_CONSOLE_VERSION": ("0.3.0", "latest", "quay.io/nmushino/datamesh-console のタグ。「Quay へアップロード」で付けるタグで、console ステージが配備するタグでもあります。"),
+    "GANGI_VERSION": ("0.3.0", "latest", "quay.io/nmushino/gangi と gangi-recorder のタグ。「Quay へアップロード」で付けるタグで、gangi ステージが配備するタグでもあります。"),
+    "YATA_VERSION": ("33cceca", "latest (配備は、無ければ最後に公開されたタグ)", "quay.io/nmushino/yata のタグ。「Quay へアップロード」で付けるタグで、yata ステージが配備するタグでもあります。"),
     "APPS_A": ("web counter", "web counter", "A サイトで確認・起動の対象にするアプリ名 (空白区切り)。"),
     "APPS_B": ("qdca10 qdca10pro inventory", "qdca10 qdca10pro inventory", "B サイトのアプリ名 (空白区切り)。"),
     "APPS_C": ("homeofficebackend homeoffice-ui homecustomer-ui", "homeofficebackend homeoffice-ui homecustomer-ui", "C サイトのアプリ名 (空白区切り)。"),

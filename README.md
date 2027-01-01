@@ -245,7 +245,8 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `script/sqlimport.sh` | ダンプファイルを OpenMetadata MySQL へインポート |
 | `script/get-rhtoken.sh <refresh_token>` | Red Hat SSO のリフレッシュトークンからアクセストークンを取得 |
 | `ansible-playbook playbooks/publish-apps.yml` | Console、Gangi、Yata のイメージをビルドして `quay.io` に公開する (クラスタは使わない。手元の Mac で実行)。タグは `-e console_tag=` `-e gangi_tag=` `-e yata_tag=`、ビルドだけなら `-e push=false` |
-| `droneshop.sh update-apps` | Console、Gangi、Yata だけを更新する。`Runner` では、コマンドの「アプリの更新」 |
+| `droneshop.sh publish-apps` | Console、Gangi、Yata のイメージをビルドして `quay.io` にアップロードする。`Runner` では、コマンドの「Quay へアップロード」(`./runner.sh start` が起動する Mac 側の受け付け役が実行する) |
+| `droneshop.sh update-apps` | Console、Gangi、Yata をクラスタに配備し直す |
 | `ansible-playbook playbooks/update-apps.yml` | Console、Gangi、Yata をまとめて更新する (`quay.io` のイメージ)。タグは `-e console_tag=` `-e gangi_tag=` `-e yata_tag=`、一部だけなら `-e apps=console,yata`、計画の確認は `--check` |
 | `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにデプロイ (イメージは `quay.io/nmushino/datamesh-console` から取得。クラスタではビルドしない。画面を直したら、先に `datamesh-console` の `deploy/push-images.sh latest` などで公開する)。環境変数は、デプロイ前後で保たれているか確かめる |
 | `script/backup-for-rebuild.sh` | クラスター再構築の前に、OpenMetadata (MySQL)・Developer Hub (Postgres)・Console の `/data`・Keycloak と、A/B/C の Postgres・MinIO・YAML をローカルへ保存する (読み取りのみ。既定の出力先は `../../backup-dh-export`。**Secret を含むので Git に入れない**) |
@@ -596,6 +597,7 @@ for t in tests/test_*.sh; do echo "$t: $("$t" 2>&1 | tail -1)"; done
 | `test_gitops_console_rbac.sh` | `datamesh-console` の権限を用意してから、Argo CD の Application を登録すること |
 | `test_colocate_pipeline.sh` | 1 クラスタ構成で、同じ PipelineRun の Pod を同じノードに置くこと (別のノードだと、ディスクを持ち合って止まる) |
 | `test_clock_check.sh` | 時計がずれていたら、AWS を使う前に止めて、直し方を出すこと |
+| `test_publish_agent.sh` | `Runner` からのアップロードの依頼を Mac 側が検査して実行し、ログと結果を返すこと |
 | `test_publish_apps.sh` | `publish-apps.yml` が、各リポジトリの公開スクリプトを、指定のタグで呼ぶこと |
 | `test_update_apps.sh` | `update-apps.yml` で、対象とタグが `droneshop.sh` に渡り、`clusters.env` より優先されること |
 | `test_yata.sh` | Yata の配備で、公開済みのイメージのタグを選び、データベースのパスワードを保ち、チャートが展開できること |

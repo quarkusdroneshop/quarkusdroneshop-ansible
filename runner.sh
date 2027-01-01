@@ -37,6 +37,23 @@ die() { err "$*"; exit 1; }
 
 command -v "$CTR" >/dev/null 2>&1 || die "$CTR が見つかりません (brew install podman。docker を使うなら CONTAINER_CMD=docker)"
 exists()  { "$CTR" container exists "$NAME" 2>/dev/null || "$CTR" inspect "$NAME" >/dev/null 2>&1; }
+# Mac 側の受け付け役。画面の「Quay へアップロード」を、podman のある Mac で実行する
+AGENT_DIR="$ROOT/.droneshop/publish-agent"
+agent_pid() {
+    local pid; pid="$(cat "$AGENT_DIR/pid" 2>/dev/null)" || return 1
+    case "$(ps -p "$pid" -o command= 2>/dev/null)" in *"publish-agent.py serve $AGENT_DIR"*) echo "$pid" ;; *) return 1 ;; esac
+}
+agent_start() {
+    agent_pid >/dev/null && return 0
+    mkdir -p "$AGENT_DIR" && chmod 700 "$AGENT_DIR"
+    rm -f "$AGENT_DIR/request.json" "$AGENT_DIR/cancel"
+    nohup python3 "$ROOT/script/publish-agent.py" serve "$AGENT_DIR" >"$AGENT_DIR/agent.log" 2>&1 </dev/null &
+    echo $! >"$AGENT_DIR/pid"
+}
+agent_stop() {
+    local pid; pid="$(agent_pid)" || return 0
+    kill "$pid" && rm -f "$AGENT_DIR/pid"
+}
 running() { [ "$("$CTR" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]; }
 
 # ホストの認証ファイルのうち、registry.redhat.io の認証を持つものを出す (rhdh-deploy が使う)
@@ -66,7 +83,7 @@ case "${1:-}" in
         ok "できました: $IMAGE" ;;
     start)
         "$CTR" image exists "$IMAGE" 2>/dev/null || "$CTR" image inspect "$IMAGE" >/dev/null 2>&1 || die "イメージがありません。先に ./runner.sh build"
-        if running; then ok "もう動いています: http://127.0.0.1:$PORT"; exit 0; fi
+        if running; then agent_start; ok "もう動いています: http://127.0.0.1:$PORT"; exit 0; fi
         exists && "$CTR" rm -f "$NAME" >/dev/null
         mkdir -p "$AWS_DIR" && chmod 700 "$AWS_DIR"
         preflight
@@ -85,11 +102,12 @@ case "${1:-}" in
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             "$IMAGE" >/dev/null || die "起動に失敗しました (./runner.sh logs で、理由を見てください)"
         for _ in 1 2 3 4 5 6 7 8 9 10; do
-            curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && { ok "起動しました: http://127.0.0.1:$PORT"; exit 0; }
+            curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && { agent_start; ok "起動しました: http://127.0.0.1:$PORT"; exit 0; }
             sleep 1
         done
         err "起動を確認できません。ログ:"; "$CTR" logs --tail 20 "$NAME" >&2; exit 1 ;;
     stop)
+        agent_stop
         if exists; then "$CTR" rm -f "$NAME" >/dev/null && ok "止めました"; else say "動いていません"; fi ;;
     restart) "$0" stop && "$0" start ;;
     status)

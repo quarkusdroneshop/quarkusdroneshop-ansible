@@ -7,6 +7,7 @@
 #   ./droneshop.sh up         [opts]      構築 (ミドルウェア → Skupper → CI/CD → データプロダクト → RHDH …)
 #   ./droneshop.sh down       [opts]      撤去 (up の逆順。破壊的: --yes か確認入力が必要)
 #   ./droneshop.sh redeploy   [target]    再デプロイ (apps | dataproducts | skupper | rhdh | all)
+#   ./droneshop.sh publish-apps [opts]    Console・Gangi・Yata のイメージをビルドして quay.io にアップロード (クラスタは使わない)
 #   ./droneshop.sh update-apps [opts]     Console・Gangi・Yata を quay.io のイメージで更新する (--only console,yata で一部だけ)
 #   ./droneshop.sh stop       [opts]      アプリを replicas=0 に (クラスタ/オペレーターは残す)
 #   ./droneshop.sh start      [opts]      stop したアプリを元の replicas に戻す
@@ -1112,6 +1113,25 @@ run_parallel() { # stage ts idx total sites...
 
 stage_names() { local e; for e in $1; do echo -n "${e%%:*} "; done; echo; }
 
+# Console・Gangi・Yata のイメージをビルドして quay.io にアップロードする (playbooks/publish-apps.yml)。クラスタは使わない
+cmd_publish_apps() {
+    local s apps="" check=0 c="${DATAMESH_CONSOLE_VERSION:-latest}" g="${GANGI_VERSION:-latest}" y="${YATA_VERSION:-latest}"
+    for s in console gangi yata; do
+        if { [ -z "$OPT_ONLY" ] || in_list "$s" "$OPT_ONLY"; } && ! in_list "$s" "$OPT_SKIP"; then apps="$apps${apps:+,}$s"; fi
+    done
+    [ -n "$apps" ] || die "アップロードの対象がありません (console・gangi・yata から選びます)"
+    [ "$DRY_RUN" != 1 ] || check=1
+    say "quay.io へアップロード: $apps  (タグ console=$c gangi=$g yata=$y)$([ "$check" = 1 ] && echo ' (確認だけ)')"
+    # Runner のコンテナには podman が無いので、Mac 側の受け付け役に頼む
+    if [ "${PUBLISH_VIA_AGENT:-}" = 1 ] || { [ -z "${PUBLISH_VIA_AGENT:-}" ] && [ -f /run/.containerenv ] && ! command -v podman >/dev/null 2>&1; }; then
+        python3 -I "$SCRIPTS/publish-agent.py" request "$STATE_DIR/publish-agent" "$apps" "$c" "$g" "$y" "$check"
+    else
+        local args=(-e "apps=$apps" -e "console_tag=$c" -e "gangi_tag=$g" -e "yata_tag=$y")
+        [ "$check" != 1 ] || args+=(--check)
+        ( cd "$ROOT_DIR" && ansible-playbook playbooks/publish-apps.yml "${args[@]}" )
+    fi
+}
+
 run_plan() {
     if [ "$TOPOLOGY" = single ]; then
         case "$CMD" in up|down|redeploy) check_single_config ;; esac
@@ -1741,7 +1761,7 @@ ensure_logins() {
     done
 }
 
-case "$CMD" in help|-h|--help|""|keychain|init|history|stages) ;; *) share_single_login || die "A の接続情報を B・C・DH に写せません" ;; esac
+case "$CMD" in help|-h|--help|""|keychain|init|history|stages|publish-apps) ;; *) share_single_login || die "A の接続情報を B・C・DH に写せません" ;; esac
 
 case "$CMD" in
     up)
@@ -1757,6 +1777,7 @@ case "$CMD" in
     down)
         confirm_down; ensure_logins
         CMD=down; run_plan "$PLAN_DOWN" ;;
+    publish-apps) cmd_publish_apps ;;
     update-apps)
         OPT_SITES=DH   # 3 つのアプリは DH にあるので、ログインは DH だけ (1 クラスタ構成は、A の接続情報を使う)
         ensure_logins
