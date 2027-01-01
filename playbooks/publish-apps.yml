@@ -1,0 +1,80 @@
+---
+# Console、Gangi、Yata のイメージをビルドして、quay.io に公開する。クラスタは使わない (配備し直すのは update-apps.yml)。
+# 中身は、隣の各リポジトリの deploy/push-images.sh <タグ>。手元の Mac で実行する (Runner のコンテナには podman がない)。
+#
+#   podman login quay.io                                                    # 事前に一度
+#   ansible-playbook playbooks/publish-apps.yml                             # 3 つとも latest
+#   ansible-playbook playbooks/publish-apps.yml -e console_tag=0.3.0 -e gangi_tag=0.4.0 -e yata_tag=0.2.0
+#   ansible-playbook playbooks/publish-apps.yml -e apps=console,yata        # 一部だけ
+#   ansible-playbook playbooks/publish-apps.yml -e push=false               # ビルドだけ (公開しない)
+#   ansible-playbook playbooks/publish-apps.yml --check                     # 実行するコマンドを表示するだけ
+#
+#   タグが数字で始まるときは、latest も更新する。console は、コミットしていない変更があると公開しない。
+#   ビルドの出力は、終わってからまとめて表示する (Gangi の記録用ブラウザと、初回は時間がかかる)。
+- name: Publish Console, Gangi and Yata images
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    apps: console,gangi,yata
+    console_tag: latest
+    gangi_tag: latest
+    yata_tag: latest
+    push: true
+    repos_dir: "{{ playbook_dir }}/../.."
+    app_list: "{{ apps.split(',') | map('trim') | reject('equalto', '') | list }}"
+    repos:
+      console: datamesh-console
+      gangi: datamesh-gangiperformancesuite
+      yata: datamesh-yatasecurityinsight
+    tags_by_app:
+      console: "{{ console_tag }}"
+      gangi: "{{ gangi_tag }}"
+      yata: "{{ yata_tag }}"
+  tasks:
+    - name: 指定を確かめる
+      ansible.builtin.assert:
+        that:
+          - app_list | length > 0
+          - app_list | difference(['console', 'gangi', 'yata']) | length == 0
+          - (tags_by_app[item] ~ '') is match('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$')
+        fail_msg: "apps は console,gangi,yata から選び、タグは英数字と . _ - で指定してください"
+        quiet: true
+      loop: "{{ app_list }}"
+
+    - name: 公開のスクリプトがあることを確かめる
+      ansible.builtin.stat:
+        path: "{{ repos_dir }}/{{ repos[item] }}/deploy/push-images.sh"
+      register: scripts
+      loop: "{{ app_list }}"
+
+    - name: スクリプトが無ければ、止める
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "{{ repos[item.item] }}/deploy/push-images.sh がありません (リポジトリを clone か pull してください)"
+        quiet: true
+      loop: "{{ scripts.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: 実行するコマンド
+      ansible.builtin.debug:
+        msg: "{{ repos[item] }}: deploy/push-images.sh {{ tags_by_app[item] }}{{ '' if push | bool else ' --no-push' }}"
+      loop: "{{ app_list }}"
+
+    - name: ビルドして公開する
+      ansible.builtin.command:
+        argv: "{{ ['deploy/push-images.sh', tags_by_app[item] | string] + ([] if push | bool else ['--no-push']) }}"
+        chdir: "{{ repos_dir }}/{{ repos[item] }}"
+      loop: "{{ app_list }}"
+      register: published
+      # 1 つが失敗しても、残りは実行する
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: 失敗を知らせる
+      ansible.builtin.fail:
+        msg: "{{ repos[item.item] }} が失敗しました: {{ (item.stderr_lines + item.stdout_lines)[-15:] }}"
+      loop: "{{ published.results | default([]) | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | list }}"
+      loop_control:
+        label: "{{ item.item }}"
