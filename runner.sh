@@ -37,7 +37,7 @@ die() { err "$*"; exit 1; }
 
 command -v "$CTR" >/dev/null 2>&1 || die "$CTR が見つかりません (brew install podman。docker を使うなら CONTAINER_CMD=docker)"
 exists()  { "$CTR" container exists "$NAME" 2>/dev/null || "$CTR" inspect "$NAME" >/dev/null 2>&1; }
-# Mac 側の受け付け役。画面の「Quay へアップロード」を、podman のある Mac で実行する
+# Mac 側の受け付け役。画面の「イメージの公開 (Quay)」を、podman のある Mac で実行する
 AGENT_DIR="$ROOT/.droneshop/publish-agent"
 agent_pid() {
     local pid; pid="$(cat "$AGENT_DIR/pid" 2>/dev/null)" || return 1

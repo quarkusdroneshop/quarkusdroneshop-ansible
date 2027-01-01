@@ -245,7 +245,7 @@ Pipeline 実行後は OpenShift コンソールの `quarkusdroneshop-cicd` プ�
 | `script/sqlimport.sh` | ダンプファイルを OpenMetadata MySQL へインポート |
 | `script/get-rhtoken.sh <refresh_token>` | Red Hat SSO のリフレッシュトークンからアクセストークンを取得 |
 | `ansible-playbook playbooks/publish-apps.yml` | Console、Gangi、Yata のイメージをビルドして `quay.io` に公開する (クラスタは使わない。手元の Mac で実行)。タグは `-e console_tag=` `-e gangi_tag=` `-e yata_tag=`、ビルドだけなら `-e push=false` |
-| `droneshop.sh publish-apps` | Console、Gangi、Yata のイメージをビルドして `quay.io` にアップロードする。`Runner` では、コマンドの「Quay へアップロード」(`./runner.sh start` が起動する Mac 側の受け付け役が実行する) |
+| `droneshop.sh publish-apps` | Console、Gangi、Yata のイメージをビルドして `quay.io` にアップロードする。`Runner` では、コマンドの「イメージの公開 (Quay)」(`./runner.sh start` が起動する Mac 側の受け付け役が実行する) |
 | `droneshop.sh update-apps` | Console、Gangi、Yata をクラスタに配備し直す |
 | `ansible-playbook playbooks/update-apps.yml` | Console、Gangi、Yata をまとめて更新する (`quay.io` のイメージ)。タグは `-e console_tag=` `-e gangi_tag=` `-e yata_tag=`、一部だけなら `-e apps=console,yata`、計画の確認は `--check` |
 | `script/datamesh-console.sh deploy` | Datamesh Console を DH クラスターにデプロイ (イメージは `quay.io/nmushino/datamesh-console` から取得。クラスタではビルドしない。画面を直したら、先に `datamesh-console` の `deploy/push-images.sh latest` などで公開する)。環境変数は、デプロイ前後で保たれているか確かめる |

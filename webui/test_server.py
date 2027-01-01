@@ -97,6 +97,12 @@ class ServerTest(unittest.TestCase):
         for h in ({}, {"X-Droneshop-UI": "1", "Origin": "https://evil.example"}, {"X-Droneshop-UI": "1", "Host": "evil.example"}):
             self.assertEqual(self.call("/api/login", good, headers=h)[0], 403)
 
+    def test_publish_dry_run(self):
+        # quay.io への公開は取り消せないので、明示的に dryRun: false のときだけ実行する
+        self.assertEqual(server.build_args({"command": "publish-apps"}), ["publish-apps", "--dry-run"])
+        self.assertEqual(server.build_args({"command": "publish-apps", "dryRun": True}), ["publish-apps", "--dry-run"])
+        self.assertEqual(server.build_args({"command": "publish-apps", "dryRun": False}), ["publish-apps"])
+
     def test_args(self):
         self.assertEqual(server.build_args({"command": "up", "sites": ["A"], "stages": ["cicd"]}),
                          ["up", "--site", "A", "--only", "cicd", "--dry-run"])

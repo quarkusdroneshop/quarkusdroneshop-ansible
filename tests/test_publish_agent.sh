@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runner からの「Quay へアップロード」: 受け付け役と依頼側を、偽の ansible-playbook で通す。ビルドも公開もしない。
+# Runner からの「イメージの公開 (Quay)」: 受け付け役と依頼側を、偽の ansible-playbook で通す。ビルドも公開もしない。
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; AP=""; trap '[ -z "$AP" ] || kill "$AP" 2>/dev/null; rm -rf "$T"' EXIT
 ok=0; ng=0

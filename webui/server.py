@@ -94,9 +94,9 @@ CONFIG_HINTS = {
     "ENABLE_GPU": ("0", "0", "1: up の gpu ステージが、Qwen4 用の GPU (EC2) を確保します。課金が始まるので、必要なときだけ 1 にします。"),
     "ENSURE_HOURS": ("4", "4", "確保した GPU が、自動で終了するまでの時間 (時間単位、整数)。ENABLE_GPU=1 のときだけ効きます。"),
     "BUILD_IMAGES": ("1", "1", "1: ローカルのソースからイメージをビルドする。0: ビルドを飛ばす (ビルド済みのイメージを使う)。"),
-    "DATAMESH_CONSOLE_VERSION": ("0.3.0", "latest", "quay.io/nmushino/datamesh-console のタグ。「Quay へアップロード」で付けるタグで、console ステージが配備するタグでもあります。"),
-    "GANGI_VERSION": ("0.3.0", "latest", "quay.io/nmushino/gangi と gangi-recorder のタグ。「Quay へアップロード」で付けるタグで、gangi ステージが配備するタグでもあります。"),
-    "YATA_VERSION": ("33cceca", "latest (配備は、無ければ最後に公開されたタグ)", "quay.io/nmushino/yata のタグ。「Quay へアップロード」で付けるタグで、yata ステージが配備するタグでもあります。"),
+    "DATAMESH_CONSOLE_VERSION": ("0.3.0", "latest", "quay.io/nmushino/datamesh-console のタグ。「イメージの公開 (Quay)」で付けるタグで、console ステージが配備するタグでもあります。"),
+    "GANGI_VERSION": ("0.3.0", "latest", "quay.io/nmushino/gangi と gangi-recorder のタグ。「イメージの公開 (Quay)」で付けるタグで、gangi ステージが配備するタグでもあります。"),
+    "YATA_VERSION": ("33cceca", "latest (配備は、無ければ最後に公開されたタグ)", "quay.io/nmushino/yata のタグ。「イメージの公開 (Quay)」で付けるタグで、yata ステージが配備するタグでもあります。"),
     "APPS_A": ("web counter", "web counter", "A サイトで確認・起動の対象にするアプリ名 (空白区切り)。"),
     "APPS_B": ("qdca10 qdca10pro inventory", "qdca10 qdca10pro inventory", "B サイトのアプリ名 (空白区切り)。"),
     "APPS_C": ("homeofficebackend homeoffice-ui homecustomer-ui", "homeofficebackend homeoffice-ui homecustomer-ui", "C サイトのアプリ名 (空白区切り)。"),
@@ -800,6 +800,10 @@ def build_args(req):
             args += ["--from", first]
         elif only:
             args += ["--only", ",".join(only)]
+        if req.get("dryRun", True) is not False:
+            args.append("--dry-run")
+    elif command == "publish-apps":
+        # quay.io への公開は、取り消せない。指定が無ければ確認だけにする
         if req.get("dryRun", True) is not False:
             args.append("--dry-run")
     elif command not in COMMANDS:
